@@ -182,6 +182,7 @@ const debtsTotal=()=>(S.settings?.debts||[]).reduce((s,d)=>s+debtState(d).bal,0)
 
 /* ================= disponibile vero (F2) ================= */
 function trueAvailable(){const B=balances();if(!B.any)return null;const ym=curYm(),D=dim(ym),day=Number(todayStr().slice(8));
+  const missing=B.list.filter(x=>x.b===null&&x.a.incl!==false&&kindOf(x.a)!=='risparmio').map(x=>x.a.name);if(missing.length)return {incomplete:true,missing};
   let spend=0,sav=0;for(const {a,b} of B.list){if(b===null||a.incl===false)continue;if(kindOf(a)==='risparmio')sav+=b;else spend+=b}
   const outside=Math.max(0,fundsReserved()-sav);
   const pend=S.settings.recurring.filter(r=>(r.start||'0000-00')<=ym&&Math.min(r.day,D)>day);
@@ -309,29 +310,32 @@ const backNav=(kick,title)=>`<header class="top"><button class="ib" data-go="alt
 const V={
 oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=isCur?Number(todayStr().slice(8)):D;
   const left=tb-st.budExp,daysLeft=D-day+1,TA=isCur?trueAvailable():null;let hero;
-  const perB=tb&&isCur?Math.max(0,left)/daysLeft:null,perA=TA?Math.max(0,TA.value)/TA.days:null;
-  if(!tb&&!TA)hero=`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
+  const TAok=TA&&!TA.incomplete?TA:null;const perB=tb&&isCur?Math.max(0,left)/daysLeft:null,perA=TAok?Math.max(0,TAok.value)/TAok.days:null;
+  if(!tb&&!TAok)hero=`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
   else{const p=tb?st.budExp/tb*100:0,rc=Math.min(st.budRec,tb),expPace=tb?rc+(tb-rc)*day/D:0,diff=expPace-st.budExp;
     let big,lbl,sub;
     if(!isCur){lbl=left<0?'Sforamento':'Budget non speso';big=eur(left);sub=left<0?'Budget superato a fine mese.':'Avanzato a fine mese.'}
     else{const cands=[perB,perA].filter(x=>x!==null);const per=Math.min(...cands);lbl='Puoi spendere oggi';big=eur(Math.floor(per));
       const lines=[];if(perB!==null)lines.push(`Budget: <b class="num">${eur(Math.floor(perB))}</b>/giorno${tb?` (${diff>=0?eur(diff)+' sotto':eur(-diff)+' sopra'} il ritmo)`:''}`);
       if(perA!==null)lines.push(`Soldi sui conti: <b class="num">${eur(Math.floor(perA))}</b>/giorno ${TA.nextInc?`fino a "${esc(TA.nextInc.desc)}" del ${TA.nextInc.day}`:'fino a fine mese'}`);
+      else if(TA&&TA.incomplete)lines.push(`Soldi sui conti: manca il saldo di ${TA.missing.map(esc).join(', ')} (Altro → Conti)`);
+      if(perA!==null&&TA.value<=0)lines.push('Sui conti non resta nulla dopo ricorrenti e accantonamenti: apri "Come lo calcolo".');
       if(perA!==null&&perB!==null)lines.push(perA<perB?'Comanda la liquidità: sui conti c\'è meno di quanto dice il budget.':'Comanda il budget.');
       sub=lines.join('<br>')}
     hero=`<section class="hero"><p class="lbl">${lbl}</p><p class="big num">${big}</p><p class="sub">${sub}</p>
     ${tb?`<div class="meter" role="img" aria-label="Speso il ${p.toFixed(0)}% del tetto mensile"><div class="fill ${p>100?'over':''}" style="width:${Math.min(100,p).toFixed(1)}%"></div>${isCur?`<div class="pace" style="left:${Math.min(100,expPace/tb*100).toFixed(1)}%"></div>`:''}</div>
     <div class="meterlbl"><span class="num">Speso ${eur(st.budExp)}</span><span class="num">Tetto ${eur(tb)}</span></div>${st.freeExp>0?`<p class="sub" style="margin:8px 0 0;font-size:13px">Più ${eur(st.freeExp)} in categorie senza tetto.</p>`:''}`:''}
-    ${TA&&isCur?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TA.spend)}</td></tr>${TA.outside?`<tr><td>Accantonamenti non ancora separati</td><td class="num">−${eur(TA.outside)}</td></tr>`:''}${TA.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TA.pendExp)}</td></tr>`:''}${TA.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TA.goalPend)}</td></tr>`:''}<tr class="tot"><td>Disponibile per ${TA.days} ${TA.days===1?'giorno':'giorni'}</td><td class="num">${eur(TA.value)}</td></tr></table></details>`:''}</section>`}
+    ${TAok&&isCur?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TA.spend)}</td></tr>${TA.outside?`<tr><td>Accantonamenti non ancora separati</td><td class="num">−${eur(TA.outside)}</td></tr>`:''}${TA.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TA.pendExp)}</td></tr>`:''}${TA.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TA.goalPend)}</td></tr>`:''}<tr class="tot"><td>Disponibile per ${TA.days} ${TA.days===1?'giorno':'giorni'}</td><td class="num">${eur(TA.value)}</td></tr></table></details>`:''}</section>`}
   const saved=st.inc-st.exp,rate=st.inc?pct(saved,st.inc):null;
-  const alertsArr=budCats().filter(c=>c.budget&&(st.byCat[c.id]||0)>=c.budget*.8).map(c=>{const sp=st.byCat[c.id]||0,o=sp>=c.budget;
-    return `<div class="alert ${o?'red':''}"><span><b>${esc(c.name)}</b>: ${o?`tetto superato di <span class="num">${eur(sp-c.budget)}</span>.`:`usato il ${pct(sp,c.budget)}% del tetto, restano <span class="num">${eur(c.budget-sp)}</span>.`}</span></div>`});
+  const fixedOnly=c=>{const l=st.tx.filter(t=>t.cat===c.id&&t.type!=='inc');return l.length>0&&l.every(t=>t.rec)};
+  const alertsArr=budCats().filter(c=>c.budget&&(st.byCat[c.id]||0)>=c.budget*.8&&!(fixedOnly(c)&&(st.byCat[c.id]||0)<=c.budget)).map(c=>{const sp=st.byCat[c.id]||0,o=sp>c.budget,r=sp===c.budget;
+    return `<div class="alert ${o?'red':''}"><span><b>${esc(c.name)}</b>: ${o?`tetto superato di <span class="num">${eur(sp-c.budget)}</span>.`:r?'tetto raggiunto: da qui ogni spesa lo supera.':`usato il ${pct(sp,c.budget)}% del tetto, restano <span class="num">${eur(c.budget-sp)}</span>.`}</span></div>`});
   const top=isCur?analyze().I.filter(x=>x.sev==='alta').slice(0,2):[];
   const recent=[...st.tx].filter(shown).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts).slice(0,5);
   const rows=budCats().map(c=>({c,sp:st.byCat[c.id]||0})).filter(x=>x.c.budget).sort((a,b)=>b.sp/b.c.budget-a.sp/a.c.budget).map(({c,sp})=>`<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num">${eur(sp)} <small>/ ${eur(c.budget)}</small></div><div class="bar"><div class="${barCls(sp,c.budget)}" style="width:${Math.min(100,sp/c.budget*100).toFixed(1)}%"></div></div></div>`).join('');
   return monthNav('Panoramica')+offlineBanner()+hero
    +alertsArr.slice(0,3).join('')+top.map(x=>`<button class="alert red" data-go="consulente" style="width:100%;text-align:left"><span><b>${x.title}</b> · apri il Consulente</span></button>`).join('')
-   +`<section class="kpis"><div class="kpi" style="--c:var(--good)"><span>Entrate</span><b class="num">${eur0(st.inc)}</b></div><div class="kpi" style="--c:var(--clay)"><span>Uscite</span><b class="num">${eur0(st.exp)}</b></div><div class="kpi" style="--c:var(--sage)"><span>Risparmio</span><b class="num" style="${saved<0?'color:var(--bad)':''}">${eur0(saved)}</b><i>${rate===null?'—':rate+'% entrate'}</i></div></section>`
+   +`<section class="kpis"><div class="kpi" style="--c:var(--good)"><span>Entrate</span><b class="num">${eur0(st.inc)}</b></div><div class="kpi" style="--c:var(--clay)"><span>Uscite</span><b class="num">${eur0(st.exp)}</b></div><div class="kpi" style="--c:var(--sage)"><span>Risparmio</span><b class="num" style="${saved<0?'color:var(--bad)':''}">${eur0(saved)}</b><i>${rate===null||st.inc<st.exp*.1?'entrate da registrare?':rate+'% entrate'}</i></div></section>`
    +fold('saldi','Saldi dei conti',balancesBody(),true)
    +fold('dove','Dove vanno i soldi',donut(st),false)
    +(rows?fold('tetti','Tetti del mese',rows,false):'')
@@ -461,7 +465,7 @@ function analyze(){
   const inc=(avg(base,x=>x.inc-x.extraInc)||0)+(extrasYear?Math.round(extrasYear/12):0),exp=avg(base,x=>x.exp)||0,need=avg(base,x=>x.need)||0,want=avg(base,x=>x.want)||0,avoidM=avg(base,x=>x.avoid)||0;
   const recExp=S.settings.recurring.filter(r=>r.type!=='inc').reduce((s,r)=>s+r.amount,0);
   const recInc=S.settings.recurring.filter(r=>r.type==='inc').reduce((s,r)=>s+r.amount,0);
-  const income=inc||recInc+(extrasYear?Math.round(extrasYear/12):0),saving=income-exp,rate=income?saving/income:null;
+  const income=(partial?Math.max(inc,recInc):inc)||recInc+(extrasYear?Math.round(extrasYear/12):0),saving=income-exp,rate=income?saving/income:null;
   const essential=Math.max(need,S.settings.recurring.filter(r=>r.type!=='inc'&&catById(r.cat).need).reduce((s,r)=>s+r.amount,0));
   const emer=emerValue(),emMonths=essential?emer/essential:null;
   const tb=totBudget(),goals=S.settings.goals,gq=goals.reduce((s,g)=>s+goalQuota(g),0),fq=S.settings.funds.reduce((s,f)=>s+fundQuota(f),0);
@@ -548,7 +552,7 @@ function advisorView(){const A=analyze();const sc=A.score;const R=54,C=2*Math.PI
   const ms=[];for(let i=5;i>=0;i--)ms.push(stats(addM(S.ym,-i)));const mx=Math.max(1,...ms.map(d=>Math.max(d.inc,d.exp)));
   const lbl={alta:'Priorità',media:'Attenzione',info:'Spunto',ok:'Bene'};
   const split=A.income?[{v:A.need,c:'var(--sage)',n:'Essenziali'},{v:A.want,c:'var(--clay)',n:'Discrezionali'},{v:Math.max(0,A.saving),c:'var(--blush)',n:'Risparmio'}]:null;
-  return `<section class="panel"><h2>Salute finanziaria <small>${A.partial?'mese in corso, proiettato a fine mese':'media ultimi '+Math.min(3,completeMonths(3).length)+' mesi'}</small></h2>
+  return `${A.partial?`<div class="alert info"><span><b>Primo periodo</b>: il consulente lavora sul mese in corso proiettato a fine mese, con lo stipendio preso dalle voci ricorrenti. Punteggio e avvisi diventano affidabili dopo il primo mese completo.</span></div>`:''}<section class="panel"><h2>Salute finanziaria${A.partial?' <span class="tag">provvisoria</span>':''} <small>${A.partial?'mese in corso, proiettato a fine mese':'media ultimi '+Math.min(3,completeMonths(3).length)+' mesi'}</small></h2>
    <div class="score"><div class="ring"><svg viewBox="0 0 132 132"><circle r="${R}" cx="66" cy="66" fill="none" stroke="var(--soft)" stroke-width="14"/><circle r="${R}" cx="66" cy="66" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(C*sc/100).toFixed(2)} ${C.toFixed(2)}"/></svg><div class="c"><b class="num">${sc}</b><span>su 100</span></div></div>
    <div><p style="margin:0 0 8px;font-weight:800">${verdict}</p><div class="comp">${A.comp.map(c=>`<div><span>${c.n}</span><span class="num">${c.v}</span><div class="bar"><div style="width:${(c.p/c.m*100).toFixed(0)}%;background:${c.p/c.m>=.75?'var(--good)':c.p/c.m>=.4?'var(--warn)':'var(--bad)'}"></div></div></div>`).join('')}</div></div></div></section>
   <section class="panel"><h2>Piano d'azione <small>in ordine di importanza</small></h2>${A.I.length?A.I.map(x=>`<div class="ins"><div class="h"><span class="pill ${x.sev}">${lbl[x.sev]}</span><span>${x.title}</span></div><p>${x.why}</p><div class="act">${x.action}${x.impact>0?`<br><span class="mut" style="font-size:13px">Impatto stimato: ${eur0(x.impact)} l'anno</span>`:''}</div>${x.sev!=='ok'?`<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="30">Fatto</button><button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="90">Ignora per 90 giorni</button></div>`:''}</div>`).join(''):'<p class="empty">Nessun avviso aperto.</p>'}${A.hidden?`<p class="note">${A.hidden} ${A.hidden===1?'avviso nascosto':'avvisi nascosti'} · <button class="lnk" data-act="undismiss">mostra tutti</button></p>`:''}</section>
@@ -866,7 +870,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.11.26-2';let updShown=false;
+const APP_V='2026.11.28-1';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
