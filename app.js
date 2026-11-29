@@ -53,6 +53,8 @@ const shown=t=>!(isGiro(t)&&gidOf(t)&&t.id.endsWith('-i'));
 /* saldo = saldo allineato + movimenti registrati dopo l'allineamento */
 function balanceOf(a){if(!a||!a.since)return null;let b=a.initial||0;
   for(const t of S.tx.values()){if(t.acc!==a.id)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+const alDay=a=>{const l=dLabel(a.since);return l==='Oggi'?'di oggi':l==='Ieri'?'di ieri':'del '+l.toLowerCase()};
+const counts=(a,date,ts)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0)));
 function balances(){const list=(S.settings?.accounts||[]).map(a=>({a,b:balanceOf(a)}));const known=list.filter(x=>x.b!==null&&x.a.incl!==false);
   return {list,total:known.reduce((s,x)=>s+x.b,0),any:known.length>0,liquid:known.filter(x=>kindOf(x.a)!=='credito').reduce((s,x)=>s+x.b,0)}}
 function monthForecast(total){const ym=curYm(),D=dim(ym),day=Number(todayStr().slice(8)),st=stats(ym),tb=totBudget();
@@ -701,11 +703,20 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
   <div class="extra ${E.more?'open':''}">${G?'':accChips(E.acc,'acc')}
    <div class="grid2"><label class="field">Data<input type="date" id="edate" value="${E.date}" max="${todayStr()}"></label><label class="field">Nota<input id="enote" maxlength="60" value="${esc(E.note)}" placeholder="es. Esselunga"></label></div>
    ${E.type==='exp'?`<label class="check"><input type="checkbox" id="eavoid" ${E.avoid?'checked':''}>Spesa evitabile (potevo farne a meno)</label><label class="check"><input type="checkbox" id="edetr" ${E.detr?'checked':''}>Detraibile (730): mediche, sportive dei figli, veterinarie…</label>`:''}</div>
+  ${balHint()}
   <div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>
   <button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button>`}
+function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
+  const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
+  for(const [id,sg] of legs){const a=accById(id);if(!a||!a.since)continue;
+    const prev=(E.prevRows||[]).filter(p=>p.acc===id&&counts(a,p.date,p.ts)).reduce((x,p)=>x+(p.type==='inc'?p.amount:-p.amount),0);
+    if(!counts(a,E.date,ts)){out.push(`<b>${esc(a.name)}</b>: il saldo non cambia${prev?' (e perde il movimento precedente)':''}. La data è precedente all'allineamento ${esc(alDay(a))}, che lo include già.`);continue}
+    const b=balanceOf(a);if(b===null)continue;out.push(`<b>${esc(a.name)}</b>: ${eur(b)} → <b>${eur(b-prev+sg*amt)}</b>`)}
+  return out.length?`<p class="note balhint" id="balhint" style="margin:0">${out.join('<br>')}</p>`:''}
 function key(k){let b=E.buf;if(k==='⌫')b=b.slice(0,-1);else if(k===','){if(!b.includes(','))b=(b||'0')+','}
   else{const [i,d]=b.split(',');if(d!==undefined){if(d.length>=2)return}else if((i||'').length>=7)return;b=b==='0'?k:b+k}
-  E.buf=b;const el=document.getElementById('amt');el.textContent='€ '+fmtBuf(b);el.classList.toggle('ph',!b)}
+  E.buf=b;const el=document.getElementById('amt');el.textContent='€ '+fmtBuf(b);el.classList.toggle('ph',!b);refreshHint()}
+function refreshHint(){const h=document.getElementById('balhint'),n=balHint();if(h)h.outerHTML=n||'';else if(n)document.querySelector('#sheet .pad')?.insertAdjacentHTML('beforebegin',n)}
 function keepExtra(){const ne=document.getElementById('enote'),de=document.getElementById('edate'),ae=document.getElementById('eavoid'),dt=document.getElementById('edetr');if(ne)E.note=ne.value;if(de&&de.value)E.date=de.value;if(ae)E.avoid=ae.checked;if(dt)E.detr=dt.checked}
 let QL=[];function quickList(){const since=addDays(todayStr(),-90),m={};for(const t of S.tx.values()){if(t.type!=='exp'||isGiro(t)||t.rec||t.date<since||catById(t.cat).fund||catById(t.cat).debt)continue;const k=[t.cat,t.acc,t.amount,(t.note||'').trim().toLowerCase()].join('|');(m[k]=m[k]||{t,n:0}).n++}QL=Object.values(m).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||b.t.ts-a.t.ts).slice(0,3).map(x=>x.t);return QL}
 function quickSave(i){const q=QL[i];if(!q)return;const t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:q.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+(t.note||catById(t.cat).name),()=>saveRows([],[t]))})}
@@ -733,10 +744,12 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   const E_detr=E.detr;ls.set('lastAcc',E.acc);closeSheet();
   const c=catById(t.cat),ym=t.date.slice(0,7);let msg=(mode==='edit'?'Modificata: ':'Registrata: ')+eur(amount)+' · '+c.name;
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
+  {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
   saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
-  saveRows([],rows).then(ok=>{if(ok)toast(rows.length>1?'Giroconto eliminato':'Movimento eliminato',()=>saveRows(rows,[]))})}
+  const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts)}).map(t=>accName(t.acc));
+  saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}
 
 /* ================= moduli ================= */
 const fld=(id,label,attrs)=>`<label class="field">${label}<input id="${id}" ${attrs}></label>`;
@@ -961,6 +974,7 @@ document.addEventListener('click',e=>{
     else if(ev==='save')saveEntry();else if(ev==='del')delEntry()}
 });
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
+sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}});
 document.getElementById('fab').addEventListener('click',()=>openEntry());
 document.addEventListener('keydown',e=>{if(!ov.classList.contains('open'))return;if(e.key==='Escape'){closeSheet();return}
   if(E&&!/INPUT|SELECT/.test(document.activeElement?.tagName||'')){if(/^[0-9]$/.test(e.key))key(e.key);else if(e.key===','||e.key==='.')key(',');else if(e.key==='Backspace')key('⌫');else if(e.key==='Enter')saveEntry()}});
@@ -992,7 +1006,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.11.29-1';let updShown=false;
+const APP_V='2026.11.30-1';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
