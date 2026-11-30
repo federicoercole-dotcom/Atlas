@@ -1,9 +1,9 @@
-/* Service worker: l'app si apre anche senza rete. I dati restano su Supabase; qui solo i file dell'app. */
-const VERSION='2026.11.30-1';
-const CACHE='budget-'+VERSION;
-const ASSETS=["./index.html", "style.css?v=2026.11.30-1", "vendor/supabase.js?v=2026.11.30-1", "config.js?v=2026.11.30-1", "app.js?v=2026.11.30-1", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
+/* Service worker: l'app si apre anche senza rete. I dati restano su Supabase, cifrati; qui solo i file dell'app. */
+const VERSION='2026.12.01-1';
+const CACHE='atlas-'+VERSION;
+const ASSETS=["./index.html", "style.css?v=2026.12.01-1", "vendor/supabase.js?v=2026.12.01-1", "vault.js?v=2026.12.01-1", "config.js?v=2026.12.01-1", "app.js?v=2026.12.01-1", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('budget-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>(k.startsWith('atlas-')||k.startsWith('budget-'))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin)return;
   if(u.pathname.endsWith('version.json'))return; /* sempre dalla rete */
   if(r.mode==='navigate'||u.pathname.endsWith('/')||u.pathname.endsWith('index.html')){
