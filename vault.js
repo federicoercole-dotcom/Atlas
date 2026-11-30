@@ -25,6 +25,8 @@ const Vault=(()=>{
     const enc=await C.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:te.encode('atlas/enc/v1')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     const mac=await C.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:te.encode('atlas/id/v1')},base,{name:'HMAC',hash:'SHA-256',length:256},false,['sign']);
     return {enc,mac}}
+  async function prfKey(prf){const base=await C.importKey('raw',prf,'HKDF',false,['deriveKey']);
+    return C.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:te.encode('atlas/bio/v1')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
   let K=null;const idCache=new Map();
   async function setMaster(m){K=await derive(m);idCache.clear();m.fill(0)}
   const api={
@@ -43,6 +45,12 @@ const Vault=(()=>{
       const p=await wrap(m,normPass(newPass),ITER);m.fill(0);return {...keys,salt:p.salt,iter:p.iter,wrapped:p.w}},
     async newCode(keys,pass){const m=await unwrap(keys.salt,keys.iter,keys.wrapped,normPass(pass)),code=genCode();
       const r=await wrap(m,normCode(code),RITER);m.fill(0);return {keys:{...keys,rsalt:r.salt,riter:r.iter,rwrapped:r.w},code}},
+    /* Face ID: la chiave principale viene avvolta anche da una chiave derivata dal segreto PRF della passkey */
+    async bioWrap(keys,pass,prf){const m=await unwrap(keys.salt,keys.iter,keys.wrapped,normPass(pass));const k=await prfKey(prf),iv=rnd(12);
+      const ct=await C.encrypt({name:'AES-GCM',iv,additionalData:te.encode('atlas-bio')},k,m);m.fill(0);return b64(iv)+'.'+b64(ct)},
+    async unlockWithPrf(w,prf){const k=await prfKey(prf),[iv,ct]=w.split('.');
+      await setMaster(new Uint8Array(await C.decrypt({name:'AES-GCM',iv:unb64(iv),additionalData:te.encode('atlas-bio')},k,unb64(ct))))},
+    b64,unb64,rnd,
     /* identificativo opaco della riga sul server */
     async rid(id){if(!K)throw new Error('locked');let v=idCache.get(id);if(v)return v;
       const s=new Uint8Array(await C.sign('HMAC',K.mac,te.encode(String(id))));v='v'+b64(s.subarray(0,18)).replace(/\+/g,'-').replace(/\//g,'_');idCache.set(id,v);return v},
