@@ -168,11 +168,11 @@ const SNAP='atlas.snap.v2',QK='atlas.queue.v2',KEYS='atlas.keys.v1';let snapT=0;
 try{localStorage.removeItem('budget.snap.v1')}catch(e){} /* vecchia copia in chiaro */
 function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800)}
 async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app'&&S.phase!=='loading')return;
-  try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,at:Date.now()};
+  try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
 async function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');if(!j||j.uid!==S.uid||!Vault.ready())return null;return await Vault.open('local-snapshot',j.iv,j.ct)}catch(e){return null}}
 async function applySnapQ(j){applySnap(j);for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}}reindex()}
-function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;reindex()}
+function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;S.rowMap=j.rowMap?new Map(j.rowMap):null;reindex()}
 function clearSnap(){try{localStorage.removeItem(SNAP)}catch(e){}}
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QK)||'[]').filter(o=>o.uid===S.uid)}catch(e){return []}};
 const setQ=q=>{try{localStorage.setItem(QK,JSON.stringify(q))}catch(e){}};
@@ -193,7 +193,7 @@ async function backupExport(){if(!Vault.ready()||S.offline){toast('Serve la conn
   try{const rows=(await fetchVault()).map(r=>({id:r.id,k:r.k,iv:r.iv,ct:r.ct}));const keys=pickKeys(S.keys);
     const body=JSON.stringify({app:'atlas',v:1,at:new Date().toISOString(),keys,rows});
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));a.download='atlas-'+todayStr()+'.atlas';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
-    ls.set('lastBackup',todayStr());draw();toast('Backup pronto: '+rows.length+' righe cifrate')}catch(e){dbFail(e,'backup')}}
+    ls.set('lastBackup',todayStr());logEvent('backup',rows.length+' righe');draw();toast('Backup pronto: '+rows.length+' righe cifrate')}catch(e){dbFail(e,'backup')}}
 async function backupImport(file){let j;try{j=JSON.parse(await file.text())}catch(e){toast('File non valido');return}
   if(!j||j.app!=='atlas'||!Array.isArray(j.rows)){toast('Non è un backup di Atlas');return}
   const sid=await Vault.rid(SET_ID),srow=j.rows.find(r=>r.id===sid);
@@ -201,7 +201,7 @@ async function backupImport(file){let j;try{j=JSON.parse(await file.text())}catc
   const ok=[];for(const r of j.rows){if(!/^v[\w-]{20,40}$/.test(r.id)||!['s','r'].includes(r.k))continue;try{await Vault.open(r.id,r.iv,r.ct);ok.push(r)}catch(e){}}
   const have=new Set((await fetchVault()).map(r=>r.id)),add=ok.filter(r=>r.k==='r'&&!have.has(r.id)).map(r=>({user_id:S.uid,id:r.id,k:r.k,iv:r.iv,ct:r.ct,updated_at:new Date().toISOString()}));
   for(let i=0;i<add.length;i+=300){const {error}=await sb.from('vault').upsert(add.slice(i,i+300),{onConflict:'user_id,id'});if(error){dbFail(error,'ripristino');return}}
-  await loadOnline();saveSnap();draw();toast(add.length?'Ripristinati '+add.length+' elementi mancanti':'Nessun dato mancante: è già tutto sul server')}
+  await loadOnline();saveSnap();if(add.length)logEvent('ripristino',add.length+' elementi');draw();toast(add.length?'Ripristinati '+add.length+' elementi mancanti':'Nessun dato mancante: è già tutto sul server')}
 
 /* ================= migrazione dai dati in chiaro (una sola volta) ================= */
 const missingTable=e=>e&&(e.code==='42P01'||e.code==='PGRST205'||/does not exist|schema cache|Could not find the table/i.test(e.message||''));
@@ -298,13 +298,45 @@ async function vaultGate(){ /* chiamata con sessione aal2 e cassaforte chiusa */
     else{S.phase='error';S.auth.err='Impossibile leggere le chiavi: '+(e.message||'errore')}}
   draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati…';draw();S.fails=0;
+  const method=S.unlockMethod||'frase';S.unlockMethod=null;if(method!=='faceid')ls.set('atlas.lastPass',todayStr());
+  const sn=await loadSnap();
+  if(sn){await applySnapQ(sn);S.phase='app';lastHidden=0;S.syncing=true;draw();
+    (async()=>{try{if(navigator.onLine===false)throw new TypeError('Failed to fetch');if(!ls.get('atlas.migrated')){await migratePlain();ls.set('atlas.migrated','1')}
+        await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth()}
+      catch(e){if(isNetErr(e))S.offline=true;else console.warn(e)}
+      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app')logEvent('sblocco',method)}})();return}
   try{
-    if(navigator.onLine!==false){let n=0;try{S.auth.msg='Controllo i dati da proteggere…';draw();n=await migratePlain()}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
+    if(navigator.onLine!==false&&!ls.get('atlas.migrated')){let n=0;try{S.auth.msg='Controllo i dati da proteggere…';draw();n=await migratePlain();ls.set('atlas.migrated','1')}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
       if(n)setTimeout(()=>toast('Dati cifrati: da ora sul server ci sono solo dati illeggibili'),400)}
-    await loadAll();S.phase='app';lastHidden=0}
-  catch(e){console.warn(e);if(isNetErr(e)){const sn=await loadSnap();if(sn){await applySnapQ(sn);S.offline=true;S.phase='app';draw();return}}
-    S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
+    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method)}
+  catch(e){console.warn(e);S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
   draw()}
+/* ---------- registro di sicurezza (cifrato come il resto) ---------- */
+const devName=()=>{const u=navigator.userAgent;const d=/iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':'Dispositivo';return d+(matchMedia('(display-mode: standalone)').matches||navigator.standalone?' · app':' · browser')};
+async function logEvent(t,d){try{if(!Vault.ready()||S.phase!=='app')return;const logs=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.at));const old=logs.slice(59).map(x=>x.id);
+  const rec={_k:'log',id:'log-'+Date.now().toString(36)+nid().slice(-3),t,d:d||'',dev:devName(),at:new Date().toISOString()};
+  S.items.set(rec.id,rec);for(const id of old)S.items.delete(id);await writeRecs([rec],old);snapSoon()}catch(e){console.warn('log',e)}}
+const LOGL={sblocco:'Sblocco',frase:'Frase cambiata',codice:'Nuovo codice di recupero',faceid_on:'Face ID attivato',faceid_off:'Face ID disattivato',backup:'Backup scaricato',ripristino:'Backup ripristinato',recupero:'Recupero con codice'};
+/* ---------- Face ID (passkey con estensione PRF) ---------- */
+const BIO='atlas.bio.v1';
+const bioGet=()=>{try{const j=JSON.parse(localStorage.getItem(BIO)||'null');return j&&j.uid===S.uid?j:null}catch(e){return null}};
+const bioPassDue=()=>{const l=ls.get('atlas.lastPass');return !l||l<addDays(todayStr(),-14)};
+async function bioSupported(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}}
+function prfOf(cred){const x=cred&&cred.getClientExtensionResults&&cred.getClientExtensionResults();const f=x&&x.prf&&x.prf.results&&x.prf.results.first;return f?new Uint8Array(f):null}
+async function bioAssert(id,salt){const a=await navigator.credentials.get({publicKey:{challenge:Vault.rnd(32),rpId:location.hostname,allowCredentials:[{type:'public-key',id}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:salt}}}}});return prfOf(a)}
+async function bioEnable(pass){const salt=Vault.rnd(32);
+  try{await Vault.bioWrap(S.keys,pass,Vault.rnd(32))}catch(e){throw new Error('Frase non corretta.')}
+  const cred=await navigator.credentials.create({publicKey:{rp:{name:'Atlas',id:location.hostname},user:{id:Vault.rnd(16),name:'Atlas · '+(S.email||''),displayName:'Atlas'},challenge:Vault.rnd(32),
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},timeout:60000,extensions:{prf:{eval:{first:salt}}}}});
+  let prf=prfOf(cred);const ext=cred.getClientExtensionResults?cred.getClientExtensionResults():{};
+  if(!prf&&ext.prf&&ext.prf.enabled===false)throw new Error('Questo dispositivo non supporta lo sblocco biometrico per le web app (serve iOS 18 o successivo).');
+  if(!prf){S.bioPending={id:new Uint8Array(cred.rawId),salt,pass};return 'confirm'}
+  await bioFinish(new Uint8Array(cred.rawId),salt,pass,prf);return 'ok'}
+async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pass,prf);
+  localStorage.setItem(BIO,JSON.stringify({uid:S.uid,id:Vault.b64(id),salt:Vault.b64(salt),w,at:todayStr()}));S.bioPending=null;logEvent('faceid_on')}
+async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
+  try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
+  catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
 function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
@@ -330,7 +362,9 @@ function vaultView(){const a=S.auth;
     <form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
     <label class="field">Nuova frase segreta<input id="vpass" type="password" autocomplete="off" required></label><label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" required></label>
     <p class="err">${esc(a.err)}</p><button class="btn pri full">Imposta e sblocca</button></form><button class="lnk" data-auth="vunlock">Torna alla frase</button></div>`;
-  return `<div class="auth unlock">${brand}<div class="lockring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></div><h1>Bentornato</h1><p>Inserisci la frase segreta per decifrare i dati su questo dispositivo.</p>
+  return `<div class="auth unlock">${brand}<div class="lockring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></div><h1>Bentornato</h1>${(()=>{const b=bioGet();if(!b)return '<p>Inserisci la frase segreta per decifrare i dati su questo dispositivo.</p>';
+      if(bioPassDue())return '<p>Ogni 14 giorni ti chiedo la frase, così resta nella memoria. Poi torna Face ID.</p>';
+      return `<button class="btn pri full bio" id="bioBtn" data-auth="bio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4.5h-1M9.5 16a4 4 0 0 0 5 0"/></svg>Sblocca con Face ID</button><p class="note" style="text-align:center;margin:10px 0 2px">oppure con la frase</p>`})()}
     <form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <p class="err">${esc(a.err)}</p><button class="btn pri full">Sblocca</button></form><button class="lnk" data-auth="vrec">Ho perso la frase</button><button class="lnk" data-auth="logout">Esci dall'account</button></div>`}
 async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySelector('form button');if(btn){btn.disabled=true;btn.textContent='Un attimo…'}
@@ -345,7 +379,7 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
         S.keys=keys;storeKeys(keys);S.newCode=code;S.phase='vaultcode';draw();return}
       const code=document.getElementById('vcode').value;let nk;try{nk=await Vault.rewrap(S.keys,'code',code,p)}catch(e){throw new Error('Codice di recupero non corretto.')}
       const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error)throw error;
-      S.keys=nk;storeKeys(nk);await Vault.unlock(nk,p);await afterUnlock();return}
+      S.keys=nk;storeKeys(nk);await Vault.unlock(nk,p);S.unlockMethod='codice di recupero';await afterUnlock();setTimeout(()=>logEvent('recupero'),1500);return}
     if(id==='fCode'){S.newCode=null;await afterUnlock();return}
   }catch(e){a.err=e.message||String(e)}
   draw()}
@@ -402,7 +436,7 @@ function draw(){
   document.getElementById('nav').hidden=!app;document.getElementById('fab').hidden=!app;
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
-  document.body.dataset.area=areaOf(S.view);
+  const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;const tc=document.querySelector('meta[name=theme-color]:not([media])');if(tc)tc.content=areaOf(S.view)==='home'?'#07110C':''}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   main.innerHTML=V[S.view]();
@@ -462,7 +496,7 @@ const NI={orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10"
 const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NI[k]||''}</svg>`;
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
 function navHtml(){const ar=areaOf(S.view),tabs=ar==='home'?HOME_TABS:[['home','Atlas','orbit'],...AREAS[ar].tabs];
-  const sec=['opportunita','xconti','xric','xcat','xdati','xsic','xprom'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
+  const sec=['xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
   return tabs.map(([v,l,ic])=>`<button data-go="${v}" class="${v===sec?'on':''}${v==='home'&&ar!=='home'?' homebtn':''}"${v===sec?' aria-current="page"':''}>${ico(ic)}${l}</button>`).join('')}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
 const inDays=n=>n<0?(n===-1?'da ieri':'da '+(-n)+' giorni'):n===0?'oggi':n===1?'domani':'tra '+n+' giorni';
@@ -561,7 +595,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
   const all=homeBrief(),shown=S.briefAll?all:all.slice(0,4),nodes=hudNodes(),line=hudLine(all,name,greet);
   const ang=[[-1,-1],[1,-1],[-1,1],[1,1]];
   return `<section class="hx">
-   <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
+   <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato${S.syncing?' · sincronizzo':''}</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
    <p class="hx-date">${esc(longDay(t))}</p>
    <div class="hx-stage">
     <svg class="hx-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${ang.map(([x,y])=>`<line x1="50" y1="50" x2="${50+x*33}" y2="${50+y*33}"/>`).join('')}</svg>
@@ -573,7 +607,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
    <p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p>
    <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
   </section>
-  <label class="say hx-cmd rise" style="--i:4">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
+  <label class="say hx-cmd rise" style="--i:4">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
   <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${all.length?all.length+' in tutto':'nessuno'}</span></div>
    ${all.length?briefCards(shown)+(all.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+all.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Agenda, casa e conti sono in ordine.</span></div></div>'}</section>`}
 setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
@@ -612,11 +646,29 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   let title=' '+text+' ';for(const u of used)title=title.replace(new RegExp(u.trim().replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&'),'i'),' ');
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
-function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;
-  const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
-  if((w.time||w.date)&&!money){el.value='';el.blur();if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
-  const r=parseSay(raw);if(r){document.getElementById('say')?.remove();el.id='say';sayGo();return}
-  el.value='';el.blur();openForm('task',null,{title:cap(raw)})}
+function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}routeText(raw)}
+function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
+  if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
+  const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
+  openForm('task',null,{title:cap(raw)})}
+/* ---------- Apple Pay e Siri: arrivano dagli appunti, tutto resta sul telefono ---------- */
+function parseAmt(x){let t=String(x||'').replace(/[^\d,.\-]/g,'');if(!t)return 0;const c=t.lastIndexOf(','),d=t.lastIndexOf('.');
+  if(c>=0&&d>=0){t=c>d?t.replace(/\./g,'').replace(',','.'):t.replace(/,/g,'')}else if(c>=0)t=t.replace(/\./g,'').replace(',','.');else if(d>=0&&/\.\d{3}$/.test(t)&&t.split('.').length>=2&&!/\.\d{1,2}$/.test(t))t=t.replace(/\./g,'');
+  const n=Math.round(Math.abs(parseFloat(t))*100);return isFinite(n)?n:0}
+function parseAtlasClip(txt){const out=[];for(const line of String(txt||'').split(/\r?\n/)){const p=line.split('|').map(x=>x.trim());if((p[0]||'').toUpperCase()!=='ATLAS')continue;
+    if(/^say$/i.test(p[1]||'')){const t=p.slice(2).join(' ').trim();if(t)out.push({say:t});continue}
+    const amount=parseAmt(p[1]);if(!amount||amount>10000000)continue;out.push({amount,merchant:(p[2]||'').slice(0,60),card:(p[3]||'').slice(0,40)})}return out}
+function cardAcc(card){const c=String(card||'').toLowerCase(),A=S.settings.accounts;if(c){const a=A.find(a=>c.includes(a.name.toLowerCase())||a.name.toLowerCase().includes(c));if(a)return a.id}
+  return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
+function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
+  const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));
+  openEntry(null,{type:'exp',buf:toIn(x.amount).replace(/,00$/,''),cat:g&&g.cat||null,acc:cardAcc(x.card),date:todayStr(),note:x.merchant?cap(x.merchant.toLowerCase()).slice(0,60):'',more:!(g&&g.cat)});
+  setTimeout(()=>toast(g&&g.cat?'Da Apple Pay: controlla e registra':'Da Apple Pay: scegli la categoria'+(S.payQ&&S.payQ.length?' · altre '+S.payQ.length+' in coda':'')),80)}
+function handleAtlasText(t){const list=parseAtlasClip(t);if(!list.length){toast('Negli appunti non c\'è niente per Atlas');return false}
+  let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;const key=String(h>>>0);if(ls.get('atlas.clip')===key){toast('Queste spese sono già state importate');return true}ls.set('atlas.clip',key);
+  S.payQ=list.slice(1);openPay(list[0]);return true}
+async function clipImport(){let t='';try{t=await navigator.clipboard.readText()}catch(e){toast('iPhone non ha dato il permesso: tieni premuto nella barra e scegli Incolla');return}
+  if(handleAtlasText(t)){try{await navigator.clipboard.writeText('')}catch(e){}}}
 
 /* ---------- viste Agenda ---------- */
 const AGV={
@@ -771,7 +823,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -792,6 +844,7 @@ async function areaAct(act,val,el){
   if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
+  if(act==='clip'){clipImport();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
@@ -837,7 +890,7 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
      ${TAok?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TAok.spend)}</td></tr>${TAok.outside?`<tr><td>Accantonamenti non separati</td><td class="num">−${eur(TAok.outside)}</td></tr>`:''}${TAok.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TAok.pendExp)}</td></tr>`:''}${TAok.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TAok.goalPend)}</td></tr>`:''}<tr class="tot"><td>Liberi per ${TAok.days} ${TAok.days===1?'giorno':'giorni'}</td><td class="num">${eur(TAok.value)}</td></tr>${perB!==null?`<tr><td>Budget al giorno</td><td class="num">${eur(Math.floor(perB))}</td></tr>`:''}</table><p style="margin:8px 0 0;font-size:13px;opacity:.85">Ti mostro il più basso tra budget e liquidità.</p></details>`:''}</section>`}
   const quick=quickList()[0];
   return head+offlineBanner()
-   +`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button data-act="say" aria-label="Registra">→</button></label>`
+   +`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`
    +hero+briefingHtml()
    +`<section class="acts" aria-label="Azioni rapide"><button data-act="newexp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Spesa</button><button data-act="newgiro"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>Giroconto</button>${quick?`<button data-act="quick0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>${esc((quick.note||catById(quick.cat).name).slice(0,10))} ${eur0(quick.amount).replace(' €','')}</button>`:`<button data-act="newinc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Entrata</button>`}<button data-go="xconti"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Allinea saldo</button></section>`
    +weekPanel()+foldsBelow(st)},
@@ -891,7 +944,7 @@ consulente(){return monthNav('Consulente')+advisorView()},
 
 opportunita(){return oppView()},
 
-altro(){const items=[['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
+altro(){const items=[['xauto','Apple Pay e Siri','Registra le spese dal pagamento o con la voce'],['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
   return `<header class="top"><h1 style="text-align:left"><span class="kick">Impostazioni e strumenti</span>Altro</h1></header>
    <section class="panel menu">${items.map(([k,t,d])=>`<button class="tx" data-go="${k}"><span class="ic" style="background:var(--olive)">${t.slice(0,2)}</span><span><span class="t1">${t}</span><span class="t2">${d}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>`},
 
@@ -905,6 +958,23 @@ xcat(){return backNav('Altro','Categorie')+`<section class="panel"><h2>Categorie
    <p class="note" style="margin:12px 0 6px">Entrate</p><div class="chips">${cats('inc').filter(c=>!c.opp).map(c=>`<button class="chip" data-act="form" data-k="cat" data-id="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>
    <p class="note">Le categorie di accantonamenti, debiti e opportunità si gestiscono dalle rispettive sezioni.</p></section>`},
 
+xauto(){const step=(n,t,d)=>`<li><b>${t}</b>${d?`<span>${d}</span>`:''}</li>`;
+  return backNav('Altro','Apple Pay e Siri')+`<section class="panel"><h2>Come funziona</h2><p style="margin:0;font-size:15px">Un <b>Comando rapido</b> dell'iPhone mette i dati del pagamento negli appunti. Quando apri Atlas tocchi l'icona <b>Incolla</b> nella barra dei comandi e la spesa è già compilata: controlli e registri.</p>
+   <p class="note">Tutto resta sul telefono: nessun server riceve i tuoi pagamenti, la cifratura end-to-end resta intatta. Funziona anche con più pagamenti in fila.</p></section>
+  <details class="panel fold" data-fold="apay" open><summary><h2>Apple Pay: automazione</h2></summary><div class="fb"><ol class="steps big">
+   ${step(1,'Apri Comandi rapidi → Automazione → +','Scegli <b>Wallet</b> (su iOS 17-25 si chiama <b>Transazione</b>), seleziona le carte, imposta <b>Esegui immediatamente</b> e tocca Avanti.')}
+   ${step(2,'Nuova automazione vuota → aggiungi l\'azione «Testo»','Scrivi <code>ATLAS|</code> poi inserisci la variabile <b>Input comando rapido → Importo</b>, poi <code>|</code>, la variabile <b>Esercente</b>, poi <code>|</code> e la variabile <b>Carta</b>. Risultato: <code>ATLAS|Importo|Esercente|Carta</code>')}
+   ${step(3,'Aggiungi «Ottieni appunti», poi «Se»','Condizione: <b>Appunti</b> contiene <code>ATLAS|</code>. Dentro "Se": azione <b>Testo</b> con Appunti, a capo, e il Testo del passo 2. In "Altrimenti": il Testo del passo 2. Così più pagamenti si accumulano.')}
+   ${step(4,'Aggiungi «Copia negli appunti»','Usa il risultato di "Se".')}
+   ${step(5,'Facoltativo: «Mostra notifica»','Es. "Spesa di [Importo] da registrare in Atlas".')}</ol>
+   <p class="note">Versione semplice: salta il passo 3 e copia direttamente il Testo del passo 2 (tiene solo l'ultimo pagamento).</p></div></details>
+  <details class="panel fold" data-fold="asiri"><summary><h2>Siri: «Ehi Siri, spesa Atlas»</h2></summary><div class="fb"><ol class="steps big">
+   ${step(1,'Comandi rapidi → + → rinomina in «Spesa Atlas»','Il nome è la frase da dire a Siri.')}
+   ${step(2,'Azione «Detta testo»','Lingua italiano.')}
+   ${step(3,'Azione «Testo»','<code>ATLAS|SAY|</code> seguito dalla variabile <b>Testo dettato</b>.')}
+   ${step(4,'«Copia negli appunti» e «Mostra notifica»','Poi apri Atlas e tocca Incolla: capisce spese («pizza 18 carta»), impegni («dentista domani alle 15») e attività.')}</ol>
+   <p class="note">Limite di iOS: un Comando rapido non può aprire direttamente una web app installata sulla Home (aprirebbe Safari, dove non hai effettuato l'accesso). Per questo passiamo dagli appunti.</p></div></details>
+  <section class="panel"><h2>Prova adesso</h2><p style="margin:0 0 10px;font-size:15px">Copia questa riga e tocca Incolla nella Home:</p><div class="secret">ATLAS|12,50|Bar Centrale|Carta</div></section>`},
 xprom(){return backNav('Altro','Promemoria e calendario')+`<section class="panel"><h2>Promemoria sul telefono</h2>
    <p style="margin:0 0 12px;font-size:15px">L'app non può inviarti notifiche da sola senza un server. Il modo affidabile e privato è il <b>calendario del telefono</b>: scarichi un evento che si ripete ogni giorno e la notifica arriva anche ad app chiusa.</p>
    <div class="prow"><label class="field">Promemoria serale<input id="t-sera" type="time" value="21:30"></label><button class="btn pri" data-act="icsday" data-v="sera">Aggiungi al calendario</button></div>
@@ -928,7 +998,12 @@ xsic(){const c=S.settings.secChecks||{},last=ls.get('lastExport'),expOk=!!last&&
   <section class="panel"><h2>Cifratura end-to-end <span class="tag good">attiva</span></h2>
    <p style="margin:0 0 10px;font-size:15px">I dati sono cifrati sul telefono (AES-256) con la tua frase segreta: sul server c'è solo testo illeggibile.</p>
    <p class="note" style="margin:0 0 6px">Richiedi la frase quando torni nell'app dopo:</p><div class="chips">${[[0,'Subito'],[1,'1 minuto'],[5,'5 minuti'],[15,'15 minuti']].map(([m,l])=>`<button class="chip ${lockMin()===m?'on':''}" data-act="lockmin" data-v="${m}">${l}</button>`).join('')}</div>
-   <div class="btns" style="margin-top:12px"><button class="btn" data-act="form" data-k="vpass">Cambia frase</button><button class="btn" data-act="form" data-k="vcode">Nuovo codice di recupero</button><button class="btn" data-act="locknow">Blocca ora</button></div></section>
+   <div class="btns" style="margin-top:12px"><button class="btn" data-act="form" data-k="vpass">Cambia frase</button><button class="btn" data-act="form" data-k="vcode">Nuovo codice di recupero</button><button class="btn" data-act="locknow">Blocca ora</button></div>
+   <div class="biobox"><p style="margin:14px 0 8px;font-size:15px"><b>Face ID</b> · ${bioGet()?'attivo su questo dispositivo dal '+esc(dLabel(bioGet().at).toLowerCase()):'non attivo'}</p>
+   ${bioGet()?'<button class="btn" data-act="biooff">Disattiva Face ID</button>':'<button class="btn" data-act="form" data-k="bio">Attiva Face ID</button>'}
+   <p class="note" style="margin:8px 0 0">Face ID sblocca la stessa chiave della frase, senza mai inviarla. Ogni 14 giorni la frase ti viene chiesta comunque, così non la dimentichi.</p></div></section>
+  <details class="panel fold" data-fold="seclog"${ls.get('fold.seclog')==='1'?' open':''}><summary><h2>Registro accessi</h2></summary><div class="fb">${(()=>{const l=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.at)).slice(0,20);
+    return l.length?l.map(x=>`<div class="logrow"><b>${esc(LOGL[x.t]||x.t)}</b><span>${esc(x.d||'')}${x.dev?' · '+esc(x.dev):''}</span><time>${esc(new Date(x.at).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</time></div>`).join('')+'<p class="note">Se vedi uno sblocco che non riconosci: cambia subito password e frase.</p>':'<p class="empty-s">Nessun evento ancora.</p>'})()}</div></details>
   <section class="panel"><h2>Controlli di sicurezza <small>${items.filter(([k])=>c[k]).length+(expOk?1:0)}/${items.length+1}</small></h2>
    ${items.map(([k,l])=>`<label class="check"><input type="checkbox" data-sec="${k}" ${c[k]?'checked':''}>${l}</label>`).join('')}
    <label class="check"><input type="checkbox" disabled ${expOk?'checked':''}>Esportazione CSV negli ultimi 35 giorni${expOk?'':' <button class="btn sm" data-act="export" style="margin-left:6px">Esporta ora</button>'}</label></section>
@@ -1037,7 +1112,7 @@ function parseSay(text){let t=' '+String(text||'').trim()+' ';if(!t.trim())retur
   const orig=String(text).replace(new RegExp(m[0].trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i'),' ');
   const note=orig.split(/\s+/).filter(w=>w&&!used.has(w.toLowerCase())&&!(acc&&accName(acc).toLowerCase()===w.toLowerCase())).join(' ').replace(/^\+/,'').trim();
   return {type,amount,date,acc,cat,note:note?cap(note).slice(0,60):''}}
-function sayGo(){const el=document.getElementById('say');if(!el)return;const r=parseSay(el.value);if(!r){toast('Scrivi almeno un importo, es. «pizza 18 carta»');return}
+function sayGo(){const el=document.getElementById('say');if(!el)return;if(/^ATLAS\|/i.test(el.value.trim())){const t=el.value.trim();el.value='';el.blur();handleAtlasText(t);return}const r=parseSay(el.value);if(!r){toast('Scrivi almeno un importo, es. «pizza 18 carta»');return}
   el.value='';el.blur();openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});
   if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60)}
 const E_defaultAcc=()=>{const l=ls.get('lastAcc');return S.settings.accounts.some(a=>a.id===l)?l:S.settings.accounts[0]?.id};
@@ -1258,7 +1333,7 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
   {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
-  saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
+  saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
   const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts)}).map(t=>accName(t.acc));
   saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}
@@ -1277,6 +1352,7 @@ function openForm(k,id,pre){if(AF[k])return openAF(k,id,pre||{});const s=S.setti
     h=`<div class="grid2">${fld('f1','Ore (es. 1,5 o 1:30)','inputmode="decimal" placeholder="1,5"')}${fld('f2','Data',`type="date" value="${todayStr()}" max="${todayStr()}"`)}</div>`+fld('f3','Cosa hai fatto (facoltativo)','maxlength="80"')
      +`${(o.hours||[]).length?`<p class="note" style="margin:4px 0 0">Ultime registrazioni</p>${o.hours.slice(-5).reverse().map((x,i)=>`<div class="row"><div class="nm"><span>${esc(dLabel(x.d))}${x.n?' · '+esc(x.n):''}</span></div><div class="vl"><span class="num">${fmtH(x.m)}</span> <button class="btn sm del" style="min-height:30px;padding:2px 8px" data-e="delh" data-v="${o.hours.length-1-i}">×</button></div></div>`).join('')}`:''}`}
   else if(k==='vpass'){title='Cambia frase segreta';canDel=false;h=fld('f1','Frase attuale','type="password" autocomplete="off"')+fld('f2','Nuova frase (almeno 14 caratteri)','type="password" autocomplete="off"')+fld('f3','Ripeti la nuova frase','type="password" autocomplete="off"')+'<p class="note">I dati non vengono ricifrati: cambia solo la chiave che li protegge. Scrivi la nuova frase su carta.</p>'}
+  else if(k==='bio'){title='Attiva Face ID';canDel=false;h=fld('f1','Frase segreta','type="password" autocomplete="off"')+'<p class="note">Dopo aver confermato, iPhone ti chiederà Face ID per creare una chiave d\'accesso "Atlas". Serve iOS 18 o successivo.</p><div id="bioconf"></div>'}
   else if(k==='vcode'){title='Nuovo codice di recupero';canDel=false;h=fld('f1','Frase segreta','type="password" autocomplete="off"')+'<div id="vcodeout"></div><p class="note">Il vecchio codice smetterà di funzionare.</p>'}
   else if(k==='opprate'){title='Il valore del tuo tempo';canDel=false;h=fld('f1','Euro per ora',`inputmode="decimal" value="${toIn(s.oppRate)}"`)}
   const accOpts=(sel,emptyLabel)=>`<option value="">${emptyLabel}</option>`+s.accounts.map(a=>`<option value="${a.id}" ${sel===a.id?'selected':''}>${esc(a.name)} · ${esc(KINDS[kindOf(a)])}</option>`).join('');
@@ -1329,10 +1405,14 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
   if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Almeno 14 caratteri');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
     let nk;try{nk=await Vault.rewrap(S.keys,'pass',o,n1)}catch(e){toast('Frase attuale non corretta');return}
     const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'frase');return}
-    S.keys=nk;storeKeys(nk);closeSheet();toast('Frase segreta cambiata');return}
+    S.keys=nk;storeKeys(nk);closeSheet();ls.set('atlas.lastPass',todayStr());logEvent('frase');toast('Frase segreta cambiata');return}
+  if(k==='bio'){const sv=document.querySelector('#sheet [data-e=fsave]');
+    if(S.bioPending){try{const prf=await bioAssert(S.bioPending.id,S.bioPending.salt);if(!prf)throw new Error('Questo dispositivo non restituisce il segreto biometrico: Face ID non è disponibile per le web app.');await bioFinish(S.bioPending.id,S.bioPending.salt,S.bioPending.pass,prf);closeSheet();draw();toast('Face ID attivo')}catch(e){S.bioPending=null;toast(e.message&&e.name!=='NotAllowedError'?e.message:'Face ID annullato')}return}
+    if(sv)sv.disabled=true;try{const r=await bioEnable(v('f1'));if(r==='confirm'){document.getElementById('bioconf').innerHTML='<p class="note"><b>Ultimo passo:</b> tocca "Conferma" per verificare Face ID una seconda volta.</p>';if(sv){sv.disabled=false;sv.textContent='Conferma'}return}
+      closeSheet();draw();toast('Face ID attivo')}catch(e){if(sv)sv.disabled=false;toast(e.name==='NotAllowedError'?'Face ID annullato':e.name==='InvalidStateError'?'Esiste già una chiave Atlas: riprova':(e.message||'Face ID non disponibile'))}return}
   if(k==='vcode'){const out=document.getElementById('vcodeout');if(out&&out.dataset.done){closeSheet();return}let r;try{r=await Vault.newCode(S.keys,v('f1'))}catch(e){toast('Frase non corretta');return}
     const {error}=await sb.from('vault_keys').update({rsalt:r.keys.rsalt,riter:r.keys.riter,rwrapped:r.keys.rwrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'codice');return}
-    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
+    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
   if(k==='opprate'){const r=parseEur(v('f1'));if(!r||isNaN(r)){toast('Valore non valido');return}mutateSettings(st=>{st.oppRate=r});closeSheet();return}
   if(k==='dl'){const name=v('f1').trim(),date=v('f2'),amount=parseEur(v('f3'))||0,repeat=v('f4')||'none',cat=v('f5')||null;
     if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono nome e data');return}const did=id||nid();
@@ -1438,6 +1518,7 @@ document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.ta
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
   if(au){const k=au.dataset.auth;if(k==='logout'){logout('local');return}
+    if(k==='bio'){bioUnlock();return}
     if(k==='vrec'){S.phase='vaultrec';S.auth.err='';draw();return}if(k==='vunlock'){S.phase='unlock';S.auth.err='';draw();return}
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
     if(k==='copysecret'){navigator.clipboard?.writeText(S.enroll.secret).then(()=>toast('Chiave copiata'),()=>{});return}
@@ -1485,6 +1566,7 @@ document.addEventListener('click',e=>{
     else if(act==='showdetr'){S.mtype='730';S.mview='day';S.mday=null;S.q='';go('movimenti')}
     else if(act==='lockmin'){ls.set('lockMin',a.dataset.v);draw();toast('Impostazione salvata')}
     else if(act==='locknow'){lockNow()}
+    else if(act==='biooff'){localStorage.removeItem(BIO);logEvent('faceid_off');draw();toast('Face ID disattivato su questo dispositivo. Puoi eliminare la chiave "Atlas" da Impostazioni → Password.')}
     else if(act==='lockset'){ls.set('lockH',a.dataset.v);draw();toast('Blocco automatico aggiornato')}
     return}
   if(sheet.contains(e.target)){const k=e.target.closest('.pad [data-k]');if(k&&E){key(k.dataset.k);return}
@@ -1552,7 +1634,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.01-3';let updShown=false;
+const APP_V='2026.12.01-4';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
