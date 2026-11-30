@@ -84,7 +84,7 @@ const goalQuota=g=>{const n=monthsTo(g.deadline);const left=Math.max(0,g.target-
 const SET_ID='settings';
 const recOf=t=>({_k:'tx',id:t.id,date:t.date,amount:t.amount,type:t.type,cat:t.cat,acc:t.acc,note:t.note||'',avoid:!!t.avoid,rec:t.rec||null,ts:t.ts||Date.now()});
 const txOf=r=>({id:r.id,date:r.date,amount:Number(r.amount),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:r.ts||0});
-async function sealRow(obj,k){const id=await Vault.rid(k==='s'?SET_ID:obj.id),{iv,ct}=await Vault.seal(id,obj);return {user_id:S.uid,id,k,iv,ct}}
+async function sealRow(obj,k){const id=await Vault.rid(k==='s'?SET_ID:obj.id),{iv,ct}=await Vault.seal(id,obj);return {user_id:S.uid,id,k,iv,ct,updated_at:new Date().toISOString()}}
 function dbFail(error,what){console.warn(what,error);
   if(error&&(error.code==='42501'||error.code==='PGRST301'||/JWT|aal|permission/i.test(error.message||''))){toast('Sessione scaduta: accedi di nuovo');route();return}
   toast('Non salvato ('+what+'). Controlla la connessione e riprova.')}
@@ -95,8 +95,8 @@ function putRec(r){if(r._k==='tx')S.tx.set(r.id,txOf(r));else S.items.set(r.id,r
 async function loadAll(){try{await loadOnline();S.offline=false;saveSnap();flushQueue()}
   catch(e){if(isNetErr(e)){const sn=await loadSnap();if(sn){applySnap(sn);S.offline=true;return}}throw e}}
 async function loadOnline(){
-  const rows=await fetchVault();const sid=await Vault.rid(SET_ID);let st=null;S.tx=new Map();S.items=new Map();let bad=0;
-  for(const r of rows){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){if(r.id===sid)st={data:o,updated_at:r.updated_at}}else putRec(o)}catch(e){bad++}}
+  const rows=await fetchVault();const sid=await Vault.rid(SET_ID);let st=null;S.tx=new Map();S.items=new Map();S.rowMap=new Map();let bad=0;
+  for(const r of rows){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){if(r.id===sid)st={data:o,updated_at:r.updated_at}}else{putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}}catch(e){bad++}}
   if(bad)console.warn('righe non decifrabili',bad);
   if(!st){S.settings=normSettings(clone(DEF));const row=await sealRow(S.settings,'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id',ignoreDuplicates:true});if(error)throw error;
     const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
@@ -104,6 +104,15 @@ async function loadOnline(){
   let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
   await runRecurring();snapshotNetWorth()}
 async function ensureMonth(){}
+/* sincronizzazione leggera al ritorno nell'app: scarica e decifra solo le righe cambiate */
+async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
+  let heads=[];for(let from=0;;from+=1000){const {data,error}=await sb.from('vault').select('id,k,updated_at').eq('user_id',S.uid).order('id').range(from,from+999);if(error)throw error;heads=heads.concat(data);if(data.length<1000)break}
+  const sid=await Vault.rid(SET_ID),seen=new Set(),need=[];let changed=false;
+  for(const h of heads){seen.add(h.id);if(h.k==='s'){if(h.id===sid&&h.updated_at!==S.settingsAt)need.push(h.id);continue}const m=S.rowMap.get(h.id);if(!m||m.at!==h.updated_at)need.push(h.id)}
+  for(const [id,m] of S.rowMap)if(!seen.has(id)){if(m.k==='tx')S.tx.delete(m.lid);else S.items.delete(m.lid);S.rowMap.delete(id);changed=true}
+  for(let i=0;i<need.length;i+=200){const {data,error}=await sb.from('vault').select('id,k,iv,ct,updated_at').eq('user_id',S.uid).in('id',need.slice(i,i+200));if(error)throw error;
+    for(const r of data){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){S.settings=normSettings(o);S.settingsAt=r.updated_at}else{const old=S.rowMap.get(r.id);if(old&&old.lid!==o.id){if(old.k==='tx')S.tx.delete(old.lid);else S.items.delete(old.lid)}putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}changed=true}catch(e){}}}
+  if(changed){reindex();await runRecurring()}return changed}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
   s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
   s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
@@ -133,6 +142,7 @@ async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealR
   if(S.offline||navigator.onLine===false){enqueue({up:rows,del});return 'queued'}
   if(rows.length){const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error){if(isNetErr(error)){enqueue({up:rows,del});return 'queued'}throw error}}
   if(del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({up:[],del});return 'queued'}throw error}}
+  if(S.rowMap){rows.forEach((r,i)=>S.rowMap.set(r.id,{at:r.updated_at,lid:up[i].id,k:up[i]._k}));del.forEach(id=>S.rowMap.delete(id))}
   return 'ok'}
 /* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
 async function saveItems(items,delIds){const prev=[...items.map(i=>S.items.get(i.id)),...(delIds||[]).map(id=>S.items.get(id))].filter(Boolean);
@@ -175,7 +185,23 @@ async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return
       q.shift();setQ(q);sent++}}
   finally{flushing=false}
   if(sent){S.offline=false;toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline');draw()}}
+window.addEventListener('pagehide',()=>document.body.classList.add('cloak'));window.addEventListener('pageshow',()=>document.body.classList.remove('cloak'));
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
+
+/* ================= backup cifrato ================= */
+async function backupExport(){if(!Vault.ready()||S.offline){toast('Serve la connessione');return}toast('Preparo il backup…');
+  try{const rows=(await fetchVault()).map(r=>({id:r.id,k:r.k,iv:r.iv,ct:r.ct}));const keys=pickKeys(S.keys);
+    const body=JSON.stringify({app:'atlas',v:1,at:new Date().toISOString(),keys,rows});
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));a.download='atlas-'+todayStr()+'.atlas';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+    ls.set('lastBackup',todayStr());draw();toast('Backup pronto: '+rows.length+' righe cifrate')}catch(e){dbFail(e,'backup')}}
+async function backupImport(file){let j;try{j=JSON.parse(await file.text())}catch(e){toast('File non valido');return}
+  if(!j||j.app!=='atlas'||!Array.isArray(j.rows)){toast('Non è un backup di Atlas');return}
+  const sid=await Vault.rid(SET_ID),srow=j.rows.find(r=>r.id===sid);
+  try{if(!srow)throw 0;await Vault.open(srow.id,srow.iv,srow.ct)}catch(e){toast('Questo backup appartiene a un\'altra cassaforte: non si può ripristinare qui');return}
+  const ok=[];for(const r of j.rows){if(!/^v[\w-]{20,40}$/.test(r.id)||!['s','r'].includes(r.k))continue;try{await Vault.open(r.id,r.iv,r.ct);ok.push(r)}catch(e){}}
+  const have=new Set((await fetchVault()).map(r=>r.id)),add=ok.filter(r=>r.k==='r'&&!have.has(r.id)).map(r=>({user_id:S.uid,id:r.id,k:r.k,iv:r.iv,ct:r.ct,updated_at:new Date().toISOString()}));
+  for(let i=0;i<add.length;i+=300){const {error}=await sb.from('vault').upsert(add.slice(i,i+300),{onConflict:'user_id,id'});if(error){dbFail(error,'ripristino');return}}
+  await loadOnline();saveSnap();draw();toast(add.length?'Ripristinati '+add.length+' elementi mancanti':'Nessun dato mancante: è già tutto sul server')}
 
 /* ================= migrazione dai dati in chiaro (una sola volta) ================= */
 const missingTable=e=>e&&(e.code==='42P01'||e.code==='PGRST205'||/does not exist|schema cache|Could not find the table/i.test(e.message||''));
@@ -282,7 +308,9 @@ async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati�
 function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();if(S.phase==='app')saveSnap()}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}
+  else document.body.classList.remove('cloak');
+  if(document.visibilityState==='hidden')return;
   else if(S.phase==='app'&&lastHidden&&Date.now()-lastHidden>=lockMin()*60e3)lockNow()});
 setInterval(()=>{if(S.phase!=='app'||document.visibilityState!=='visible')return;const last=Number(ls.get('lastActive'))||Date.now();if(Date.now()-last>Math.max(15,lockMin())*60e3)lockNow('Bloccata dopo 15 minuti senza attività.')},30000);
 const passStrength=p=>{p=String(p||'').trim();const words=p.split(/\s+/).filter(Boolean).length;return p.length<14?0:(p.length>=20||words>=4)?2:1};
@@ -375,9 +403,11 @@ function draw(){
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   document.body.dataset.area=areaOf(S.view);
-  if(S.lastView!==S.view){main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view}
+  if(S.lastView!==S.view){main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;const tc=document.querySelector('meta[name=theme-color]:not([media])');if(tc)tc.content=areaOf(S.view)==='home'?'#07110C':''}
+  const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   main.innerHTML=V[S.view]();
   document.getElementById('nav').innerHTML=navHtml();
+  if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
 }
 const monthNav=k=>`<header class="top"><button class="ib" data-act="prev" aria-label="Mese precedente">‹</button><h1><span class="kick">${k}</span>${mLabel(S.ym)}</h1><button class="ib" data-act="next" aria-label="Mese successivo" ${S.ym>=curYm()?'disabled':''}>›</button></header>`;
 const initials=s=>esc((s||'?').trim().slice(0,2));
@@ -511,31 +541,65 @@ const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa'};
 function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} rise" style="--i:${i}"${x.go?` data-go="${x.go}" role="link" tabindex="0"`:''}><span class="bic a-${x.area}" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]||NI[x.ic]||''}</svg></span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')}
 
 /* ---------- Home ---------- */
-function ringArc(r,frac,cls,delay){const C=2*Math.PI*r,f=Math.max(0,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc ${cls}" cx="110" cy="110" r="${r}" style="--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`}
-function homeTiles(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm()),tb=totBudget();
+/* ---------- Home ATLAS (HUD) ---------- */
+function hudArc(r,frac,cls,delay){const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc ${cls}" cx="110" cy="110" r="${r}" style="--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`}
+function hudNodes(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm());
   const daily=TA&&!TA.incomplete?Math.max(0,Math.floor(TA.value/TA.days/100)*100):null;
-  const evT=dayEvents(t),next=evT.find(e=>e.time&&e.time>=nowHM()),ot=openTasks();
-  const cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,nextM=cm.filter(m=>m.last).sort((a,b)=>maintNext(a).localeCompare(maintNext(b)))[0];
-  const opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata');
-  return [
-   {k:'fin',go:'oggi',ic:'coin',name:'Finanze',big:daily!==null?eur0(daily):eur0(st.exp),lbl:daily!==null?'puoi spendere oggi':'spesi questo mese',sub:tb?`${pct(st.budExp,tb)}% del budget del mese`:'Imposta i tetti nel Piano',frac:tb?st.budExp/tb:0},
-   {k:'ag',go:'agenda',ic:'cal',name:'Agenda',big:String(evT.length),lbl:evT.length===1?'impegno oggi':'impegni oggi',sub:next?`Prossimo alle ${next.time}: ${esc(next.title)}`:ot.length?`${ot.length} attività da fare`:'Giornata libera',frac:evT.length?evT.filter(e=>e.time&&(e.end||e.time)<nowHM()).length/evT.length:0},
-   {k:'casa',go:'casa',ic:'house',name:'Casa',big:String(dueC),lbl:dueC===1?'cosa da fare':'cose da fare',sub:cm.length?(nextM?`Prossima: ${esc(nextM.name.split(':')[0])} ${shortDate(maintNext(nextM))}`:'Registra le ultime manutenzioni'):'Configura la casa in 1 minuto',frac:cm.length?1-dueC/Math.max(1,cm.length):0},
-   {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',big:String(opps.length),lbl:opps.length===1?'in valutazione':'in valutazione',sub:'Presto: la squadra di agenti',frac:0}]}
+  const evT=dayEvents(t),ot=openTasks(),cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata');
+  return [{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?daily:st.exp,money:true,lbl:daily!==null?'oggi':'nel mese'},
+   {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:evT.length,lbl:evT.length===1?'impegno':'impegni',extra:ot.length?ot.length+' da fare':''},
+   {k:'casa',go:'casa',ic:'house',name:'Casa',v:dueC,lbl:dueC===1?'da fare':'da fare',extra:cm.length?'':'configura'},
+   {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:opps.length,lbl:'in corso'}]}
+function hudLine(all,name,greet){const t=todayStr(),ev=dayEvents(t).length,ot=openTasks().filter(x=>x.due&&x.due<=t).length,TA=trueAvailable();
+  const parts=[];if(TA&&!TA.incomplete)parts.push(`puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}`);
+  if(ev)parts.push(ev===1?'hai 1 impegno':`hai ${ev} impegni`);if(ot)parts.push(ot===1?'1 attività in scadenza':`${ot} attività in scadenza`);
+  const urg=all.filter(x=>x.p<=1).length;
+  return `${greet}${name?' '+name:''}. ${parts.length?'Oggi '+parts.join(', ')+'.':'Giornata libera.'}${urg?` ${urg===1?'Una cosa richiede':urg+' cose richiedono'} attenzione.`:' Tutto sotto controllo.'}`}
 function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
   const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes();
   const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
-  const all=homeBrief(),shown=S.briefAll?all:all.slice(0,4),tiles=homeTiles();
-  return `<header class="greet home-h"><div><p>${esc(longDay(t))}</p><h1>${greet}${name?', '+esc(name):''}</h1></div><button class="avatar" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
-  <section class="hud rise" style="--i:0"><div class="core"><svg viewBox="0 0 220 220" aria-hidden="true"><circle class="orbit" cx="110" cy="110" r="104"/><circle class="ticks" cx="110" cy="110" r="96"/>
-     ${ringArc(84,mins/1440,'day',100)}${ringArc(68,tb?st.budExp/tb:0,'bud',250)}${ringArc(52,tdT.length?tdDone/tdT.length:0,'tsk',400)}</svg>
-    <div class="cc"><b class="clock num" id="clock">${nowHM()}</b><span>${all.length?all.length+(all.length===1?' cosa':' cose')+' per te':'tutto in ordine'}</span></div></div>
-   <div class="legend"><span><i class="day"></i>Giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>Budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>Attività ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div></section>
-  <label class="say rise" style="--i:1">${ico('spark')}<input id="say2" placeholder="«pizza 18» · «dentista domani alle 15» · «comprare filtri»" enterkeyhint="go" autocomplete="off"><button class="go" data-act="say2" aria-label="Vai">→</button></label>
-  <section class="brief"><div class="bh"><h2>Briefing di oggi</h2><span>${all.length?all.length+' in tutto':'tutto in ordine'}</span></div>
-   ${all.length?briefCards(shown)+(all.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+all.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Agenda, casa e conti sono in ordine.</span></div></div>'}</section>
-  <section class="tiles">${tiles.map((x,i)=>`<button class="tile a-${x.k} rise" style="--i:${i+2};view-transition-name:tile-${x.k}" data-go="${x.go}"><span class="tic">${ico(x.ic)}</span><span class="tname">${x.name}</span><b class="num">${x.big}</b><span class="tl">${x.lbl}</span><span class="ts">${x.sub}</span><span class="tbar"><i style="width:${Math.round(Math.max(0,Math.min(1,x.frac))*100)}%"></i></span></button>`).join('')}</section>`}
-setInterval(()=>{const c=document.getElementById('clock');if(c)c.textContent=nowHM()},15000);
+  const all=homeBrief(),shown=S.briefAll?all:all.slice(0,4),nodes=hudNodes(),line=hudLine(all,name,greet);
+  const ang=[[-1,-1],[1,-1],[-1,1],[1,1]];
+  return `<section class="hx">
+   <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
+   <p class="hx-date">${esc(longDay(t))}</p>
+   <div class="hx-stage">
+    <svg class="hx-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${ang.map(([x,y])=>`<line x1="50" y1="50" x2="${50+x*33}" y2="${50+y*33}"/>`).join('')}</svg>
+    <div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
+     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="100"/>${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,tdT.length?tdDone/tdT.length:0,'tsk',450)}</svg>
+     <div class="hx-center"><b class="num" id="clock">${nowHM()}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span><em>${all.length?`<b data-cu="${all.length}">${all.length}</b> ${all.length===1?'segnale':'segnali'}`:'tutto ok'}</em></div></div>
+    ${nodes.map((n,i)=>`<button class="hx-node a-${n.k} p${i}" data-go="${n.go}" data-portal="1" style="--i:${i}"><span class="hx-ni">${ico(n.ic)}</span><b>${n.name}</b><span class="hx-nv"><strong class="num" data-cu="${n.v}"${n.money?' data-money="1"':''}>${n.money?eur0(n.v):n.v}</strong> ${n.lbl}</span></button>`).join('')}
+   </div>
+   <p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p>
+   <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
+  </section>
+  <label class="say hx-cmd rise" style="--i:4">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
+  <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${all.length?all.length+' in tutto':'nessuno'}</span></div>
+   ${all.length?briefCards(shown)+(all.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+all.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Agenda, casa e conti sono in ordine.</span></div></div>'}</section>`}
+setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
+
+/* ---------- effetti: scrittura, conteggi ---------- */
+let fxRun=0;
+function runFx(){const run=++fxRun,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const say=document.getElementById('hxsay');
+  if(say&&!S.saidOnce){const txt=say.dataset.text||'';S.saidOnce=true;if(reduce){say.textContent=txt}else{let i=0;say.classList.add('typing');const step=()=>{if(run!==fxRun||!say.isConnected){say.textContent=txt;return}i=Math.min(txt.length,i+2);say.textContent=txt.slice(0,i);if(i<txt.length)setTimeout(step,22);else say.classList.remove('typing')};setTimeout(step,450)}}
+  if(reduce)return;
+  for(const el of main.querySelectorAll('[data-cu]')){const to=Number(el.dataset.cu)||0,money=el.dataset.money==='1';if(!to)continue;const t0=performance.now(),dur=900;
+    const f=now=>{if(run!==fxRun||!el.isConnected)return;const k=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-k,3),v=to*e;el.textContent=money?eur0(Math.round(v/100)*100):String(Math.round(v));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)}}
+
+/* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
+const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
+function animateMain(kind,dir){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const fr=kind==='tab'?[{opacity:0,transform:`translate3d(${dir*22}px,0,0)`},{opacity:1,transform:'none'}]:kind==='out'?[{opacity:0,transform:'scale(1.03)'},{opacity:1,transform:'none'}]:[{opacity:0,transform:'translate3d(0,10px,0)'},{opacity:1,transform:'none'}];
+  main.animate(fr,{duration:kind==='tab'?240:320,easing:'cubic-bezier(.2,.8,.2,1)'})}
+let portalBusy=false;
+function portal(el,area,swap){const r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,W=innerWidth,H=innerHeight,size=Math.max(56,Math.min(r.width,r.height));
+  const R=Math.hypot(Math.max(cx,W-cx),Math.max(cy,H-cy)),s=(R*2.05)/size;portalBusy=true;
+  const o=document.createElement('div');o.className='portal a-'+area;o.style.cssText=`left:${cx-size/2}px;top:${cy-size/2}px;width:${size}px;height:${size}px`;document.body.appendChild(o);
+  el.classList.add('hit');
+  const a=o.animate([{transform:'scale(.6)',opacity:.0},{transform:'scale(1.15)',opacity:1,offset:.22},{transform:`scale(${s})`,opacity:1}],{duration:480,easing:'cubic-bezier(.65,0,.25,1)',fill:'forwards'});
+  const done=()=>{swap();requestAnimationFrame(()=>{o.animate([{opacity:1},{opacity:0}],{duration:280,easing:'ease-out',fill:'forwards'}).onfinish=()=>{o.remove();portalBusy=false}})};
+  a.onfinish=done;setTimeout(()=>{if(o.isConnected&&portalBusy&&a.playState!=='finished'){a.cancel();done()}},900)}
 
 /* inserimento universale dalla Home */
 const WD=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
@@ -707,7 +771,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -727,6 +791,7 @@ async function areaAct(act,val,el){
   if(act==='evicsall'){const t=todayStr(),list=itemsOf('ev').filter(e=>e.date>=addDays(t,-1)||(e.rep&&e.rep!=='none'));if(!list.length){toast('Nessun impegno da esportare');return true}icsDownload('atlas-impegni.ics',list.map(evToIcs));return true}
   if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
+  if(act==='bkexp'){backupExport();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
@@ -756,7 +821,7 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
   const perB=tb&&isCur?Math.max(0,left)/daysLeft:null,perA=TAok?Math.max(0,TAok.value)/TAok.days:null;
   const name=userName(),h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera';
   const dateStr=cap(new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}));
-  const head=`<header class="greet"><div><span class="kick">${esc(dateStr)}</span><h1 style="view-transition-name:tile-fin">Finanze</h1></div><button class="avatar" data-go="altro" aria-label="Altro e impostazioni">${esc((name||'F').charAt(0))}</button></header>`;
+  const head=`<header class="greet"><div><span class="kick">${esc(dateStr)}</span><h1>Finanze</h1></div><button class="avatar" data-go="altro" aria-label="Altro e impostazioni">${esc((name||'F').charAt(0))}</button></header>`;
   if(!isCur)return head+monthNav('Panoramica')+offlineBanner()+pastMonthHero(st,tb)+foldsBelow(st);
   let hero;
   if(!tb&&!TAok)hero=`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
@@ -849,7 +914,11 @@ xprom(){return backNav('Altro','Promemoria e calendario')+`<section class="panel
 
 xdati(){const last=ls.get('lastExport');return backNav('Altro','Dati')+`<section class="panel"><h2>Copia dei dati</h2><div class="btns"><button class="btn" data-act="export">Esporta CSV</button><label class="btn" style="display:inline-flex;align-items:center">Importa CSV<input type="file" id="imp" accept=".csv,text/csv" hidden></label></div>
    <p class="note">${last?'Ultima esportazione: '+esc(dLabel(last).toLowerCase())+'.':'Non hai ancora esportato.'} Il file si apre con Excel o Numbers. L'import accetta i CSV di questa app.</p>
-   <p class="note">Sul telefono resta una copia locale dei dati per usare l'app senza connessione. Si cancella quando esci o scatta il blocco per inattività.</p></section>`},
+   <p class="note"><b>Attenzione:</b> il CSV non è cifrato. Se lo esporti, tienilo in un posto sicuro e cancellalo quando non serve.</p></section>
+   <section class="panel"><h2>Backup cifrato</h2><p style="margin:0 0 12px;font-size:15px">Una copia completa e <b>illeggibile senza la tua frase</b>: ti protegge se il server perde o cancella i dati. Salvala su iCloud Drive o su un disco.</p>
+   <div class="btns"><button class="btn pri" data-act="bkexp">Scarica backup cifrato</button><label class="btn" style="display:inline-flex;align-items:center">Ripristina<input type="file" id="bkimp" accept=".atlas,application/json" hidden></label></div>
+   <p class="note">${ls.get('lastBackup')?'Ultimo backup: '+esc(dLabel(ls.get('lastBackup')).toLowerCase())+'.':'Nessun backup ancora.'} Il ripristino aggiunge e riporta i dati del file, senza cancellare quelli più recenti.</p>
+   <p class="note">Sul telefono resta una copia locale <b>cifrata</b> per usare l'app senza connessione.</p></section>`},
 
 xsic(){const c=S.settings.secChecks||{},last=ls.get('lastExport'),expOk=!!last&&last>=addDays(todayStr(),-35);
   const items=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva (verificata)'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']];
@@ -986,12 +1055,12 @@ function calendarHtml(st){const ym=S.ym,D=dim(ym),first=(new Date(ym+'-01T12:00:
 function icsDate(d){return d.replace(/-/g,'')}
 function icsEsc(s){return String(s||'').replace(/[\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n')}
 function icsDownload(name,events){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
-  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,'URL:'+location.origin+location.pathname,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+(e.trigger||'PT0M'),'END:VALARM','END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
+  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+(e.trigger||'PT0M'),'END:VALARM','END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Apri il file e scegli "Aggiungi al calendario"')}
 function icsDaily(kind,time){const [hh,mm]=time.split(':');const start=addDays(todayStr(),new Date().getHours()*60+new Date().getMinutes()>=Number(hh)*60+Number(mm)?1:0);
   const t=kind==='sera'?{title:'Atlas: registra le spese di oggi',desc:'Apri l\'app e chiudi la giornata.'}:{title:'Atlas: il tuo briefing',desc:'Apri l\'app per vedere cosa ti aspetta oggi.'};
   icsDownload('budget-'+kind+'.ics',[{uid:'daily-'+kind,title:t.title,desc:t.desc,lines:['DTSTART:'+icsDate(start)+'T'+hh+mm+'00','DURATION:PT5M','RRULE:FREQ=DAILY']}])}
-function icsDeadlines(list){const ev=list.map(x=>({uid:'dl-'+x.id,title:x.name+(x.amount?' · '+eur(x.amount):''),desc:'Scadenza registrata nell\'app Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1)),x.repeat==='monthly'?'RRULE:FREQ=MONTHLY':x.repeat==='yearly'?'RRULE:FREQ=YEARLY':null].filter(Boolean),trigger:'-PT15H'}));if(!ev.length){toast('Nessuna scadenza da esportare');return}icsDownload('budget-scadenze.ics',ev)}
+function icsDeadlines(list){const ev=list.map(x=>({uid:'dl-'+x.id,title:x.name,desc:'Promemoria da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1)),x.repeat==='monthly'?'RRULE:FREQ=MONTHLY':x.repeat==='yearly'?'RRULE:FREQ=YEARLY':null].filter(Boolean),trigger:'-PT15H'}));if(!ev.length){toast('Nessuna scadenza da esportare');return}icsDownload('atlas-scadenze.ics',ev)}
 function nextDate(d,rep){if(rep==='monthly'){const [y,m,dd]=d.split('-').map(Number);const nm=addM(y+'-'+pad(m),1);return nm+'-'+pad(Math.min(dd,dim(nm)))}if(rep==='yearly'){const [y,m,dd]=d.split('-').map(Number);const ym=(y+1)+'-'+pad(m);return ym+'-'+pad(Math.min(dd,dim(ym)))}return null}
 function deadlinesBody(){const l=[...(S.settings.deadlines||[])].sort((a,b)=>a.date.localeCompare(b.date));
   return (l.length?l.map(x=>{const n=Math.round((new Date(x.date+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
@@ -1359,10 +1428,12 @@ let tt=0;function toast(msg,undo){const el=document.getElementById('toast'),b=do
   b.textContent='Annulla';b.hidden=!undo;b.onclick=undo?()=>{undo();el.classList.remove('open')}:null;el.classList.add('open');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('open'),undo?6000:3200)}
 
 /* ================= eventi ================= */
-function go(view){if(view==='budget')view='piano';if(!V[view])return;if(view===S.view){window.scrollTo({top:0,behavior:'smooth'});return}
-  const from=areaOf(S.view),to=areaOf(view);
+function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;if(view===S.view){window.scrollTo({top:0,behavior:'smooth'});return}
+  const prev=S.view,from=areaOf(prev),to=areaOf(view);
   const run=()=>{S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);draw();window.scrollTo(0,0)};
-  if(document.startViewTransition&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&S.phase==='app'){document.documentElement.dataset.vt=from===to?'tab':(to==='home'?'out':'in');document.startViewTransition(run)}else run()}
+  if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
+  if(opt&&opt.from&&from==='home'&&to!=='home'){portal(opt.from,to,run);return}
+  run();if(from===to&&to!=='home'){const d=Math.sign(tabIdx(view)-tabIdx(prev))||1;animateMain('tab',d)}else animateMain(to==='home'?'out':'in')}
 document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.target))return;if(e.target.id==='fTask'){quickTask();return}if(['fUnlock','fSetup','fRec','fCode'].includes(e.target.id))onVaultSubmit(e.target.id);else onAuthSubmit(e.target.id)});
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
@@ -1371,7 +1442,7 @@ document.addEventListener('click',e=>{
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
     if(k==='copysecret'){navigator.clipboard?.writeText(S.enroll.secret).then(()=>toast('Chiave copiata'),()=>{});return}
     S.auth.mode=k;S.auth.err='';S.auth.msg='';draw();return}
-  const g=e.target.closest('[data-go]');if(g&&!sheet.contains(g)){go(g.dataset.go);return}
+  const g=e.target.closest('[data-go]');if(g&&!sheet.contains(g)){go(g.dataset.go,{from:g.dataset.portal?g:null});return}
   const a=e.target.closest('[data-act]');
   if(a&&AREA_ACTS.has(a.dataset.act)&&(main.contains(a)||sheet.contains(a))){areaAct(a.dataset.act,a.dataset.v,a);return}
   if(a&&main.contains(a)){const act=a.dataset.act;
@@ -1458,6 +1529,7 @@ main.addEventListener('change',e=>{const t=e.target;
   if(t.dataset.sec){const k=t.dataset.sec,on=t.checked;t.blur();mutateSettings(st=>{st.secChecks=st.secChecks||{};st.secChecks[k]=on});return}
   else if(t.id==='imp'&&t.files[0]){importCsv(t.files[0]);t.value=''}
   else if(t.id==='icsimp'&&t.files[0]){importIcs(t.files[0]);t.value=''}
+  else if(t.id==='bkimp'&&t.files[0]){backupImport(t.files[0]);t.value=''}
   else if(t.dataset.bud){const val=parseEur(t.value);if(isNaN(val)){toast('Importo non valido');t.value='';return}const id=t.dataset.bud;
     if((catById(id).budget||0)!==val)mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=val})}});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
@@ -1466,7 +1538,7 @@ window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){await loadOnline();saveSnap();draw()}}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}}}catch(e){console.warn(e)}});
 
 Object.assign(V,AGV,CASAV,{home:homeView});
 /* ================= blocco automatico ================= */
@@ -1480,7 +1552,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.01-2';let updShown=false;
+const APP_V='2026.12.01-3';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
@@ -1488,7 +1560,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setTimeout(checkUpdate,3000);
 
 /* ================= avvio ================= */
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});
+  navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
   else if(ev==='SIGNED_OUT'){Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
