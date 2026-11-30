@@ -39,7 +39,7 @@ const DEF={v:2,emergency:0,
 /* ================= stato ================= */
 const CFG=window.BUDGET_CONFIG||{};
 const sb=window.supabase&&CFG.url?window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
-const S={mview:(()=>{try{return localStorage.getItem('mview')||'cat'}catch(e){return 'cat'}})(),phase:'boot',view:'oggi',ym:curYm(),uid:null,settings:null,tx:new Map(),byM:{},loadedFrom:null,q:'',fcat:'',auth:{mode:'login',msg:'',err:''},enroll:null};
+const S={mview:(()=>{try{return localStorage.getItem('mview')||'cat'}catch(e){return 'cat'}})(),phase:'boot',view:'oggi',ym:curYm(),uid:null,settings:null,tx:new Map(),items:new Map(),byM:{},loadedFrom:null,q:'',fcat:'',auth:{mode:'login',msg:'',err:''},enroll:null};
 const main=document.getElementById('main'),ov=document.getElementById('ov'),sheet=document.getElementById('sheet');
 
 /* ================= dati ================= */
@@ -79,32 +79,34 @@ function completeMonths(n){const out=[];const first=S.firstYm||curYm();for(let i
 const avg=(arr,f)=>arr.length?Math.round(arr.reduce((s,x)=>s+f(x),0)/arr.length):null;
 const monthsTo=dl=>{if(!dl)return null;const [a,b]=curYm().split('-').map(Number),[c,d]=dl.split('-').map(Number);return Math.max(1,(c-a)*12+(d-b)+1)};
 const goalQuota=g=>{const n=monthsTo(g.deadline);const left=Math.max(0,g.target-goalSaved(g));return n?Math.ceil(left/n):0};
-const fromRow=r=>({id:r.id,date:r.date,amount:Number(r.amount_cents),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:Date.parse(r.created_at)||0});
-const toRow=t=>({user_id:S.uid,id:t.id,date:t.date,amount_cents:t.amount,type:t.type,cat:t.cat,acc:t.acc,note:t.note||'',avoid:!!t.avoid,rec:t.rec||null});
-
+/* ================= archivio cifrato (V4) =================
+   Sul server: tabella vault con righe {id opaco, k, iv, ct}. Tutto si cifra/decifra qui sul telefono. */
+const SET_ID='settings';
+const recOf=t=>({_k:'tx',id:t.id,date:t.date,amount:t.amount,type:t.type,cat:t.cat,acc:t.acc,note:t.note||'',avoid:!!t.avoid,rec:t.rec||null,ts:t.ts||Date.now()});
+const txOf=r=>({id:r.id,date:r.date,amount:Number(r.amount),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:r.ts||0});
+async function sealRow(obj,k){const id=await Vault.rid(k==='s'?SET_ID:obj.id),{iv,ct}=await Vault.seal(id,obj);return {user_id:S.uid,id,k,iv,ct}}
 function dbFail(error,what){console.warn(what,error);
   if(error&&(error.code==='42501'||error.code==='PGRST301'||/JWT|aal|permission/i.test(error.message||''))){toast('Sessione scaduta: accedi di nuovo');route();return}
   toast('Non salvato ('+what+'). Controlla la connessione e riprova.')}
-
-async function fetchRange(fromDate,toDate){let all=[],from=0;
-  for(;;){let q=sb.from('transactions').select('*').eq('user_id',S.uid).gte('date',fromDate).order('date',{ascending:false}).order('id',{ascending:true}).range(from,from+999);
-    if(toDate)q=q.lt('date',toDate);const {data,error}=await q;if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}
-  return all.map(fromRow)}
+async function fetchVault(){let all=[],from=0;
+  for(;;){const {data,error}=await sb.from('vault').select('id,k,iv,ct,updated_at').eq('user_id',S.uid).order('id').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}
+  return all}
+function putRec(r){if(r._k==='tx')S.tx.set(r.id,txOf(r));else S.items.set(r.id,r)}
 async function loadAll(){try{await loadOnline();S.offline=false;saveSnap();flushQueue()}
-  catch(e){if(isNetErr(e)){const sn=loadSnap();if(sn){applySnap(sn);S.offline=true;return}}throw e}}
+  catch(e){if(isNetErr(e)){const sn=await loadSnap();if(sn){applySnap(sn);S.offline=true;return}}throw e}}
 async function loadOnline(){
-  const {data:st,error:e1}=await sb.from('settings').select('data,updated_at').eq('user_id',S.uid).maybeSingle();if(e1)throw e1;
-  if(!st){S.settings=normSettings(clone(DEF));const {error}=await sb.from('settings').upsert({user_id:S.uid,data:S.settings},{onConflict:'user_id',ignoreDuplicates:true});if(error)throw error;const {data:again}=await sb.from('settings').select('data,updated_at').eq('user_id',S.uid).maybeSingle();if(again){S.settings=normSettings(again.data);S.settingsAt=again.updated_at}}
+  const rows=await fetchVault();const sid=await Vault.rid(SET_ID);let st=null;S.tx=new Map();S.items=new Map();let bad=0;
+  for(const r of rows){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){if(r.id===sid)st={data:o,updated_at:r.updated_at}}else putRec(o)}catch(e){bad++}}
+  if(bad)console.warn('righe non decifrabili',bad);
+  if(!st){S.settings=normSettings(clone(DEF));const row=await sealRow(S.settings,'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id',ignoreDuplicates:true});if(error)throw error;
+    const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
   else{S.settings=normSettings(st.data);S.settingsAt=st.updated_at}
-  let from=addM(curYm(),-12);for(const a of S.settings.accounts)if(a.since&&a.since.slice(0,7)<from)from=a.since.slice(0,7);const rows=await fetchRange(from+'-01');
-  S.tx=new Map(rows.map(t=>[t.id,t]));S.loadedFrom=from;reindex();
-  const {data:first}=await sb.from('transactions').select('date').eq('user_id',S.uid).order('date',{ascending:true}).limit(1);
-  S.firstYm=first&&first[0]?first[0].date.slice(0,7):curYm();
+  let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
   await runRecurring();snapshotNetWorth()}
-async function ensureMonth(ym){if(!S.loadedFrom||ym>=S.loadedFrom)return;
-  const from=addM(ym,-5);try{const rows=await fetchRange(from+'-01',S.loadedFrom+'-01');for(const t of rows)S.tx.set(t.id,t);S.loadedFrom=from;reindex();draw()}catch(e){dbFail(e,'caricamento')}}
+async function ensureMonth(){}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
   s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
+  s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
   if(!s.cats.some(c=>c.extra))s.cats.push({id:'mensilita',name:'Tredicesima / 14ª',type:'inc',budget:0,color:'#b9895f',extra:true});
   return s}
 
@@ -112,22 +114,31 @@ let sq=Promise.resolve();
 function mutateSettings(fn){if(!S.settings)return;const before=clone(S.settings);fn(S.settings);draw();
   sq=sq.then(async()=>{
     if(S.offline||navigator.onLine===false){S.settings=before;draw();toast('Senza connessione le impostazioni non si possono modificare');return}
+    const sid=await Vault.rid(SET_ID);
     for(let attempt=0;attempt<2;attempt++){
-      const body=clone(S.settings),now=new Date().toISOString();
-      let q=sb.from('settings').update({data:body,updated_at:now}).eq('user_id',S.uid);if(S.settingsAt)q=q.eq('updated_at',S.settingsAt);
+      const {iv,ct}=await Vault.seal(sid,S.settings),now=new Date().toISOString();
+      let q=sb.from('vault').update({iv,ct,updated_at:now}).eq('user_id',S.uid).eq('id',sid);if(S.settingsAt)q=q.eq('updated_at',S.settingsAt);
       const {data,error}=await q.select('updated_at');
       if(error){S.settings=before;draw();dbFail(error,'impostazioni');return}
       if(data&&data.length){S.settingsAt=data[0].updated_at;snapSoon();return}
       /* conflitto: un altro dispositivo ha salvato nel frattempo. Ricarico e riapplico la modifica */
-      const {data:fresh,error:e2}=await sb.from('settings').select('data,updated_at').eq('user_id',S.uid).maybeSingle();
+      const {data:fresh,error:e2}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();
       if(e2||!fresh){S.settings=before;draw();dbFail(e2,'impostazioni');return}
-      S.settings=normSettings(fresh.data);S.settingsAt=fresh.updated_at;fn(S.settings);draw();
+      S.settings=normSettings(await Vault.open(sid,fresh.iv,fresh.ct));S.settingsAt=fresh.updated_at;fn(S.settings);draw();
       if(attempt===0)toast('Unite le modifiche fatte da un altro dispositivo')}
     S.settings=before;draw();toast('Impostazioni modificate altrove: riprova')});return sq}
-async function upsertTx(t,prev){S.tx.set(t.id,t);reindex();draw();
-  const {error}=await sb.from('transactions').upsert(toRow(t));if(error){if(prev)S.tx.set(prev.id,prev);else S.tx.delete(t.id);reindex();draw();dbFail(error,'movimento');return false}return true}
-async function deleteTx(t){S.tx.delete(t.id);reindex();draw();
-  const {error}=await sb.from('transactions').delete().eq('user_id',S.uid).eq('id',t.id);if(error){S.tx.set(t.id,t);reindex();draw();dbFail(error,'eliminazione');return false}return true}
+
+/* scrittura/cancellazione di record (movimenti, agenda, casa…) con coda offline */
+async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealRow(r,'r'))),del=await Promise.all((delIds||[]).map(id=>Vault.rid(id)));
+  if(S.offline||navigator.onLine===false){enqueue({up:rows,del});return 'queued'}
+  if(rows.length){const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error){if(isNetErr(error)){enqueue({up:rows,del});return 'queued'}throw error}}
+  if(del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({up:[],del});return 'queued'}throw error}}
+  return 'ok'}
+/* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
+async function saveItems(items,delIds){const prev=[...items.map(i=>S.items.get(i.id)),...(delIds||[]).map(id=>S.items.get(id))].filter(Boolean);
+  for(const id of delIds||[])S.items.delete(id);for(const i of items)S.items.set(i.id,i);snapSoon();draw();
+  try{const r=await writeRecs(items,delIds);if(r==='queued')offlineNote();return true}
+  catch(e){for(const i of items)S.items.delete(i.id);for(const p of prev)S.items.set(p.id,p);draw();dbFail(e,'salvataggio');return false}}
 
 async function runRecurring(){if(S.offline||navigator.onLine===false)return;const cur=curYm(),today=Number(todayStr().slice(8));let n=0;
   // controlla il mese corrente e i 2 precedenti: se l'app non viene aperta per settimane, nessuna voce va persa
@@ -139,30 +150,56 @@ async function runRecurring(){if(S.offline||navigator.onLine===false)return;cons
       const {error:e}=await sb.from('recurring_runs').insert({user_id:S.uid,rec_id:r.id,ym});
       if(e){if(e.code!=='23505')console.warn(e);continue}
       const t={id:'r-'+r.id+'-'+ym,date:ym+'-'+pad(Math.min(r.day,D)),amount:r.amount,type:r.type,cat:r.cat,acc:r.acc,note:r.desc,avoid:false,rec:r.id,ts:Date.now()};
-      const {error:e2}=await sb.from('transactions').upsert(toRow(t));
-      if(e2){await sb.from('recurring_runs').delete().eq('user_id',S.uid).eq('rec_id',r.id).eq('ym',ym);console.warn(e2)}else{S.tx.set(t.id,t);n++}}}
+      try{await writeRecs([recOf(t)],[]);S.tx.set(t.id,t);n++}catch(e2){await sb.from('recurring_runs').delete().eq('user_id',S.uid).eq('rec_id',r.id).eq('ym',ym);console.warn(e2)}}}
   if(n){reindex();draw();toast(n===1?'Registrata 1 voce ricorrente':'Registrate '+n+' voci ricorrenti')}}
 
-/* ================= offline (U5) ================= */
-const SNAP='budget.snap.v1',QK='budget.queue.v1';let snapT=0;
+/* ================= offline: copia locale cifrata ================= */
+const SNAP='atlas.snap.v2',QK='atlas.queue.v2',KEYS='atlas.keys.v1';let snapT=0;
+try{localStorage.removeItem('budget.snap.v1')}catch(e){} /* vecchia copia in chiaro */
 function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800)}
-function saveSnap(){if(!S.uid||!S.settings||S.phase!=='app'&&S.phase!=='loading')return;try{localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()],loadedFrom:S.loadedFrom,firstYm:S.firstYm,at:Date.now()}))}catch(e){}}
-function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');return j&&j.uid===S.uid?j:null}catch(e){return null}}
-function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map(j.tx.map(t=>[t.id,t]));S.loadedFrom=j.loadedFrom;S.firstYm=j.firstYm;S.snapAt=j.at;for(const op of getQ())applyQueued(op);reindex()}
+async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app'&&S.phase!=='loading')return;
+  try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,at:Date.now()};
+    const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
+async function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');if(!j||j.uid!==S.uid||!Vault.ready())return null;return await Vault.open('local-snapshot',j.iv,j.ct)}catch(e){return null}}
+async function applySnapQ(j){applySnap(j);for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}}reindex()}
+function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;reindex()}
 function clearSnap(){try{localStorage.removeItem(SNAP)}catch(e){}}
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QK)||'[]').filter(o=>o.uid===S.uid)}catch(e){return []}};
 const setQ=q=>{try{localStorage.setItem(QK,JSON.stringify(q))}catch(e){}};
-function applyQueued(op){for(const id of op.del||[])S.tx.delete(id);for(const r of op.up||[])S.tx.set(r.id,fromRow({...r,created_at:new Date(op.at).toISOString()}))}
-function enqueue(op){const q=getQ();q.push({...op,uid:S.uid,at:Date.now()});setQ(q)}
+function enqueue(op){const q=getQ();q.push({...op,uid:S.uid,at:Date.now()});setQ(q);saveSnap()}
 let flushing=false;
 async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return;const q=getQ();if(!q.length)return;flushing=true;let sent=0;
   try{while(q.length){const op=q[0];
-      if(op.up&&op.up.length){const {error}=await sb.from('transactions').upsert(op.up);if(error){if(isNetErr(error))break;console.warn(error);toast('Un movimento offline è stato rifiutato dal server')}}
-      if(op.del&&op.del.length){const {error}=await sb.from('transactions').delete().eq('user_id',S.uid).in('id',op.del);if(error&&isNetErr(error))break}
+      if(op.up&&op.up.length){const {error}=await sb.from('vault').upsert(op.up,{onConflict:'user_id,id'});if(error){if(isNetErr(error))break;console.warn(error);toast('Un dato salvato offline è stato rifiutato dal server')}}
+      if(op.del&&op.del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',op.del);if(error&&isNetErr(error))break}
       q.shift();setQ(q);sent++}}
   finally{flushing=false}
-  if(sent){S.offline=false;toast(sent===1?'Inviato 1 movimento salvato offline':'Inviati '+sent+' movimenti salvati offline');draw()}}
+  if(sent){S.offline=false;toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline');draw()}}
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
+
+/* ================= migrazione dai dati in chiaro (una sola volta) ================= */
+const missingTable=e=>e&&(e.code==='42P01'||e.code==='PGRST205'||/does not exist|schema cache|Could not find the table/i.test(e.message||''));
+async function migratePlain(){
+  const r1=await sb.from('settings').select('data,updated_at').eq('user_id',S.uid).maybeSingle();
+  if(r1.error&&!missingTable(r1.error))throw r1.error;const st=r1.error?null:r1.data;
+  let txs=[];
+  for(let from=0;;from+=1000){const {data,error}=await sb.from('transactions').select('*').eq('user_id',S.uid).order('id').range(from,from+999);
+    if(error){if(missingTable(error))break;throw error}txs=txs.concat(data);if(data.length<1000)break}
+  if(!st&&!txs.length)return 0;
+  const m=new Map(txs.map(r=>[r.id,{id:r.id,date:r.date,amount:Number(r.amount_cents),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:Date.parse(r.created_at)||0}]));
+  /* modifiche fatte offline con la versione precedente e mai inviate */
+  try{for(const op of JSON.parse(localStorage.getItem('budget.queue.v1')||'[]')){if(op.uid!==S.uid)continue;for(const id of op.del||[])m.delete(id);
+    for(const r of op.up||[])m.set(r.id,{id:r.id,date:r.date,amount:Number(r.amount_cents),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:op.at||Date.now()})}}catch(e){}
+  if(st){const row=await sealRow(normSettings(st.data),'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id'});if(error)throw error}
+  const recs=[...m.values()].map(recOf);
+  for(let i=0;i<recs.length;i+=300){const rows=await Promise.all(recs.slice(i,i+300).map(r=>sealRow(r,'r')));const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error)throw error}
+  /* verifica prima di cancellare: tutte le righe devono essere sul server e decifrabili */
+  const back=await fetchVault();const have=new Set();for(const r of back){if(r.k!=='r')continue;try{const o=await Vault.open(r.id,r.iv,r.ct);have.add(o.id)}catch(e){}}
+  const missing=recs.filter(r=>!have.has(r.id));if(missing.length)throw new Error('Verifica non riuscita: '+missing.length+' movimenti non confermati. Nessun dato è stato cancellato.');
+  if(txs.length){const {error}=await sb.from('transactions').delete().eq('user_id',S.uid);if(error)throw error}
+  if(st){const {error}=await sb.from('settings').delete().eq('user_id',S.uid);if(error)throw error}
+  try{localStorage.removeItem('budget.queue.v1');localStorage.removeItem('budget.snap.v1')}catch(e){}
+  return recs.length||1}
 
 /* ================= accantonamenti (F1) ================= */
 const fundQuota=f=>Math.round(f.annual/12);
@@ -210,9 +247,9 @@ async function route(){
   if(!session){S.phase='login';S.uid=null;draw();return}
   S.uid=session.user.id;S.email=session.user.email;
   const {data:aal,error}=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
-  if(error){if(isNetErr(error)&&S.phase!=='app'){const sn=loadSnap();if(sn){applySnap(sn);S.offline=true;S.phase='app';draw();return}}if(S.phase!=='app'){S.phase='login';draw()}return}
+  if(error){if(isNetErr(error)&&S.phase!=='app'&&!Vault.ready()){const k=localKeys();if(k){S.keys=k;S.phase='unlock';draw();return}}if(S.phase!=='app'){S.phase='login';draw()}return}
   if(aal.currentLevel==='aal2'&&S.recovery){S.phase='recovery';draw();return}
-  if(aal.currentLevel==='aal2'){if(S.phase!=='app'){S.phase='loading';draw();try{await loadAll();S.phase='app'}catch(e){console.warn(e);S.phase='login';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');if(!isNetErr(e))await sb.auth.signOut({scope:'local'})}}draw();return}
+  if(aal.currentLevel==='aal2'){if(!Vault.ready()){await vaultGate();return}if(S.phase!=='app'&&S.phase!=='loading'){await afterUnlock();return}draw();return}
   if(aal.nextLevel==='aal2'){S.phase='mfa';draw();setTimeout(()=>document.getElementById('code')?.focus(),60);return}
   S.phase='enroll';draw();startEnroll()}
 async function startEnroll(){S.enroll=null;draw();
@@ -221,13 +258,76 @@ async function startEnroll(){S.enroll=null;draw();
   const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Telefono '+todayStr()+' '+nid().slice(-4)});
   if(error){S.auth.err=error.message;draw();return}
   S.enroll={id:data.id,qr:data.totp.qr_code,secret:data.totp.secret,uri:data.totp.uri};draw()}
-const brand=`<div class="brand"><img src="icon.svg" alt=""><b>Budget</b></div>`;
-function authView(){const a=S.auth;
-  if(S.phase==='boot'||S.phase==='loading')return `<div class="auth">${brand}<p>${S.phase==='loading'?'Carico i tuoi dati…':'Avvio…'}</p></div>`;
-  if(S.phase==='error')return `<div class="auth">${brand}<h1>Qualcosa non va</h1><p>${esc(a.err)}</p></div>`;
+/* ================= cassaforte: frase segreta ================= */
+const pickKeys=k=>({v:k.v,salt:k.salt,iter:k.iter,wrapped:k.wrapped,rsalt:k.rsalt,riter:k.riter,rwrapped:k.rwrapped});
+async function fetchKeys(){const {data,error}=await sb.from('vault_keys').select('v,salt,iter,wrapped,rsalt,riter,rwrapped').eq('user_id',S.uid).maybeSingle();if(error)throw error;return data}
+const localKeys=()=>{try{const j=JSON.parse(localStorage.getItem(KEYS)||'null');return j&&j.uid===S.uid?j.keys:null}catch(e){return null}};
+const storeKeys=k=>{try{localStorage.setItem(KEYS,JSON.stringify({uid:S.uid,keys:pickKeys(k)}))}catch(e){}};
+async function vaultGate(){ /* chiamata con sessione aal2 e cassaforte chiusa */
+  if(!(window.crypto&&crypto.subtle)){S.phase='error';S.auth.err='Questo browser non permette la cifratura (serve https e un browser aggiornato).';draw();return}
+  if(['vaultcode','unlock','vaultsetup','vaultrec'].includes(S.phase)&&S.keys!==undefined){draw();return}
+  try{const k=await fetchKeys();if(k){S.keys=k;storeKeys(k);S.phase='unlock'}else{S.keys=null;S.phase='vaultsetup'}}
+  catch(e){if(isNetErr(e)){const k=localKeys();if(k){S.keys=k;S.phase='unlock'}else{S.phase='login';S.auth.err='Nessuna connessione e nessun dato su questo dispositivo.'}}
+    else if(missingTable(e)){S.phase='error';S.auth.err='Serve un aggiornamento del database: esegui lo script supabase/01-vault.sql nel pannello di Supabase (SQL Editor), poi riapri l\'app.'}
+    else{S.phase='error';S.auth.err='Impossibile leggere le chiavi: '+(e.message||'errore')}}
+  draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati…';draw();S.fails=0;
+  try{
+    if(navigator.onLine!==false){let n=0;try{S.auth.msg='Controllo i dati da proteggere…';draw();n=await migratePlain()}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
+      if(n)setTimeout(()=>toast('Dati cifrati: da ora sul server ci sono solo dati illeggibili'),400)}
+    await loadAll();S.phase='app';lastHidden=0}
+  catch(e){console.warn(e);if(isNetErr(e)){const sn=await loadSnap();if(sn){await applySnapQ(sn);S.offline=true;S.phase='app';draw();return}}
+    S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
+  draw()}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+let lastHidden=0;
+const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();if(S.phase==='app')saveSnap()}
+  else if(S.phase==='app'&&lastHidden&&Date.now()-lastHidden>=lockMin()*60e3)lockNow()});
+setInterval(()=>{if(S.phase!=='app'||document.visibilityState!=='visible')return;const last=Number(ls.get('lastActive'))||Date.now();if(Date.now()-last>Math.max(15,lockMin())*60e3)lockNow('Bloccata dopo 15 minuti senza attività.')},30000);
+const passStrength=p=>{p=String(p||'').trim();const words=p.split(/\s+/).filter(Boolean).length;return p.length<14?0:(p.length>=20||words>=4)?2:1};
+function vaultView(){const a=S.auth;
+  if(S.phase==='vaultsetup')return `<div class="auth">${brand}<h1>Proteggi i tuoi dati</h1>
+    <p>Scegli una <b>frase segreta</b>: cifra tutto sul telefono prima di inviarlo. Sul server resta solo testo illeggibile, per chiunque.</p>
+    <ul class="steps"><li>Almeno 14 caratteri. Meglio 4-5 parole a caso: <i>gatto lampada ottobre fiume</i>.</li><li>Non è la password dell'account e <b>non si può recuperare</b>: scrivila su carta.</li><li>Ti verrà chiesta a ogni apertura dell'app.</li></ul>
+    <form id="fSetup"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label class="check"><input type="checkbox" id="vpaper" required>L'ho scritta su carta, in un posto sicuro</label>
+    <p class="err">${esc(a.err)}</p><button class="btn pri full">Crea la cassaforte</button></form><button class="lnk" data-auth="logout">Esci</button></div>`;
+  if(S.phase==='vaultcode')return `<div class="auth">${brand}<h1>Codice di recupero</h1>
+    <p>Se dimentichi la frase, questo codice è l'<b>unico</b> modo per rientrare. Scrivilo su carta insieme alla frase. Non lo mostrerò più.</p>
+    <div class="secret big">${esc(S.newCode||'')}</div>
+    <form id="fCode"><label class="check"><input type="checkbox" required>Ho scritto il codice su carta</label><button class="btn pri full">Continua</button></form></div>`;
+  if(S.phase==='vaultrec')return `<div class="auth">${brand}<h1>Usa il codice di recupero</h1><p>Inserisci il codice di 24 caratteri e scegli una nuova frase segreta.</p>
+    <form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+    <label class="field">Nuova frase segreta<input id="vpass" type="password" autocomplete="off" required></label><label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" required></label>
+    <p class="err">${esc(a.err)}</p><button class="btn pri full">Imposta e sblocca</button></form><button class="lnk" data-auth="vunlock">Torna alla frase</button></div>`;
+  return `<div class="auth unlock">${brand}<div class="lockring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></div><h1>Bentornato</h1><p>Inserisci la frase segreta per decifrare i dati su questo dispositivo.</p>
+    <form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <p class="err">${esc(a.err)}</p><button class="btn pri full">Sblocca</button></form><button class="lnk" data-auth="vrec">Ho perso la frase</button><button class="lnk" data-auth="logout">Esci dall'account</button></div>`}
+async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySelector('form button');if(btn){btn.disabled=true;btn.textContent='Un attimo…'}
+  try{
+    if(id==='fUnlock'){const p=document.getElementById('vpass').value;
+      try{await Vault.unlock(S.keys,p)}catch(e){S.fails=(S.fails||0)+1;if(S.fails>=5){await logout('local','Troppi tentativi: accedi di nuovo.');return}throw new Error('Frase non corretta.')}
+      await afterUnlock();return}
+    if(id==='fSetup'||id==='fRec'){const p=document.getElementById('vpass').value,p2=document.getElementById('vpass2').value;
+      if(!Vault.passOk(p))throw new Error('Almeno 14 caratteri (meglio 4-5 parole).');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
+      if(id==='fSetup'){const {keys,code}=await Vault.create(p);const {error}=await sb.from('vault_keys').insert({user_id:S.uid,...keys});
+        if(error){Vault.lock();if(error.code==='23505'){S.keys=await fetchKeys();S.phase='unlock';throw new Error('La cassaforte esiste già (creata da un altro dispositivo): usa quella frase.')}throw error}
+        S.keys=keys;storeKeys(keys);S.newCode=code;S.phase='vaultcode';draw();return}
+      const code=document.getElementById('vcode').value;let nk;try{nk=await Vault.rewrap(S.keys,'code',code,p)}catch(e){throw new Error('Codice di recupero non corretto.')}
+      const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error)throw error;
+      S.keys=nk;storeKeys(nk);await Vault.unlock(nk,p);await afterUnlock();return}
+    if(id==='fCode'){S.newCode=null;await afterUnlock();return}
+  }catch(e){a.err=e.message||String(e)}
+  draw()}
+const brand=`<div class="brand"><img src="icon.svg" alt=""><b>Atlas</b></div>`;
+function authView(){const a=S.auth;if(['vaultsetup','vaultcode','unlock','vaultrec'].includes(S.phase))return vaultView();
+  if(S.phase==='boot'||S.phase==='loading')return `<div class="auth">${brand}<div class="loader" aria-hidden="true"></div><p>${S.phase==='loading'?esc(a.msg||'Carico i tuoi dati…'):'Avvio…'}</p></div>`;
+  if(S.phase==='error')return `<div class="auth">${brand}<h1>Qualcosa non va</h1><p>${esc(a.err)}</p>${a.retry?'<button class="btn pri full" data-auth="retry">Riprova</button>':''}<button class="lnk" data-auth="logout">Esci</button></div>`;
   if(S.phase==='recovery')return `<div class="auth">${brand}<h1>Nuova password</h1><p>Scegli una password di almeno 12 caratteri.</p>
     <form id="fRecover"><label class="field">Nuova password<input id="pw" type="password" autocomplete="new-password" minlength="12" required></label><p class="err">${esc(a.err)}</p><button class="btn pri full">Salva password</button></form></div>`;
-  if(S.phase==='mfa')return `<div class="auth">${brand}<h1>Codice di verifica</h1><p>Apri l'app di autenticazione e inserisci il codice a 6 cifre di "Budget".</p>
+  if(S.phase==='mfa')return `<div class="auth">${brand}<h1>Codice di verifica</h1><p>Apri l'app di autenticazione e inserisci il codice a 6 cifre.</p>
     <form id="fMfa"><input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" style="border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);width:100%">
     <p class="err">${esc(a.err)}</p><button class="btn pri full">Verifica</button></form><button class="lnk" data-auth="logout">Esci e usa un altro account</button></div>`;
   if(S.phase==='enroll'){const e=S.enroll;return `<div class="auth">${brand}<h1>Attiva il secondo fattore</h1>
@@ -411,10 +511,14 @@ xdati(){const last=ls.get('lastExport');return backNav('Altro','Dati')+`<section
    <p class="note">Sul telefono resta una copia locale dei dati per usare l'app senza connessione. Si cancella quando esci o scatta il blocco per inattività.</p></section>`},
 
 xsic(){const c=S.settings.secChecks||{},last=ls.get('lastExport'),expOk=!!last&&last>=addDays(todayStr(),-35);
-  const items=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva (verificata)'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app']];
+  const items=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva (verificata)'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']];
   return backNav('Altro','Sicurezza')+`<section class="panel"><h2>Accesso</h2><p style="margin:0 0 10px;font-size:15px">Accesso: <b>${esc(S.email||'')}</b> con codice dal telefono.</p>
    <div class="btns"><button class="btn" data-act="factors">Dispositivi 2FA</button><button class="btn del" data-act="logout">Esci</button><button class="btn del" data-act="logoutall">Esci da tutti i dispositivi</button></div>
-   <p class="note" style="margin:14px 0 6px">Blocco automatico dopo inattività (su questo dispositivo):</p><div class="chips">${[["1","1 ora"],["8","8 ore"],["24","24 ore"],["168","7 giorni"]].map(([h,l])=>`<button class="chip ${lockH()===Number(h)?'on':''}" data-act="lockset" data-v="${h}">${l}</button>`).join('')}</div></section>
+   <p class="note" style="margin:14px 0 6px">Blocco automatico dopo inattività (su questo dispositivo):</p><div class="chips">${[["1","1 ora"],["8","8 ore"],["24","24 ore"],["168","7 giorni"]].map(([h,l])=>`<button class="chip ${lockH()===Number(h)?'on':''}" data-act="lockset" data-v="${h}">${l}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">Dopo questo tempo serve di nuovo email, password e codice.</p></section>
+  <section class="panel"><h2>Cifratura end-to-end <span class="tag good">attiva</span></h2>
+   <p style="margin:0 0 10px;font-size:15px">I dati sono cifrati sul telefono (AES-256) con la tua frase segreta: sul server c'è solo testo illeggibile.</p>
+   <p class="note" style="margin:0 0 6px">Richiedi la frase quando torni nell'app dopo:</p><div class="chips">${[[0,'Subito'],[1,'1 minuto'],[5,'5 minuti'],[15,'15 minuti']].map(([m,l])=>`<button class="chip ${lockMin()===m?'on':''}" data-act="lockmin" data-v="${m}">${l}</button>`).join('')}</div>
+   <div class="btns" style="margin-top:12px"><button class="btn" data-act="form" data-k="vpass">Cambia frase</button><button class="btn" data-act="form" data-k="vcode">Nuovo codice di recupero</button><button class="btn" data-act="locknow">Blocca ora</button></div></section>
   <section class="panel"><h2>Controlli di sicurezza <small>${items.filter(([k])=>c[k]).length+(expOk?1:0)}/${items.length+1}</small></h2>
    ${items.map(([k,l])=>`<label class="check"><input type="checkbox" data-sec="${k}" ${c[k]?'checked':''}>${l}</label>`).join('')}
    <label class="check"><input type="checkbox" disabled ${expOk?'checked':''}>Esportazione CSV negli ultimi 35 giorni${expOk?'':' <button class="btn sm" data-act="export" style="margin-left:6px">Esporta ora</button>'}</label></section>
@@ -541,12 +645,12 @@ function calendarHtml(st){const ym=S.ym,D=dim(ym),first=(new Date(ym+'-01T12:00:
 function icsDate(d){return d.replace(/-/g,'')}
 function icsEsc(s){return String(s||'').replace(/[\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n')}
 function icsDownload(name,events){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
-  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Budget personale//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,'URL:'+location.origin+location.pathname,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+(e.trigger||'PT0M'),'END:VALARM','END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
+  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,'URL:'+location.origin+location.pathname,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+(e.trigger||'PT0M'),'END:VALARM','END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Apri il file e scegli "Aggiungi al calendario"')}
 function icsDaily(kind,time){const [hh,mm]=time.split(':');const start=addDays(todayStr(),new Date().getHours()*60+new Date().getMinutes()>=Number(hh)*60+Number(mm)?1:0);
-  const t=kind==='sera'?{title:'Budget: registra le spese di oggi',desc:'Apri l\'app e chiudi la giornata.'}:{title:'Budget: il tuo briefing',desc:'Apri l\'app per vedere cosa ti aspetta oggi.'};
+  const t=kind==='sera'?{title:'Atlas: registra le spese di oggi',desc:'Apri l\'app e chiudi la giornata.'}:{title:'Atlas: il tuo briefing',desc:'Apri l\'app per vedere cosa ti aspetta oggi.'};
   icsDownload('budget-'+kind+'.ics',[{uid:'daily-'+kind,title:t.title,desc:t.desc,lines:['DTSTART:'+icsDate(start)+'T'+hh+mm+'00','DURATION:PT5M','RRULE:FREQ=DAILY']}])}
-function icsDeadlines(list){const ev=list.map(x=>({uid:'dl-'+x.id,title:x.name+(x.amount?' · '+eur(x.amount):''),desc:'Scadenza registrata nell\'app Budget.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1)),x.repeat==='monthly'?'RRULE:FREQ=MONTHLY':x.repeat==='yearly'?'RRULE:FREQ=YEARLY':null].filter(Boolean),trigger:'-PT15H'}));if(!ev.length){toast('Nessuna scadenza da esportare');return}icsDownload('budget-scadenze.ics',ev)}
+function icsDeadlines(list){const ev=list.map(x=>({uid:'dl-'+x.id,title:x.name+(x.amount?' · '+eur(x.amount):''),desc:'Scadenza registrata nell\'app Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1)),x.repeat==='monthly'?'RRULE:FREQ=MONTHLY':x.repeat==='yearly'?'RRULE:FREQ=YEARLY':null].filter(Boolean),trigger:'-PT15H'}));if(!ev.length){toast('Nessuna scadenza da esportare');return}icsDownload('budget-scadenze.ics',ev)}
 function nextDate(d,rep){if(rep==='monthly'){const [y,m,dd]=d.split('-').map(Number);const nm=addM(y+'-'+pad(m),1);return nm+'-'+pad(Math.min(dd,dim(nm)))}if(rep==='yearly'){const [y,m,dd]=d.split('-').map(Number);const ym=(y+1)+'-'+pad(m);return ym+'-'+pad(Math.min(dd,dim(ym)))}return null}
 function deadlinesBody(){const l=[...(S.settings.deadlines||[])].sort((a,b)=>a.date.localeCompare(b.date));
   return (l.length?l.map(x=>{const n=Math.round((new Date(x.date+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
@@ -724,10 +828,8 @@ function closeSheet(){ov.classList.remove('open');document.body.style.overflow='
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};
-  const up=rows.map(toRow),del=stale.map(p=>p.id);
-  if(S.offline||navigator.onLine===false){enqueue({up,del});offlineNote();return true}
-  if(up.length){const {error}=await sb.from('transactions').upsert(up);if(error){if(isNetErr(error)){enqueue({up,del});offlineNote();return true}undo();dbFail(error,'movimento');return false}}
-  if(del.length){const {error}=await sb.from('transactions').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({del});offlineNote();return true}undo();dbFail(error,'movimento');return false}}
+  try{const r=await writeRecs(rows.map(recOf),stale.map(p=>p.id));if(r==='queued')offlineNote()}
+  catch(error){undo();dbFail(error,'movimento');return false}
   return true}
 function offlineNote(){S.offline=true;draw();setTimeout(()=>toast('Salvato sul telefono: lo invio appena torna la connessione'),50)}
 function saveEntry(){keepExtra();const amount=parseEur(E.buf);
@@ -764,6 +866,8 @@ function openForm(k,id){const s=S.settings;F={k,id};E=null;let h='',title='',can
   else if(k==='opph'){const o=oppById(id);title='Ore su "'+esc(o.name)+'"';canDel=false;
     h=`<div class="grid2">${fld('f1','Ore (es. 1,5 o 1:30)','inputmode="decimal" placeholder="1,5"')}${fld('f2','Data',`type="date" value="${todayStr()}" max="${todayStr()}"`)}</div>`+fld('f3','Cosa hai fatto (facoltativo)','maxlength="80"')
      +`${(o.hours||[]).length?`<p class="note" style="margin:4px 0 0">Ultime registrazioni</p>${o.hours.slice(-5).reverse().map((x,i)=>`<div class="row"><div class="nm"><span>${esc(dLabel(x.d))}${x.n?' · '+esc(x.n):''}</span></div><div class="vl"><span class="num">${fmtH(x.m)}</span> <button class="btn sm del" style="min-height:30px;padding:2px 8px" data-e="delh" data-v="${o.hours.length-1-i}">×</button></div></div>`).join('')}`:''}`}
+  else if(k==='vpass'){title='Cambia frase segreta';canDel=false;h=fld('f1','Frase attuale','type="password" autocomplete="off"')+fld('f2','Nuova frase (almeno 14 caratteri)','type="password" autocomplete="off"')+fld('f3','Ripeti la nuova frase','type="password" autocomplete="off"')+'<p class="note">I dati non vengono ricifrati: cambia solo la chiave che li protegge. Scrivi la nuova frase su carta.</p>'}
+  else if(k==='vcode'){title='Nuovo codice di recupero';canDel=false;h=fld('f1','Frase segreta','type="password" autocomplete="off"')+'<div id="vcodeout"></div><p class="note">Il vecchio codice smetterà di funzionare.</p>'}
   else if(k==='opprate'){title='Il valore del tuo tempo';canDel=false;h=fld('f1','Euro per ora',`inputmode="decimal" value="${toIn(s.oppRate)}"`)}
   const accOpts=(sel,emptyLabel)=>`<option value="">${emptyLabel}</option>`+s.accounts.map(a=>`<option value="${a.id}" ${sel===a.id?'selected':''}>${esc(a.name)} · ${esc(KINDS[kindOf(a)])}</option>`).join('');
   if(k==='dl'){const x=(s.deadlines||[]).find(y=>y.id===id)||{name:'',date:addDays(todayStr(),30),amount:0,repeat:'none',cat:''};title=id?'Modifica scadenza':'Nuova scadenza';
@@ -812,6 +916,13 @@ async function saveForm(){const {k,id}=F;
     closeSheet();return}
   if(k==='opph'){const m=parseHours(v('f1'));if(isNaN(m)||m>24*60){toast('Ore non valide: usa es. 1,5 o 1:30');return}const d=v('f2')||todayStr(),n=v('f3').trim();
     mutateSettings(st=>{const o=st.opps.find(x=>x.id===id);(o.hours=o.hours||[]).push({d,m,n})});closeSheet();toast('Registrate '+fmtH(m));return}
+  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Almeno 14 caratteri');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
+    let nk;try{nk=await Vault.rewrap(S.keys,'pass',o,n1)}catch(e){toast('Frase attuale non corretta');return}
+    const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'frase');return}
+    S.keys=nk;storeKeys(nk);closeSheet();toast('Frase segreta cambiata');return}
+  if(k==='vcode'){const out=document.getElementById('vcodeout');if(out&&out.dataset.done){closeSheet();return}let r;try{r=await Vault.newCode(S.keys,v('f1'))}catch(e){toast('Frase non corretta');return}
+    const {error}=await sb.from('vault_keys').update({rsalt:r.keys.rsalt,riter:r.keys.riter,rwrapped:r.keys.rwrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'codice');return}
+    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
   if(k==='opprate'){const r=parseEur(v('f1'));if(!r||isNaN(r)){toast('Valore non valido');return}mutateSettings(st=>{st.oppRate=r});closeSheet();return}
   if(k==='dl'){const name=v('f1').trim(),date=v('f2'),amount=parseEur(v('f3'))||0,repeat=v('f4')||'none',cat=v('f5')||null;
     if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono nome e data');return}const did=id||nid();
@@ -874,7 +985,7 @@ async function addFactor(){const box=document.getElementById('enr');const {data,
   box.innerHTML=`<img class="qr" src="${esc(data.totp.qr_code)}" alt="Codice QR"><div class="secret" style="margin:10px 0">${esc(data.totp.secret)}</div>${fld('fcode','Codice a 6 cifre dal nuovo dispositivo','inputmode="numeric" maxlength="6"')}<button class="btn pri" style="margin-top:10px" data-e="verifyfactor">Conferma</button>`}
 
 /* ================= CSV ================= */
-async function exportCsv(){toast('Preparo il file…');let all;try{all=await fetchRange('1900-01-01')}catch(e){dbFail(e,'export');return}
+async function exportCsv(){toast('Preparo il file…');const all=[...S.tx.values()];
   all.sort((a,b)=>a.date.localeCompare(b.date));
   const safe=x=>/^[=+\-@\t\r]/.test(x)?"'"+x:x;
   const dset=new Set(S.settings.detr||[]);const rows=[['Data','Tipo','Categoria','Conto','Importo','Nota','Evitabile','Ricorrente','Detraibile']];
@@ -899,7 +1010,7 @@ async function importCsv(file){const rows=parseCsv(await file.text());if(rows.le
     const k=seen[id]=(seen[id]||0)+1;list.push({id:(id.slice(0,74)+'-'+k),date,amount,type,cat,acc,note,avoid:/s[iì]/i.test(r[ix('evitabile')]||''),rec:null,ts:Date.now()})}
   if(!list.length){toast('Nessun movimento valido');return}
   if(newCats.length||newAcc.length)await mutateSettings(s=>{s.cats.push(...newCats);s.accounts.push(...newAcc)});
-  const {error}=await sb.from('transactions').upsert(list.map(toRow));if(error){dbFail(error,'import');return}
+  try{await writeRecs(list.map(recOf),[])}catch(error){dbFail(error,'import');return}
   for(const t of list)S.tx.set(t.id,t);const mn=list.reduce((m,t)=>t.date<m?t.date:m,'9999');if(mn.slice(0,7)<(S.firstYm||'9999'))S.firstYm=mn.slice(0,7);if(S.loadedFrom&&mn.slice(0,7)<S.loadedFrom)S.loadedFrom=mn.slice(0,7);reindex();draw();toast('Importati '+list.length+' movimenti')}
 
 /* ================= toast ================= */
@@ -908,10 +1019,12 @@ let tt=0;function toast(msg,undo){const el=document.getElementById('toast'),b=do
 
 /* ================= eventi ================= */
 function go(view){if(view==='budget')view='piano';if(!V[view])return;S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);draw();window.scrollTo(0,0)}
-document.addEventListener('submit',e=>{e.preventDefault();if(main.contains(e.target))onAuthSubmit(e.target.id)});
+document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.target))return;if(['fUnlock','fSetup','fRec','fCode'].includes(e.target.id))onVaultSubmit(e.target.id);else onAuthSubmit(e.target.id)});
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
   if(au){const k=au.dataset.auth;if(k==='logout'){logout('local');return}
+    if(k==='vrec'){S.phase='vaultrec';S.auth.err='';draw();return}if(k==='vunlock'){S.phase='unlock';S.auth.err='';draw();return}
+    if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
     if(k==='copysecret'){navigator.clipboard?.writeText(S.enroll.secret).then(()=>toast('Chiave copiata'),()=>{});return}
     S.auth.mode=k;S.auth.err='';S.auth.msg='';draw();return}
   const g=e.target.closest('[data-go]');if(g&&!sheet.contains(g)){go(g.dataset.go);return}
@@ -954,6 +1067,8 @@ document.addEventListener('click',e=>{
     else if(act==='dismiss'){const k=a.dataset.k,days=Number(a.dataset.v)||30;mutateSettings(st=>{st.dismiss=st.dismiss||{};st.dismiss[k]=addDays(todayStr(),days);for(const [kk,vv] of Object.entries(st.dismiss))if(vv<todayStr())delete st.dismiss[kk]});toast(days>30?'Nascosto per 90 giorni':'Segnato come fatto: se il problema resta, torna tra 30 giorni')}
     else if(act==='undismiss'){mutateSettings(st=>{st.dismiss={}})}
     else if(act==='showdetr'){S.mtype='730';S.mview='day';S.mday=null;S.q='';go('movimenti')}
+    else if(act==='lockmin'){ls.set('lockMin',a.dataset.v);draw();toast('Impostazione salvata')}
+    else if(act==='locknow'){lockNow()}
     else if(act==='lockset'){ls.set('lockH',a.dataset.v);draw();toast('Blocco automatico aggiornato')}
     return}
   if(sheet.contains(e.target)){const k=e.target.closest('.pad [data-k]');if(k&&E){key(k.dataset.k);return}
@@ -993,12 +1108,12 @@ window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();const from=S.loadedFrom;const rows=await fetchRange(from+'-01');S.tx=new Map(rows.map(t=>[t.id,t]));const {data:st}=await sb.from('settings').select('data').eq('user_id',S.uid).maybeSingle();if(st)S.settings=normSettings(st.data);reindex();await runRecurring();draw()}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){await loadOnline();saveSnap();draw()}}catch(e){console.warn(e)}});
 
 /* ================= blocco automatico ================= */
 function lockH(){const v=Number(ls.get('lockH'));return [1,8,24,168].includes(v)?v:24}
 function touch(){ls.set('lastActive',String(Date.now()))}
-async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}clearSnap();S.phase='login';S.tx=new Map();S.settings=null;S.auth.err=msg||'';S.auth.msg='';closeSheet();draw()}
+async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;S.auth.err=msg||'';S.auth.msg='';closeSheet();draw()}
 async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
   if(last&&Date.now()-last>lockH()*3600e3){const {data:{session}}=await sb.auth.getSession();if(session){await logout('local','Sessione chiusa per inattività: accedi di nuovo.');return true}}
   touch();return false}
@@ -1006,7 +1121,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.11.30-1';let updShown=false;
+const APP_V='2026.12.01-1';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
@@ -1017,6 +1132,6 @@ setTimeout(checkUpdate,3000);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
-  else if(ev==='SIGNED_OUT'){clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
+  else if(ev==='SIGNED_OUT'){Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
 draw();(async()=>{const fromLink=/access_token|type=recovery|[?&]code=/.test(location.hash+location.search);if(sb&&!fromLink)await idleCheck();else touch();route()})();
 }
