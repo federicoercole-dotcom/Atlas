@@ -437,7 +437,7 @@ function draw(){
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
-  if(S.lastView!==S.view){main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;const tc=document.querySelector('meta[name=theme-color]:not([media])');if(tc)tc.content=areaOf(S.view)==='home'?'#07110C':''}
+  if(S.lastView!==S.view){document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;const tc=document.querySelector('meta[name=theme-color]:not([media])');if(tc)tc.content=areaOf(S.view)==='home'?'#07110C':''}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   main.innerHTML=V[S.view]();
   document.getElementById('nav').innerHTML=navHtml();
@@ -478,7 +478,7 @@ const backNav=(kick,title)=>`<header class="top"><button class="ib" data-go="alt
 const AREAS={
   fin:{name:'Finanze',tabs:[['oggi','Oggi','sun'],['movimenti','Movimenti','list'],['piano','Piano','gauge'],['consulente','Consulente','bars']]},
   ag:{name:'Agenda',tabs:[['agenda','Oggi','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
-  casa:{name:'Casa',tabs:[['casa','Panoramica','house'],['cman','Manutenzioni','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]}};
+  casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]}};
 const HOME_TABS=[['home','Home','orbit'],['oggi','Finanze','coin'],['agenda','Agenda','cal'],['casa','Casa','house'],['altro','Altro','dots']];
 const NI={orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -495,7 +495,7 @@ const NI={orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10"
   play:'<path d="M7 4.5v15l13-7.5z"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
 const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NI[k]||''}</svg>`;
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
-function navHtml(){const ar=areaOf(S.view),tabs=ar==='home'?HOME_TABS:[['home','Atlas','orbit'],...AREAS[ar].tabs];
+function navHtml(){const ar=areaOf(S.view),tabs=ar==='home'?HOME_TABS:[['home','Home','orbit'],...AREAS[ar].tabs];
   const sec=['xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
   return tabs.map(([v,l,ic])=>`<button data-go="${v}" class="${v===sec?'on':''}${v==='home'&&ar!=='home'?' homebtn':''}"${v===sec?' aria-current="page"':''}>${ico(ic)}${l}</button>`).join('')}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
@@ -610,6 +610,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
   <label class="say hx-cmd rise" style="--i:4">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
   <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${all.length?all.length+' in tutto':'nessuno'}</span></div>
    ${all.length?briefCards(shown)+(all.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+all.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Agenda, casa e conti sono in ordine.</span></div></div>'}</section>`}
+{let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
 setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
 
 /* ---------- effetti: scrittura, conteggi ---------- */
@@ -709,7 +710,7 @@ casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
   const sp=catSpend12('casa'),utils=itemsOf('util');
   const have=new Set(dl.map(x=>x.name.toLowerCase().split(' ')[0]));
   const sugg=[['Assicurazione casa','yearly'],['TARI','none'],['Condominio','monthly'],['IMU','yearly']].filter(([n])=>!have.has(n.toLowerCase().split(' ')[0]));
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Panoramica</h1><button class="ib" data-act="form" data-k="casasetup" aria-label="Configura">${ico('wrench')}</button></header>
+  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Stato</h1><button class="ib" data-act="form" data-k="casasetup" aria-label="Configura">${ico('wrench')}</button></header>
    <section class="hero casa-hero rise" style="--i:0"><p class="lbl">Stato della casa</p><div class="big num">${late?late:soon}</div><p class="sub" style="margin-top:2px">${late?(late===1?'manutenzione in ritardo':'manutenzioni in ritardo'):(soon===1?'manutenzione nei prossimi 30 giorni':'manutenzioni nei prossimi 30 giorni')}</p>
     <div class="minis"><div class="mini"><span>Manutenzioni</span><b class="num">${cm.length}</b></div><div class="mini"><span>Spesa casa/mese</span><b class="num">${sp&&sp.n?eur0(sp.avg):'—'}</b></div></div>
     ${never?`<p class="sub" style="margin:10px 0 0">${never} ${never===1?'voce':'voci'} senza data dell'ultima volta: <button class="lnk light" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
@@ -758,7 +759,7 @@ const getItem=id=>id?S.items.get(id):null;
 const AF={
  ev:{title:x=>x.id?'Modifica impegno':'Nuovo impegno',html:x=>fld('f1','Titolo',`value="${esc(x.title||'')}" maxlength="80" placeholder="es. Dentista"`)
    +`<div class="grid2">${fld('f2','Data',`type="date" value="${x.date||todayStr()}"`)}<label class="field">Categoria${sel('f8',Object.entries(EVCAT).map(([k,v])=>[k,v[0]]),x.cat||'personale')}</label></div>`
-   +`<div class="grid2">${fld('f3','Ora inizio (vuoto = tutto il giorno)',`type="time" value="${x.time||''}"`)}${fld('f4','Ora fine',`type="time" value="${x.end||''}"`)}</div>`
+   +`<div class="grid2">${fld('f3','Inizio',`type="time" value="${x.time||''}"`)}${fld('f4','Fine',`type="time" value="${x.end||''}"`)}</div><p class="note" style="margin:-4px 0 10px">Senza ora di inizio l'impegno dura tutto il giorno.</p>`
    +fld('f5','Luogo',`value="${esc(x.place||'')}" maxlength="80"`)
    +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','Nessuno'],['10','10 min prima'],['30','30 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert||'')}</label></div>`
    +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&S.agDay?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${S.agDay}">Salta solo il ${esc(shortDate(S.agDay))}</button>`:''}</div>`:''),
@@ -1599,7 +1600,7 @@ document.getElementById('fab').addEventListener('click',()=>{const ar=areaOf(S.v
   else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
   else if(ar==='home')quickSheet();else openEntry()});
 function quickSheet(){F=null;E=null;sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
-  <div class="qgrid">${[['qexp','coin','Spesa','fin'],['qinc','coin','Entrata','fin'],['qev','cal','Impegno','ag'],['qtask','check','Attività','ag'],['qread','bolt','Lettura','casa'],['qmaint','wrench','Manutenzione fatta','casa']].map(([k,ic,l,ar])=>`<button class="qbtn a-${ar}" data-e="${k}">${ico(ic)}<span>${l}</span></button>`).join('')}</div>`;
+  <div class="qgrid">${[['qexp','coin','Spesa','fin'],['qinc','coin','Entrata','fin'],['qev','cal','Impegno','ag'],['qtask','check','Attività','ag'],['qread','bolt','Lettura','casa'],['qmaint','wrench','Manutenzione','casa']].map(([k,ic,l,ar])=>`<button class="qbtn a-${ar}" data-e="${k}">${ico(ic)}<span>${l}</span></button>`).join('')}</div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 document.addEventListener('keydown',e=>{if(!ov.classList.contains('open'))return;if(e.key==='Escape'){closeSheet();return}
   if(E&&!/INPUT|SELECT/.test(document.activeElement?.tagName||'')){if(/^[0-9]$/.test(e.key))key(e.key);else if(e.key===','||e.key==='.')key(',');else if(e.key==='Backspace')key('⌫');else if(e.key==='Enter')saveEntry()}});
@@ -1634,7 +1635,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.01-4';let updShown=false;
+const APP_V='2026.12.03-1';let updShown=false;
 async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
   if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
     b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
