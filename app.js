@@ -824,7 +824,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -846,6 +846,7 @@ async function areaAct(act,val,el){
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
   if(act==='clip'){clipImport();return true}
+  if(act==='updcheck'){if(S.newV)doUpdate();else manualUpdate();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
@@ -947,7 +948,8 @@ opportunita(){return oppView()},
 
 altro(){const items=[['xauto','Apple Pay e Siri','Registra le spese dal pagamento o con la voce'],['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
   return `<header class="top"><h1 style="text-align:left"><span class="kick">Impostazioni e strumenti</span>Altro</h1></header>
-   <section class="panel menu">${items.map(([k,t,d])=>`<button class="tx" data-go="${k}"><span class="ic" style="background:var(--olive)">${t.slice(0,2)}</span><span><span class="t1">${t}</span><span class="t2">${d}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>`},
+   <section class="panel menu">${items.map(([k,t,d])=>`<button class="tx" data-go="${k}"><span class="ic" style="background:var(--olive)">${t.slice(0,2)}</span><span><span class="t1">${t}</span><span class="t2">${d}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>
+  <section class="panel ver"><div><b>Atlas</b><span>versione ${APP_V}${S.newV?' · disponibile '+esc(S.newV):''}</span></div><button class="btn sm" data-act="updcheck">${S.newV?'Aggiorna ora':'Controlla aggiornamenti'}</button></section>`},
 
 xconti(){const s=S.settings;return backNav('Altro','Conti e metodi')+`<section class="panel"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.since?' · allineato il '+esc(dLabel(a.since).toLowerCase()):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
 
@@ -1635,12 +1637,18 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.03-1';let updShown=false;
-async function checkUpdate(){if(updShown)return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
-  if(j.v&&j.v!==APP_V){updShown=true;const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent='Nuova versione dell\'app disponibile';
-    b.hidden=false;b.textContent='Aggiorna';b.onclick=()=>{location.replace(location.pathname+'?u='+Date.now()+location.hash)};el.classList.add('open');clearTimeout(tt)}}catch(e){}}
+const APP_V='2026.12.03-2';
+async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
+function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
+  if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
+  el.innerHTML='<span>Nuova versione di Atlas</span><button type="button" id="updgo">Aggiorna</button>';document.getElementById('updgo').onclick=doUpdate}
+async function checkUpdate(){try{const v=await fetchV();if(v&&v!==APP_V){S.newV=v;showUpd()}return v}catch(e){return null}}
+async function doUpdate(){const b=document.getElementById('updgo');if(b){b.disabled=true;b.textContent='Aggiorno…'}
+  try{const r=await navigator.serviceWorker?.getRegistration();if(r){await r.update();if(r.waiting)r.waiting.postMessage('skip')}}catch(e){}
+  setTimeout(()=>location.replace(location.pathname+'?u='+Date.now()+location.hash),500)}
+async function manualUpdate(){toast('Controllo…');const v=await checkUpdate();if(v===null){toast('Nessuna connessione: riprova');return}if(v===APP_V){toast('Hai già l\'ultima versione ('+APP_V+')');return}doUpdate()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
-setTimeout(checkUpdate,3000);
+setTimeout(checkUpdate,2500);setInterval(checkUpdate,30*60e3);
 
 /* ================= avvio ================= */
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});
