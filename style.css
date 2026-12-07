@@ -525,3 +525,15 @@ body.cloak .upd{visibility:hidden}
 .ccbar i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--olive) 35%,transparent)}
 .ccbar.warn i{background:color-mix(in srgb,var(--warn) 40%,transparent)}.ccbar.over i{background:color-mix(in srgb,var(--bad) 40%,transparent)}
 .ccbar span{position:relative;display:block;font-size:11px;line-height:18px;padding-left:8px;color:var(--muted);font-weight:600}
+/* squadra AI */
+.squad .prop{border-top:1px solid var(--line);padding:2px 0}
+.squad>h2+.prop,.squad .prop:first-of-type{border-top:0}
+.prop>summary{list-style:none;display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center;padding:10px 0;cursor:pointer}
+.prop>summary::-webkit-details-marker{display:none}
+.pscore{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:800 13px Manrope,sans-serif;color:var(--ink);background:radial-gradient(var(--panel) 58%,transparent 60%),conic-gradient(var(--olive) calc(var(--s)*1%),var(--soft) 0)}
+.prop .ptx{display:flex;flex-direction:column;gap:2px}.prop .ptx b{font-size:15.5px}.prop .ptx span{font-size:12.5px;color:var(--muted)}
+.prop.report>summary{grid-template-columns:1fr}
+.pbody{padding:0 0 12px;font-size:14.5px;line-height:1.5}.pbody p{margin:0 0 8px}.pbody ul,.pbody ol{margin:0 0 8px;padding-left:20px}.pbody li{margin:2px 0}
+.pbody .src a{color:var(--olive);word-break:break-word}
+.prop.scartata .ptx b{color:var(--muted)}
+.fold.sub>summary{padding:10px 0;font-weight:700;color:var(--muted);cursor:pointer}
