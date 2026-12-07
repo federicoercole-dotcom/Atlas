@@ -211,6 +211,85 @@ async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return
 window.addEventListener('pagehide',()=>document.body.classList.add('cloak'));window.addEventListener('pageshow',()=>document.body.classList.remove('cloak'));
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
 
+/* ================= squadra di agenti (Opportunità) =================
+   Gli agenti non leggono Atlas. Cifrano le proposte con la chiave pubblica ECDH di Atlas; un'automazione di GitHub
+   le deposita nella cassetta "inbox" con un gettone che permette solo di depositare. Qui le apriamo, le salviamo nella
+   cassaforte e svuotiamo la cassetta. Le tue decisioni (titolo + esito + motivo) tornano agli agenti per imparare. */
+const te8=s=>new TextEncoder().encode(s);
+const hexOf=buf=>[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+const agentKeys=()=>itemsOf('agentkeys')[0]||null;
+const PROP_T={prodotto:'Prodotto digitale',social:'Pubblico social',contenuti:'Contenuti e affiliazioni',altro:'Altro'};
+async function openSealed(priv,p){if(!p||p.v!==1)throw new Error('formato');const epk=await crypto.subtle.importKey('raw',Vault.unb64(p.epk),{name:'ECDH',namedCurve:'P-256'},false,[]);
+  const bits=await crypto.subtle.deriveBits({name:'ECDH',public:epk},priv,256),hk=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:te8('atlas-inbox-v1')},hk,{name:'AES-GCM',length:256},false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:Vault.unb64(p.iv),additionalData:te8('atlas-inbox-v1')},key,Vault.unb64(p.ct))))}
+const cut=(x,n)=>String(x||'').slice(0,n);
+const arr=(x,n,m)=>(Array.isArray(x)?x:[]).slice(0,n).map(y=>cut(y,m)).filter(Boolean);
+function normProp(o,row){const num=x=>{const n=Number(x);return isFinite(n)?n:null};
+  return {_k:'prop',id:'prop-'+row.id,kind:row.kind==='report'?'report':'proposal',at:row.created_at||new Date().toISOString(),status:'nuova',
+    title:cut(o.title,120)||'Senza titolo',summary:cut(o.summary,900),type:PROP_T[o.type]?o.type:'altro',product:cut(o.product,400),audience:cut(o.audience,300),
+    price:cut(o.price,80),revLow:num(o.revenue&&o.revenue.low),revHigh:num(o.revenue&&o.revenue.high),hours:num(o.hours),weeks:num(o.startWeeks),score:Math.max(0,Math.min(100,num(o.score)||0)),
+    validation:cut(o.validation,500),risks:arr(o.risks,6,200),compliance:arr(o.compliance,6,200),steps:arr(o.firstSteps,8,160),
+    sources:(Array.isArray(o.sources)?o.sources:[]).slice(0,8).map(s=>({t:cut(s&&s.t,100),u:/^https:\/\/[^\s"<>]+$/.test(s&&s.u||'')?cut(s.u,300):''})).filter(s=>s.t||s.u),agent:cut(o.agent,40)}}
+async function squadPull(){const k=agentKeys();if(!k||S.offline||!Vault.ready())return 0;
+  const {data,error}=await sb.from('inbox').select('id,kind,payload,created_at').eq('user_id',S.uid).order('created_at').limit(100);
+  if(error){if(!missingTable(error))console.warn('inbox',error);return 0}if(!data||!data.length)return 0;
+  const priv=await crypto.subtle.importKey('jwk',k.encPriv,{name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);const items=[],del=[];let bad=0;
+  for(const r of data){try{items.push(normProp(await openSealed(priv,JSON.parse(r.payload)),r))}catch(e){bad++}del.push(r.id)}
+  if(items.length&&!(await saveItems(items)))return 0;
+  await sb.from('inbox').delete().eq('user_id',S.uid).in('id',del);if(bad)console.warn('proposte non leggibili',bad);
+  if(items.length)toast(items.length===1?'1 nuova proposta dalla squadra':items.length+' nuove proposte dalla squadra');return items.length}
+async function squadSetup(){const btn=document.querySelector('[data-act=sqsetup]');if(btn){btn.disabled=true;btn.textContent='Genero le chiavi…'}
+  try{const old=agentKeys();let k=old;
+    if(!k){const kp=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']),sk=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+      k={_k:'agentkeys',id:'agentkeys',encPriv:await crypto.subtle.exportKey('jwk',kp.privateKey),encPub:Vault.b64(await crypto.subtle.exportKey('raw',kp.publicKey)),
+        sigPriv:await crypto.subtle.exportKey('jwk',sk.privateKey),sigPub:await crypto.subtle.exportKey('jwk',sk.publicKey),at:todayStr(),feedback:true};
+      if(!(await saveItems([k])))throw new Error('salvataggio chiavi')}
+    const tok=Vault.b64(Vault.rnd(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),hash=hexOf(await crypto.subtle.digest('SHA-256',te8(tok)));
+    let r=await sb.from('agent_pub').upsert({user_id:S.uid,enc_pub:k.encPub,sign_pub:JSON.stringify(k.sigPub),updated_at:new Date().toISOString()},{onConflict:'user_id'});if(r.error)throw r.error;
+    r=await sb.from('agent_tokens').upsert({user_id:S.uid,token_hash:hash},{onConflict:'user_id'});if(r.error)throw r.error;
+    logEvent('squadra',old?'nuovo gettone':'chiavi e gettone creati');S.newToken=tok;showToken()}
+  catch(e){console.warn(e);toast(missingTable(e)?'Prima esegui lo script supabase/03-agents.sql su Supabase':'Non riuscito: '+(e.message||'errore'))}
+  finally{draw()}}
+function showToken(){const t=S.newToken;if(!t)return;F={k:'sqtoken',id:null,pre:{}};E=null;
+  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Gettone della squadra</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+   <p style="margin:0 0 10px;font-size:15px">Copialo e incollalo su GitHub, nel repository <b>atlas-lab</b>: <b>Settings → Secrets and variables → Actions → New repository secret</b>, nome <code>AGENT_TOKEN</code>.</p>
+   <div class="secret" style="word-break:break-all;user-select:all">${esc(t)}</div>
+   <div class="btns" style="margin:12px 0"><button class="btn pri" data-e="copytok">Copia</button></div>
+   <p class="note">Serve solo a depositare proposte cifrate e a leggere la chiave pubblica: con questo gettone nessuno può leggere i tuoi dati. Non lo mostrerò più; se lo perdi, ne generi uno nuovo.</p>`;
+  ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
+async function propDecide(id,verdict){const p=getItem(id);if(!p)return;
+  if(verdict==='no'){F={k:'propno',id,pre:{}};E=null;sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Perché la scarti?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+     <p class="note" style="margin-top:0">Il motivo insegna agli agenti cosa non riproporti.</p><div class="chips">${['Richiede clienti','Troppo tempo','Mercato saturo','Guadagno troppo basso','Conflitto col lavoro','Non mi interessa'].map(r=>`<button class="chip" data-e="propwhy" data-v="${r}">${r}</button>`).join('')}</div>
+     ${fld('f1','Oppure scrivi tu','maxlength="200"')}<div class="btns" style="justify-content:flex-end"><button class="btn pri" data-e="propnosave">Scarta</button></div>`;
+    ov.classList.add('open');document.body.classList.add('sheet-open');return}
+  await propFinish(id,'ok','');openForm('opp',null);setTimeout(()=>{const set=(i,v)=>{const el=document.getElementById(i);if(el)el.value=v};set('f1',p.title.slice(0,40));set('f2',p.summary.slice(0,300));set('f5',(p.steps||[]).join('\n'))},60);
+  setTimeout(()=>toast('Approvata: controlla e salva per seguirla tra le opportunità'),120)}
+async function propFinish(id,verdict,reason){const p=getItem(id);if(!p)return;const k=agentKeys();
+  await saveItems([{...p,status:verdict==='ok'?'approvata':'scartata',reason,decided:todayStr()}]);
+  if(k&&k.feedback!==false&&!S.offline){const {error}=await sb.from('agent_feedback').insert({user_id:S.uid,title:p.title,verdict,reason:reason||null});if(error)console.warn(error)}}
+function propCard(p){const rev=p.revLow!==null||p.revHigh!==null?`${p.revLow!==null?eur0(p.revLow*100):'?'}–${p.revHigh!==null?eur0(p.revHigh*100):'?'}/mese`:'';
+  return `<details class="prop ${p.status}"><summary><span class="pscore" style="--s:${p.score}">${p.score}</span><span class="ptx"><b>${esc(p.title)}</b><span>${esc(PROP_T[p.type]||'')}${rev?' · '+rev:''}${p.hours!==null?' · '+p.hours+' h/sett':''}</span></span></summary>
+   <div class="pbody"><p>${esc(p.summary)}</p>
+   ${p.product?`<p><b>Cosa si vende.</b> ${esc(p.product)}</p>`:''}${p.audience?`<p><b>A chi.</b> ${esc(p.audience)}</p>`:''}${p.price?`<p><b>Prezzo.</b> ${esc(p.price)}</p>`:''}
+   ${p.validation?`<p><b>Come validarla senza vendere.</b> ${esc(p.validation)}</p>`:''}
+   ${p.risks.length?`<p class="grp-l">Rischi</p><ul>${p.risks.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+   ${p.compliance.length?`<p class="grp-l">Fisco e regole</p><ul>${p.compliance.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+   ${p.steps.length?`<p class="grp-l">Primi passi</p><ol>${p.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`:''}
+   ${p.sources.length?`<p class="grp-l">Fonti</p><ul class="src">${p.sources.map(s=>s.u?`<li><a href="${esc(s.u)}" target="_blank" rel="noopener noreferrer">${esc(s.t||s.u)}</a></li>`:`<li>${esc(s.t)}</li>`).join('')}</ul>`:''}
+   ${p.status==='nuova'?`<div class="btns"><button class="btn" data-act="propno" data-v="${p.id}">Scarta</button><button class="btn pri" data-act="propok" data-v="${p.id}">Approva</button></div>`:`<p class="note">${p.status==='approvata'?'Approvata':'Scartata'} il ${esc(shortDate(p.decided||todayStr()))}${p.reason?' · '+esc(p.reason):''}</p>`}
+   </div></details>`}
+function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='proposal').sort((a,b)=>(b.at||'').localeCompare(a.at||'')),nuove=ps.filter(p=>p.status==='nuova').sort((a,b)=>b.score-a.score),old=ps.filter(p=>p.status!=='nuova');
+  const reps=itemsOf('prop').filter(p=>p.kind==='report').sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,3);
+  if(!k)return `<section class="panel squad"><h2>Squadra AI</h2><p style="margin:0 0 12px;font-size:15px">Scout e Analista cercano ogni settimana prodotti digitali che <b>gli agenti</b> possono creare, li valutano e te li propongono qui. Non possono leggere niente di Atlas: le proposte arrivano cifrate e solo questo telefono le apre.</p>
+    <ol class="steps"><li>Esegui <code>supabase/03-agents.sql</code> su Supabase.</li><li>Tocca il pulsante qui sotto: genero le chiavi e il gettone.</li><li>Incolla il gettone su GitHub in atlas-lab.</li></ol><button class="btn pri" data-act="sqsetup">Attiva la squadra</button></section>`;
+  return `<section class="panel squad"><h2>Squadra AI <span class="tag good">attiva</span></h2>
+   ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Lo Scout lavora una volta a settimana.</p>'}
+   ${reps.map(r=>`<details class="prop report"><summary><span class="ptx"><b>${esc(r.title)}</b><span>Rapporto · ${esc(shortDate(r.at.slice(0,10)))}</span></span></summary><div class="pbody"><p>${esc(r.summary)}</p></div></details>`).join('')}
+   ${old.length?`<details class="fold sub"><summary>Già decise (${old.length})</summary>${old.slice(0,20).map(propCard).join('')}</details>`:''}
+   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
+   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></section>`}
+
 /* ================= backup cifrato ================= */
 async function backupExport(){if(!Vault.ready()||S.offline){toast('Serve la connessione');return}toast('Preparo il backup…');
   try{const rows=(await fetchVault()).map(r=>({id:r.id,k:r.k,iv:r.iv,ct:r.ct}));const keys=pickKeys(S.keys);
@@ -325,7 +404,7 @@ async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati�
   const sn=await loadSnap();
   if(sn){await applySnapQ(sn);S.phase='app';lastHidden=0;S.syncing=true;draw();
     (async()=>{try{if(navigator.onLine===false)throw new TypeError('Failed to fetch');if(!ls.get('atlas.migrated')){await migratePlain();ls.set('atlas.migrated','1')}
-        await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth()}
+        await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth();squadPull().catch(()=>{})}
       catch(e){if(isNetErr(e))S.offline=true;else console.warn(e)}
       finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app')logEvent('sblocco',method)}})();return}
   try{
@@ -339,7 +418,7 @@ const devName=()=>{const u=navigator.userAgent;const d=/iPhone/.test(u)?'iPhone'
 async function logEvent(t,d){try{if(!Vault.ready()||S.phase!=='app')return;const logs=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.at));const old=logs.slice(59).map(x=>x.id);
   const rec={_k:'log',id:'log-'+Date.now().toString(36)+nid().slice(-3),t,d:d||'',dev:devName(),at:new Date().toISOString()};
   S.items.set(rec.id,rec);for(const id of old)S.items.delete(id);await writeRecs([rec],old);snapSoon()}catch(e){console.warn('log',e)}}
-const LOGL={sblocco:'Sblocco',frase:'Frase cambiata',codice:'Nuovo codice di recupero',faceid_on:'Face ID attivato',faceid_off:'Face ID disattivato',backup:'Backup scaricato',ripristino:'Backup ripristinato',recupero:'Recupero con codice'};
+const LOGL={squadra:'Squadra AI',sblocco:'Sblocco',frase:'Frase cambiata',codice:'Nuovo codice di recupero',faceid_on:'Face ID attivato',faceid_off:'Face ID disattivato',backup:'Backup scaricato',ripristino:'Backup ripristinato',recupero:'Recupero con codice'};
 /* ---------- Face ID (passkey con estensione PRF) ---------- */
 const BIO='atlas.bio.v1';
 const bioGet=()=>{try{const j=JSON.parse(localStorage.getItem(BIO)||'null');return j&&j.uid===S.uid?j:null}catch(e){return null}};
@@ -591,6 +670,7 @@ function homeBrief(){const out=[],t=todayStr(),hm=nowHM();
   const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t),due=ot.filter(x=>x.due===t);
   if(late.length)out.push({area:'ag',p:1,tone:'bad',ic:'check',t:late.length===1?'1 attività in ritardo':late.length+' attività in ritardo',s:late.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   if(due.length)out.push({area:'ag',p:2,tone:'warn',ic:'check',t:due.length===1?'1 attività per oggi':due.length+' attività per oggi',s:due.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
+  {const np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;if(np)out.push({area:'fin',p:3,tone:'info',ic:'alert',t:np===1?'1 proposta dalla squadra AI':np+' proposte dalla squadra AI',s:'Approva o scarta in Opportunità.',go:'opportunita'})}
   for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7)continue;
     out.push({area:'casa',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
   for(const d of itemsOf('dev')){const b=devBatNext(d);if(b&&daysTo(b)<=7)out.push({area:'casa',p:4,tone:'warn',ic:'alert',t:`Batterie: ${esc(d.name)}`,s:`Da cambiare ${inDays(daysTo(b))}.`,btn:['batdone',d.id,'Cambiate']})}
@@ -850,7 +930,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -872,6 +952,11 @@ async function areaAct(act,val,el){
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
   if(act==='clip'){clipImport();return true}
+  if(act==='sqsetup'||act==='sqtok'){squadSetup();return true}
+  if(act==='sqpull'){const n=await squadPull();if(!n)toast('Nessuna proposta nuova');return true}
+  if(act==='sqfb'){const k=agentKeys();if(k){await saveItems([{...k,feedback:k.feedback===false}]);toast(k.feedback===false?'Feedback attivo':'Feedback disattivato: gli agenti non vedranno le tue decisioni')}return true}
+  if(act==='propok'){propDecide(val,'ok');return true}
+  if(act==='propno'){propDecide(val,'no');return true}
   if(act==='updcheck'){if(S.newV)doUpdate();else manualUpdate();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
@@ -1084,7 +1169,7 @@ function oppView(){const s=S.settings,ops=s.opps,rate=s.oppRate,mFrom=curYm()+'-
      <div class="btns">${o.status==='proposta'?`<button class="btn sm pri" data-act="oppst" data-id="${o.id}" data-v="attiva">Sì, lo facciamo</button><button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="pausa">Non ora</button><button class="btn sm del" data-act="oppst" data-id="${o.id}" data-v="archiviata">No</button>`
        :o.status==='attiva'?`<button class="btn sm pri" data-act="form" data-k="opph" data-id="${o.id}">+ Ore</button><button class="btn sm" data-act="oppinc" data-id="${o.id}">+ Incasso</button><button class="btn sm" data-act="oppcost" data-id="${o.id}">+ Costo</button>`
        :`<button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="attiva">Riattiva</button>`}<button class="btn sm" data-act="form" data-k="opp" data-id="${o.id}">Modifica</button></div></div>`};
-  return `<header class="top"><h1 style="text-align:left"><span class="kick">Entrate extra</span>Opportunità</h1><button class="btn sm pri" data-act="form" data-k="opp">+ Nuova</button></header>
+  return `<header class="top"><h1 style="text-align:left"><span class="kick">Entrate extra</span>Opportunità</h1><button class="btn sm pri" data-act="form" data-k="opp">+ Nuova</button></header>${squadHtml()}
    <section class="kpis"><div class="kpi" style="--c:var(--good)"><span>Netto mese</span><b class="num">${eur0(mNet)}</b></div><div class="kpi" style="--c:var(--sage)"><span>Ore mese</span><b class="num">${fmtH(mMin)}</b></div><div class="kpi" style="--c:var(--clay)"><span>€ per ora</span><b class="num" style="color:${mRate===null?'var(--muted)':mRate>=rate?'var(--good)':'var(--bad)'}">${mRate===null?'—':eur0(mRate)}</b><i>obiettivo ${eur0(rate)}</i></div></section>
    ${ops.length?groups.map(([st,l])=>{const list=ops.filter(o=>o.status===st);return list.length?`<section class="panel"><h2>${l} <small>${list.length}</small></h2>${list.map(card).join('')}</section>`:''}).join('')
      :`<section class="panel"><h2>Come funziona</h2><p style="margin:0 0 10px;font-size:15px">Aggiungi un'idea per guadagnare: parte "da valutare". Quando decidi <b>Sì, lo facciamo</b> diventa attiva e registri ore, incassi e costi.</p><p class="note" style="margin:0">L'app calcola quanto ti rende davvero ogni ora e ti avvisa alla data di revisione se sei sotto il valore del tuo tempo.</p></section>`}
@@ -1612,8 +1697,11 @@ document.addEventListener('click',e=>{
     return}
   if(sheet.contains(e.target)){const k=e.target.closest('.pad [data-k]');if(k&&E){key(k.dataset.k);return}
     const b=e.target.closest('[data-e]');if(!b)return;const ev=b.dataset.e;
-    if(ev==='close'){closeSheet();return}
+    if(ev==='close'){if(F&&F.k==='sqtoken')S.newToken=null;closeSheet();return}
     if(ev==='fsave'){saveForm();return}if(ev==='fdel'){delForm();return}
+    if(ev==='copytok'){navigator.clipboard.writeText(S.newToken||'').then(()=>toast('Gettone copiato'),()=>toast('Tieni premuto sul gettone e scegli Copia'));return}
+    if(ev==='propwhy'){const f=document.getElementById('f1');if(f)f.value=b.dataset.v;return}
+    if(ev==='propnosave'){const id=F&&F.id,r=(document.getElementById('f1')?.value||'').trim().slice(0,200);closeSheet();propFinish(id,'no',r).then(()=>toast('Scartata: gli agenti ne terranno conto'));return}
     if(ev==='qexp'){closeSheet();openEntry();return}if(ev==='qinc'){closeSheet();openEntry(null,{type:'inc'});return}
     if(ev==='qev'){closeSheet();openForm('ev',null,{});return}if(ev==='qtask'){closeSheet();openForm('task',null,{});return}
     if(ev==='qread'){const us=itemsOf('util').filter(u=>(UTIL_KINDS[u.kind]||[])[2]||u.unit);closeSheet();if(!us.length){toast('Aggiungi prima un\'utenza in Casa');go('cute');return}if(us.length===1){openForm('reading',null,{uid:us[0].id});return}
@@ -1661,7 +1749,7 @@ window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}}}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
 
 Object.assign(V,AGV,CASAV,{home:homeView});
 /* ================= blocco automatico ================= */
@@ -1675,7 +1763,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.07-1';
+const APP_V='2026.12.07-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
