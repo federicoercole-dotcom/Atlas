@@ -521,3 +521,7 @@ body.fab-off .fab{transform:translate3d(0,120px,0);opacity:0;pointer-events:none
 .upd button{border:0;border-radius:12px;background:#D9B77C;color:#0B1510;font:800 14px Manrope,sans-serif;padding:0 16px;min-height:40px}
 .ver{display:flex;align-items:center;justify-content:space-between;gap:12px}.ver b{display:block;font-size:15px}.ver span{font-size:13px;color:var(--muted)}
 body.cloak .upd{visibility:hidden}
+.ccbar{position:relative;height:18px;margin:-4px 0 8px 52px;border-radius:9px;background:var(--soft);overflow:hidden}
+.ccbar i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--olive) 35%,transparent)}
+.ccbar.warn i{background:color-mix(in srgb,var(--warn) 40%,transparent)}.ccbar.over i{background:color-mix(in srgb,var(--bad) 40%,transparent)}
+.ccbar span{position:relative;display:block;font-size:11px;line-height:18px;padding-left:8px;color:var(--muted);font-weight:600}

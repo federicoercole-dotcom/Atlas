@@ -53,6 +53,29 @@ const shown=t=>!(isGiro(t)&&gidOf(t)&&t.id.endsWith('-i'));
 /* saldo = saldo allineato + movimenti registrati dopo l'allineamento */
 function balanceOf(a){if(!a||!a.since)return null;let b=a.initial||0;
   for(const t of S.tx.values()){if(t.acc!==a.id)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+/* ---------- carta di credito: spese del periodo addebitate il mese dopo sul conto collegato ---------- */
+function balanceAt(a,date){if(!a||!a.since||date<a.since)return null;let b=a.initial||0;
+  for(const t of S.tx.values()){if(t.acc!==a.id||t.date>date)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+const ccClose=(a,ym)=>ym+'-'+pad(a.closeDay&&a.closeDay<=28?a.closeDay:dim(ym));
+const ccDebit=(a,ym)=>{const n=addM(ym,1);return n+'-'+pad(Math.min(a.payDay||15,dim(n)))};
+const ccId=(a,ym)=>'cc_'+String(a.id).replace(/[^\w]/g,'')+'_'+ym.replace('-','');
+/* periodo che si chiude nel mese ym: debito alla chiusura = importo da addebitare */
+function ccStatement(a,ym){const close=ccClose(a,ym),b=balanceAt(a,close);if(b===null)return null;
+  const prevPaid=[...S.tx.values()].filter(t=>t.acc===a.id&&isGiro(t)&&t.type==='inc'&&t.date>close&&t.date<=ccDebit(a,ym)&&!String(t.id).startsWith('g-'+ccId(a,ym))).reduce((x,t)=>x+t.amount,0);
+  return {ym,close,debit:ccDebit(a,ym),amount:Math.max(0,-b-prevPaid),done:S.tx.has('g-'+ccId(a,ym)+'-o')}}
+function ccInfo(a){if(kindOf(a)!=='credito'||!a.since)return null;const t=todayStr(),cy=curYm();
+  /* periodo chiuso non ancora addebitato, poi periodo in corso */
+  let closed=null;for(const ym of [addM(cy,-1),cy]){const st=ccStatement(a,ym);if(st&&st.close<t&&!st.done&&st.amount>0&&st.debit>=t){closed=st;break}}
+  const curYmP=t<=ccClose(a,cy)?cy:addM(cy,1),bal=balanceOf(a)||0,owedClosed=closed?closed.amount:0;
+  const running=Math.max(0,-bal-owedClosed);
+  return {closed,running,runDebit:ccDebit(a,curYmP),runClose:ccClose(a,curYmP),used:Math.max(0,-bal),limit:a.limit||0}}
+async function runCards(){if(S.offline||navigator.onLine===false)return;const t=todayStr();let n=0;
+  for(const a of S.settings.accounts){if(kindOf(a)!=='credito'||!a.payFrom||!a.since)continue;const from=accById(a.payFrom);if(!from)continue;
+    for(const ym of [addM(curYm(),-2),addM(curYm(),-1),curYm()]){const st=ccStatement(a,ym);if(!st||st.done||st.amount<=0)continue;if(st.debit>t||st.close<a.since)continue;
+      const gid=ccId(a,ym),note='Addebito '+a.name+' · '+mLabel(ym),ts=Date.now();
+      const rows=[{id:'g-'+gid+'-o',date:st.debit,amount:st.amount,type:'exp',cat:GIRO,acc:a.payFrom,note,avoid:false,rec:null,ts},{id:'g-'+gid+'-i',date:st.debit,amount:st.amount,type:'inc',cat:GIRO,acc:a.id,note,avoid:false,rec:null,ts}];
+      try{await writeRecs(rows.map(recOf),[]);rows.forEach(r=>S.tx.set(r.id,r));n++}catch(e){console.warn('carta',e)}}}
+  if(n){reindex();draw();toast(n===1?'Registrato l\'addebito della carta di credito':'Registrati '+n+' addebiti della carta di credito')}}
 const alDay=a=>{const l=dLabel(a.since);return l==='Oggi'?'di oggi':l==='Ieri'?'di ieri':'del '+l.toLowerCase()};
 const counts=(a,date,ts)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0)));
 function balances(){const list=(S.settings?.accounts||[]).map(a=>({a,b:balanceOf(a)}));const known=list.filter(x=>x.b!==null&&x.a.incl!==false);
@@ -102,7 +125,7 @@ async function loadOnline(){
     const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
   else{S.settings=normSettings(st.data);S.settingsAt=st.updated_at}
   let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
-  await runRecurring();snapshotNetWorth()}
+  await runRecurring();await runCards();snapshotNetWorth()}
 async function ensureMonth(){}
 /* sincronizzazione leggera al ritorno nell'app: scarica e decifra solo le righe cambiate */
 async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
@@ -112,7 +135,7 @@ async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
   for(const [id,m] of S.rowMap)if(!seen.has(id)){if(m.k==='tx')S.tx.delete(m.lid);else S.items.delete(m.lid);S.rowMap.delete(id);changed=true}
   for(let i=0;i<need.length;i+=200){const {data,error}=await sb.from('vault').select('id,k,iv,ct,updated_at').eq('user_id',S.uid).in('id',need.slice(i,i+200));if(error)throw error;
     for(const r of data){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){S.settings=normSettings(o);S.settingsAt=r.updated_at}else{const old=S.rowMap.get(r.id);if(old&&old.lid!==o.id){if(old.k==='tx')S.tx.delete(old.lid);else S.items.delete(old.lid)}putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}changed=true}catch(e){}}}
-  if(changed){reindex();await runRecurring()}return changed}
+  if(changed){reindex();await runRecurring();await runCards()}return changed}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
   s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
   s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
@@ -459,7 +482,10 @@ function balancesBody(){const B=balances();const isCur=S.ym===curYm();
   const fc=isCur?monthForecast(B.total):null;
   return `<p style="margin:0;font:600 30px/1.1 Fraunces,Georgia,serif;${B.total<0?'color:var(--bad)':''}" class="num">${eur(B.total)}</p>
    <p class="note" style="margin:2px 0 10px">Totale dei conti inclusi${fc?` · previsione a fine mese <b class="num" style="${fc.value<0?'color:var(--bad)':'color:var(--ink)'}">${eur(fc.value)}</b>`:''}</p>
-   ${B.list.map(({a,b})=>`<button class="tx" data-act="acct" data-id="${esc(a.id)}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.incl===false?' · escluso dal totale':''}</span></span><span class="am num" style="${b!==null&&b<0&&kindOf(a)!=='credito'?'color:var(--bad)':''}">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`).join('')}`}
+   ${B.list.map(({a,b})=>`<button class="tx" data-act="acct" data-id="${esc(a.id)}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.incl===false?' · escluso dal totale':''}${ccLine(a)}</span></span><span class="am num" style="${b!==null&&b<0&&kindOf(a)!=='credito'?'color:var(--bad)':''}">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>${ccBar(a)}`).join('')}`}
+function ccLine(a){const c=ccInfo(a);if(!c)return kindOf(a)==='credito'&&!a.payFrom?' · <b>collega il conto di addebito</b>':'';
+  return (c.closed?` · <b>${eur(c.closed.amount)}</b> il ${esc(shortDate(c.closed.debit))}`:'')+(c.running?` · in corso ${eur(c.running)} (addebito ${esc(shortDate(c.runDebit))})`:'')}
+function ccBar(a){const c=ccInfo(a);if(!c||!c.limit)return '';const p=Math.min(100,Math.round(c.used/c.limit*100));return `<div class="ccbar ${p>=90?'over':p>=75?'warn':''}" aria-label="Plafond usato ${p}%"><i style="width:${p}%"></i><span>Plafond ${eur0(c.used)} di ${eur0(c.limit)}</span></div>`}
 const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:'';
 function barCls(sp,b){const p=b?sp/b:0;return b&&p>=1?'over':b&&p>=.8?'warn':''}
 function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
@@ -1086,6 +1112,10 @@ function briefing(){const out=[],today=todayStr(),yest=addDays(today,-1),h=new D
     for(const r of rec){if((r.start||'0000-00')>ym||Math.min(r.day,dim(ym))!==dd)continue;if(i===0&&(S.byM[ym]||[]).some(t=>t.rec===r.id))continue;
       const a=accById(r.acc),b=a?balanceOf(a):null,ok=b===null?null:b>=r.amount;
       out.push({p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${i===0?'Oggi':i===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long'}))} addebito ${esc(r.desc)} · ${eur0(r.amount)}`,s:b===null?`Dal conto ${esc(accName(r.acc))}.`:ok?`Su ${esc(accName(r.acc))} ci sono ${eur0(b)}: copertura ok.`:`Su ${esc(accName(r.acc))} ci sono solo ${eur0(b)}: fai un giroconto.`})}}
+  for(const a of S.settings.accounts){const c=ccInfo(a);if(!c)continue;
+    if(c.closed){const n=Math.round((new Date(c.closed.debit+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n<=5){const from=a.payFrom?accById(a.payFrom):null,fb=from?balanceOf(from):null,ok=fb===null?null:fb>=c.closed.amount;
+      out.push({p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${n===0?'Oggi':n===1?'Domani':'Il '+dLabel(c.closed.debit).toLowerCase()} addebito ${esc(a.name)} · ${eur0(c.closed.amount)}`,s:!from?'Collega il conto di addebito nella scheda della carta.':ok===false?`Su ${esc(from.name)} ci sono solo ${eur0(fb)}: fai un giroconto.`:`Da ${esc(from.name)}${fb!==null?': copertura ok':''}.`})}}
+    if(c.limit&&c.used>=c.limit*.8)out.push({p:c.used>=c.limit?1:3,tone:c.used>=c.limit?'bad':'warn',ic:'alert',t:`${esc(a.name)}: plafond al ${pct(c.used,c.limit)}%`,s:`Usati ${eur0(c.used)} di ${eur0(c.limit)}.`})}
   for(const x of S.settings.deadlines||[]){const n=Math.round((new Date(x.date+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n>7)continue;
     out.push({p:n<0?0:n<=2?1:3,tone:n<0?'bad':'warn',ic:'cal',t:`${n<0?'Scaduta':'Scadenza'}: ${esc(x.name)}${x.amount?' · '+eur0(x.amount):''}`,s:n<0?`Era il ${dLabel(x.date).toLowerCase()}.`:n===0?'È oggi.':n===1?'È domani.':`Tra ${n} giorni (${dLabel(x.date).toLowerCase()}).`,btn:['dldone',x.id,'Fatto']})}
   const st=stats(curYm());for(const c of budCats()){if(!c.budget)continue;const sp=st.byCat[c.id]||0;if(sp<c.budget*.8)continue;const D=dim(curYm()),dl=D-Number(today.slice(8))+1;
@@ -1386,7 +1416,12 @@ function openForm(k,id,pre){if(AF[k])return openAF(k,id,pre||{});const s=S.setti
      +`<label class="field">Tipo<select id="f2">${Object.entries(KINDS).map(([k2,l])=>`<option value="${k2}" ${kindOf(a)===k2?'selected':''}>${l}</option>`).join('')}</select></label>`
      +fld('f3','Saldo reale adesso (€)',`inputmode="text" autocomplete="off" placeholder="${b===null?'es. 1.250,40':toIn(Math.abs(b))}" value="${b===null?'':(b<0?'-':'')+toIn(Math.abs(b))}"`)
      +`<p class="note" style="margin:-4px 0 0">${b===null?'Copialo dall\'app della banca. Per la carta di credito usa un valore negativo (es. -320,00) se hai speso.':'Modificalo solo se non coincide con la banca: l\'app riparte da questo valore e conta solo i movimenti successivi.'}</p>`
-     +`<label class="check"><input type="checkbox" id="f4" ${a.incl!==false?'checked':''}>Includi nel totale dei saldi</label>`}
+     +`<label class="check"><input type="checkbox" id="f4" ${a.incl!==false?'checked':''}>Includi nel totale dei saldi</label>`
+     +`<div id="ccbox" ${kindOf(a)==='credito'?'':'hidden'}><p class="grp-l">Carta di credito</p>
+        <label class="field">Addebitata sul conto<select id="f5"><option value="">Scegli…</option>${s.accounts.filter(x=>x.id!==a.id&&kindOf(x)!=='credito').map(x=>`<option value="${x.id}" ${a.payFrom===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <div class="grid2">${fld('f6','Giorno di addebito',`inputmode="numeric" value="${a.payDay||15}"`)}${fld('f7','Chiusura (0 = fine mese)',`inputmode="numeric" value="${a.closeDay||0}"`)}</div>
+        ${fld('f8','Plafond mensile (€, facoltativo)',`inputmode="decimal" value="${a.limit?toIn(a.limit):''}"`)}
+        <p class="note" style="margin:0">Le spese con la carta contano nel budget del mese in cui le fai. Il giorno dell'addebito Atlas registra da solo un giroconto dal conto collegato per tutto il dovuto alla chiusura, quindi il conto scende solo quel giorno.</p></div>`}
   else if(k==='cat'){const c=s.cats.find(x=>x.id===id)||{name:'',type:'exp',need:false};title=id?'Modifica categoria':'Nuova categoria';
     h=fld('f1','Nome',`value="${esc(c.name)}" maxlength="24"`)+(id?'':'<label class="field">Tipo<select id="f2"><option value="exp">Uscita</option><option value="inc">Entrata</option></select></label>')
      +(c.type==='exp'?`<label class="check"><input type="checkbox" id="f3" ${c.need?'checked':''}>Spesa essenziale (non rinunciabile: casa, cibo, salute…)</label>`:'')}
@@ -1448,7 +1483,10 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
   else if(k==='acc'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const kind=v('f2')||'conto',incl=!!document.getElementById('f4')?.checked,raw=v('f3').trim();
     let val=null;if(raw!==''){val=parseSigned(raw);if(isNaN(val)){toast('Saldo non valido: usa es. 1.250,40 o -320,00');return}}
     const cur=id?balanceOf(accById(id)):null;
-    mutateSettings(s=>{let a=id?s.accounts.find(x=>x.id===id):null;if(!a){a={id:nid()};s.accounts.push(a)}a.name=name;a.kind=kind;a.incl=incl;
+    let cc=null;if(kind==='credito'){const pd=Math.round(Number(v('f6'))),cd=Math.round(Number(v('f7'))||0),lim=v('f8').trim()?parseEur(v('f8')):0;
+      if(!(pd>=1&&pd<=28)){toast('Giorno di addebito tra 1 e 28');return}if(!(cd>=0&&cd<=28)){toast('Chiusura tra 0 (fine mese) e 28');return}if(cd>0&&pd>cd){toast('Con una chiusura il '+cd+', l\'addebito deve cadere entro il '+cd+' del mese dopo');return}if(isNaN(lim)){toast('Plafond non valido');return}
+      cc={payFrom:v('f5')||null,payDay:pd,closeDay:cd,limit:lim||0}}
+    mutateSettings(s=>{let a=id?s.accounts.find(x=>x.id===id):null;if(!a){a={id:nid()};s.accounts.push(a)}a.name=name;a.kind=kind;a.incl=incl;if(cc)Object.assign(a,cc);
       if(val!==null&&val!==cur){a.initial=val;a.since=todayStr();a.sinceTs=Date.now()}});
     if(val!==null&&val!==cur)toast('Saldo di '+name+' impostato a '+eur(val))}
   else if(k==='cat'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const need=!!document.getElementById('f3')?.checked;
@@ -1596,7 +1634,7 @@ document.addEventListener('click',e=>{
     else if(ev==='save')saveEntry();else if(ev==='del')delEntry()}
 });
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
-sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}});
+sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}if(F&&F.k==='acc'&&e.target.id==='f2'){const b=document.getElementById('ccbox');if(b)b.hidden=e.target.value!=='credito'}});
 document.getElementById('fab').addEventListener('click',()=>{const ar=areaOf(S.view);
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
   else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
@@ -1637,7 +1675,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.03-2';
+const APP_V='2026.12.07-1';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
