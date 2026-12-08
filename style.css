@@ -628,3 +628,23 @@ input,select,textarea,.field input,.field select{color-scheme:dark}
 .panel .pl{background:none;border:0;padding:0;border-radius:0}
 .toast{background:#13221A;color:#EEF2EC;border:1px solid rgba(217,183,124,.45);box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .toast #tmsg{flex:1;min-width:0}.toast button{color:#D9B77C;white-space:nowrap}
+/* ===== V7.2 cervello e voce ===== */
+.hx-brain{margin-bottom:16px}
+.hx-brain .bh h2{color:#D9B77C;letter-spacing:.14em;text-transform:uppercase;font-size:13px}
+.bcard.br{flex-wrap:wrap}
+.bcard.br .bbtn{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-left:46px}
+.bcard.br .btn.pri{background:#D9B77C!important;color:#0B1510!important;border-color:#D9B77C!important}
+.bcard.br .bic svg{width:20px;height:20px}
+.hx-date{display:flex;align-items:center;gap:8px}
+.hx-spk{margin-left:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(217,183,124,.45);background:rgba(217,183,124,.08);color:#D9B77C;display:grid;place-items:center;padding:0}
+.hx-spk svg{width:17px;height:17px}
+body.speaking .hx-spk{background:#D9B77C;color:#0B1510;animation:pulse 1.2s ease-in-out infinite}
+.clipb.mic svg{width:20px;height:20px}
+body.listening .clipb.mic{color:#0B1510;background:#E8836B;border-radius:50%;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(217,183,124,.45)}50%{box-shadow:0 0 0 8px rgba(217,183,124,0)}}
+.hx-ans{margin:-4px 2px 16px;padding:12px 14px;border-radius:16px;background:rgba(217,183,124,.08);border:1px solid rgba(217,183,124,.3);color:#F4F0E8;font-size:14.5px;line-height:1.5}
+.hx-ans[hidden]{display:none}
+
+.bcard.br .bbtn{justify-content:flex-start;padding-left:0}
+.bcard.br .bbtn .btn{min-height:38px;padding:8px 13px;font-size:13.5px}
+.toast{min-width:min(340px,calc(100% - 32px))}
