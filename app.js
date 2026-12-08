@@ -693,32 +693,68 @@ function hudNodes(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm());
    {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:evT.length,lbl:evT.length===1?'impegno':'impegni',extra:ot.length?ot.length+' da fare':''},
    {k:'casa',go:'casa',ic:'house',name:'Casa',v:dueC,lbl:dueC===1?'da fare':'da fare',extra:cm.length?'':'configura'},
    {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:opps.length,lbl:'in corso'}]}
-function hudLine(all,name,greet){const t=todayStr(),ev=dayEvents(t).length,ot=openTasks().filter(x=>x.due&&x.due<=t).length,TA=trueAvailable();
-  const parts=[];if(TA&&!TA.incomplete)parts.push(`puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}`);
-  if(ev)parts.push(ev===1?'hai 1 impegno':`hai ${ev} impegni`);if(ot)parts.push(ot===1?'1 attività in scadenza':`${ot} attività in scadenza`);
-  const urg=all.filter(x=>x.p<=1).length;
-  return `${greet}${name?' '+name:''}. ${parts.length?'Oggi '+parts.join(', ')+'.':'Giornata libera.'}${urg?` ${urg===1?'Una cosa richiede':urg+' cose richiedono'} attenzione.`:' Tutto sotto controllo.'}`}
+/* piano della giornata: impegni, attività, casa e scadenze in un'unica linea del tempo */
+function evEnd(e){if(e.end&&e.end>e.time)return e.end;const [h,m]=e.time.split(':').map(Number),x=Math.min(1439,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)}
+function dayPlan(d){const t=todayStr(),hm=nowHM(),out=[];
+  for(const e of dayEvents(d)){const c=EVCAT[e.cat||'personale']||EVCAT.altro;out.push({k:'ev',time:e.time||'',end:e.time?evEnd(e):'',title:e.title,sub:[e.place,c[0]].filter(Boolean).join(' · '),col:c[1],id:e.id,past:d===t&&e.time&&evEnd(e)<=hm,now:d===t&&e.time&&e.time<=hm&&evEnd(e)>hm})}
+  if(d===t){for(const k of openTasks()){if(!k.due||k.due>t)continue;out.push({k:'task',time:'',title:k.title,sub:k.due<t?'In ritardo · era '+shortDate(k.due):'Da fare oggi',late:k.due<t,prio:k.prio,id:k.id})}
+    for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>t)continue;out.push({k:'maint',time:'',title:m.name,sub:nd<t?'Manutenzione in ritardo':'Manutenzione di oggi',late:nd<t,id:m.id})}}
+  for(const x of S.settings.deadlines||[])if(x.date===d)out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):''),id:x.id});
+  return out.sort((a,b)=>(a.time?1:0)-(b.time?1:0)||(a.time||'').localeCompare(b.time||'')||(b.late?1:0)-(a.late?1:0))}
+function nextEvent(){const t=todayStr(),hm=nowHM();
+  for(let i=0;i<14;i++){const d=addDays(t,i);for(const e of dayEvents(d)){if(!e.time)continue;if(i===0&&e.time<=hm)continue;return {e,d}}}return null}
+const untilTxt=(d,time)=>{const ms=new Date(d+'T'+time+':00')-new Date(),m=Math.round(ms/6e4);if(m<60)return 'tra '+Math.max(1,m)+' min';if(m<24*60)return 'tra '+Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':'');return shortDate(d)+' alle '+time};
+function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[x.k];
+  const act=x.k==='ev'?`data-act="form" data-k="ev" data-id="${x.id}"`:x.k==='task'?`data-act="form" data-k="task" data-id="${x.id}"`:x.k==='maint'?`data-go="cman"`:`data-go="xprom"`;
+  const chk=x.k==='task'?`<button class="pl-chk" data-act="tdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:x.k==='maint'?`<button class="pl-chk" data-act="mdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:'';
+  return `<div class="pl-row k-${x.k}${x.past?' past':''}${x.now?' now':''}${x.late?' late':''} rise" style="--i:${i}${x.col?';--c:'+x.col:''}">
+   <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
+   <span class="pl-dot">${ico(ic)}</span>
+   <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
+function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),left=evs.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,TA=trueAvailable(),nx=nextEvent();
+  const p=[];
+  if(evs.length)p.push(evs.length===1?'Oggi hai un impegno':`Oggi hai ${evs.length} impegni`+(left.length&&left.length<evs.length?(left.length===1?', ne resta uno':`, ne restano ${left.length}`):''));else p.push('Oggi non hai impegni');
+  let s=`${greet}${name?' '+name:''}. ${p.join('')}.`;
+  if(nx)s+=` Il prossimo è ${nx.e.title}, ${nx.d===t?'alle '+nx.e.time+' ('+untilTxt(nx.d,nx.e.time)+')':untilTxt(nx.d,nx.e.time)}.`;
+  if(late)s+=` ${late===1?'Un\'attività è':late+' attività sono'} in ritardo.`;else if(due)s+=` ${due===1?'Un\'attività':due+' attività'} da chiudere oggi.`;
+  if(TA&&!TA.incomplete)s+=` Puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;
+  const urg=all.filter(x=>x.p<=1&&x.area!=='ag').length;if(urg)s+=` ${urg===1?'Una cosa richiede':urg+' cose richiedono'} attenzione.`;else if(!late)s+=' Tutto sotto controllo.';
+  return s}
 function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
-  const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes();
+  const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes(),hm=nowHM();
   const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
-  const all=homeBrief(),shown=S.briefAll?all:all.slice(0,4),nodes=hudNodes(),line=hudLine(all,name,greet);
-  const ang=[[-1,-1],[1,-1],[-1,1],[1,1]];
-  return `<section class="hx">
+  const all=homeBrief(),sig=all.filter(x=>x.area!=='ag'),shown=S.briefAll?sig:sig.slice(0,4),line=hudLine(all,name,greet);
+  const plan=dayPlan(t),cur=plan.find(x=>x.now),nx=nextEvent(),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),pend=calPending();
+  let rows='',nowDone=false,i=0;for(const x of plan){if(!nowDone&&x.time&&!x.past){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;nowDone=true}rows+=planRow(x,i++)}
+  if(!nowDone&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
+  const N=hudNodes(),TA=trueAvailable(),daily=TA&&!TA.incomplete?Math.max(0,Math.floor(TA.value/TA.days/100)*100):null,np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
+  const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata').length;
+  const tiles=[{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?eur0(daily):eur0(st.exp),cu:daily!==null?daily:st.exp,money:1,s:daily!==null?'puoi spendere oggi':'spesi nel mese',x:tb?'budget al '+pct(st.budExp,tb)+'%':''},
+   {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:String(dayEvents(t).length),cu:dayEvents(t).length,s:dayEvents(t).length===1?'impegno oggi':'impegni oggi',x:ot.length?ot.length+' attività aperte'+(late?' · '+late+' in ritardo':''):'nessuna attività aperta',bad:late},
+   {k:'casa',go:'casa',ic:'house',name:'Casa',v:String(dueC),cu:dueC,s:dueC===1?'cosa da fare in 7 giorni':'cose da fare in 7 giorni',x:cm.length?cm.length+' manutenzioni seguite':'da configurare'},
+   {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:String(np||opps),cu:np||opps,s:np?(np===1?'proposta nuova':'proposte nuove'):'in corso',x:np?'dalla squadra AI':''}];
+  return `<section class="hx hx2">
    <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato${S.syncing?' · sincronizzo':''}</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
-   <p class="hx-date">${esc(longDay(t))}</p>
-   <div class="hx-stage">
-    <svg class="hx-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${ang.map(([x,y])=>`<line x1="50" y1="50" x2="${50+x*33}" y2="${50+y*33}"/>`).join('')}</svg>
+   <div class="hx-hero">
     <div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
      <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="100"/>${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,tdT.length?tdDone/tdT.length:0,'tsk',450)}</svg>
-     <div class="hx-center"><b class="num" id="clock">${nowHM()}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span><em>${all.length?`<b data-cu="${all.length}">${all.length}</b> ${all.length===1?'segnale':'segnali'}`:'tutto ok'}</em></div></div>
-    ${nodes.map((n,i)=>`<button class="hx-node a-${n.k} p${i}" data-go="${n.go}" data-portal="1" style="--i:${i}"><span class="hx-ni">${ico(n.ic)}</span><b>${n.name}</b><span class="hx-nv"><strong class="num" data-cu="${n.v}"${n.money?' data-money="1"':''}>${n.money?eur0(n.v):n.v}</strong> ${n.lbl}</span></button>`).join('')}
+     <div class="hx-center"><b class="num" id="clock">${hm}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span></div></div>
+    <div class="hx-htx"><p class="hx-date">${esc(longDay(t))}</p><p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p></div>
    </div>
-   <p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p>
-   <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
+   <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività oggi ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
   </section>
-  <label class="say hx-cmd rise" style="--i:4">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
-  <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${all.length?all.length+' in tutto':'nessuno'}</span></div>
-   ${all.length?briefCards(shown)+(all.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+all.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Agenda, casa e conti sono in ordine.</span></div></div>'}</section>`}
+  <section class="hx-now rise" style="--i:1">
+   <div class="hn ${cur?'on':''}"><em>Adesso</em>${cur?`<b>${esc(cur.title)}</b><span>fino alle ${cur.end}${cur.sub?' · '+esc(cur.sub):''}</span>`:`<b>Libero</b><span>${plan.filter(x=>!x.time).length?'hai cose da chiudere in giornata':'nessun impegno in corso'}</span>`}</div>
+   <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num">${esc(untilTxt(nx.d,nx.e.time))}${nx.d===t?'':' '}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
+  </section>
+  ${pend.length?`<button class="hx-cal rise" style="--i:2" data-act="calsync">${ico('cal')}<span><b>${pend.length===1?'1 voce non è':pend.length+' voci non sono'} nel calendario dell'iPhone</b><i>Un tocco: le aggiungo con gli avvisi${pend.some(x=>x.changed)?' · alcune sono modificate':''}</i></span><em>Aggiungi</em></button>`:''}
+  <section class="hx-plan rise" style="--i:2"><div class="bh"><h2>La tua giornata</h2><button class="lnk" data-go="agenda">Agenda</button></div>
+   ${plan.length?`<div class="pl">${rows}</div>`:`<p class="pl-empty">Giornata libera: niente impegni, attività o scadenze.</p>`}
+   <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
+  <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
+  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
+  <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${sig.length?sig.length+' in tutto':'nessuno'}</span></div>
+   ${sig.length?briefCards(shown)+(sig.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+sig.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Conti e casa sono in ordine.</span></div></div>'}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
 setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
 
@@ -875,14 +911,14 @@ const AF={
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
      const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim()};
-     closeSheet();if(await saveItems([o]))toast(F.id?'Impegno aggiornato':'Impegno aggiunto · '+shortDate(date)+(o.time?' alle '+o.time:''))}},
+     closeSheet();if(await saveItems([o]))calOffer('ev-'+o.id,(F.id?'Impegno aggiornato':'Impegno aggiunto · '+shortDate(date)+(o.time?' alle '+o.time:'')))}},
  task:{title:x=>x.id?'Modifica attività':'Nuova attività',html:x=>fld('f1','Cosa fare',`value="${esc(x.title||'')}" maxlength="100"`)
    +`<div class="grid2">${fld('f2','Entro il (facoltativo)',`type="date" value="${x.due||''}"`)}<label class="field">Priorità${sel('f3',[['0','Normale'],['1','Alta']],x.prio||0)}</label></div>`
    +`<label class="field">Area${sel('f4',[['ag','Agenda'],['casa','Casa'],['fin','Finanze']],x.area||'ag')}</label>`+fld('f5','Note',`value="${esc(x.note||'')}" maxlength="200"`),
    pre:p=>({title:p.title||'',due:p.due||'',area:p.area||'ag'}),
    async save(F){const title=v('f1').trim();if(!title){toast('Scrivi cosa fare');return}
      const o={...(getItem(F.id)||{_k:'task',id:nid(),done:false,created:Date.now()}),title,due:v('f2'),prio:Number(v('f3'))||0,area:v('f4'),note:v('f5').trim()};
-     closeSheet();if(await saveItems([o]))toast(F.id?'Attività aggiornata':'Attività aggiunta')}},
+     closeSheet();if(await saveItems([o])){if(o.due)calOffer('task-'+o.id,F.id?'Attività aggiornata':'Attività aggiunta · entro '+shortDate(o.due));else toast(F.id?'Attività aggiornata':'Attività aggiunta')}}},
  maint:{title:x=>x.id?'Manutenzione':'Nuova manutenzione',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="60"`)
    +`<div class="grid2">${fld('f2','Ogni quanti mesi',`inputmode="numeric" value="${x.every||12}"`)}${fld('f3','Ultima volta',`type="date" value="${x.last||''}" max="${todayStr()}"`)}</div>`
    +fld('f4','Note (ditta, telefono, costo indicativo…)',`value="${esc(x.note||'')}" maxlength="200"`)+(x.tip?`<p class="note">${esc(x.tip)}</p>`:'')
@@ -933,7 +969,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -960,6 +996,7 @@ async function areaAct(act,val,el){
   if(act==='sqfb'){const k=agentKeys();if(k){await saveItems([{...k,feedback:k.feedback===false}]);toast(k.feedback===false?'Feedback attivo':'Feedback disattivato: gli agenti non vedranno le tue decisioni')}return true}
   if(act==='propok'){propDecide(val,'ok');return true}
   if(act==='propno'){propDecide(val,'no');return true}
+  if(act==='calsync'){calAdd();return true}
   if(act==='updcheck'){if(S.newV)doUpdate();else manualUpdate();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
@@ -967,7 +1004,25 @@ function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   else{lines.push('DTSTART;VALUE=DATE:'+dd,'DTEND;VALUE=DATE:'+icsDate(addDays(e.date,1)))}
   if(e.rep&&e.rep!=='none')lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]);
   if(e.place)lines.push('LOCATION:'+icsEsc(e.place));
-  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,trigger:e.alert?'-PT'+e.alert+'M':(e.time?'-PT30M':'-PT15H')}}
+  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
+/* ===== calendario del telefono: tutto ciò che ha una data, con avvisi, in un tocco =====
+   Atlas non può scrivere da sola nel calendario dell'iPhone: prepara un file .ics e ricorda cosa ci hai già messo. */
+const calSig=a=>{const s=JSON.stringify(a);let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
+const calRec=()=>itemsOf('calsync')[0]||{_k:'calsync',id:'calsync',m:{}};
+function calEntries(){const t=todayStr(),out=[];
+  for(const e of itemsOf('ev')){if(!(e.date>=t||(e.rep&&e.rep!=='none')))continue;out.push({...evToIcs(e),kind:'ev',d:e.date,sig:calSig([e.date,e.time,e.end,e.title,e.place,e.rep,e.alert])})}
+  for(const k of openTasks()){if(!k.due||k.due<t)continue;out.push({uid:'task-'+k.id,kind:'task',d:k.due,title:'Atlas · '+k.title,desc:'Attività da completare.',lines:['DTSTART:'+icsDate(k.due)+'T090000','DURATION:PT15M'],triggers:['-PT15H','PT0M'],sig:calSig([k.due,k.title])})}
+  for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd<t)continue;out.push({uid:'maint-'+m.id+'-'+nd,kind:'maint',d:nd,title:'Casa · '+m.name,desc:'Manutenzione da Atlas. Segnala "Fatto" nell\'app.',lines:['DTSTART:'+icsDate(nd)+'T090000','DURATION:PT15M'],triggers:['-P2DT15H','PT0M'],sig:calSig([nd,m.name])})}
+  for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
+  return out.sort((a,b)=>a.d.localeCompare(b.d))}
+function calPending(){const m=calRec().m||{};return calEntries().filter(e=>m[e.uid]!==e.sig).map(e=>({...e,changed:!!m[e.uid]}))}
+async function calAdd(uids){const list=calPending().filter(e=>!uids||uids.includes(e.uid));if(!list.length){toast('Il calendario è già aggiornato');return}
+  icsDownload(list.length===1?'atlas-'+list[0].kind+'.ics':'atlas-calendario.ics',list,true);
+  const r=calRec(),before={...(r.m||{})},m={...before};for(const e of list)m[e.uid]=e.sig;
+  for(const k of Object.keys(m))if(!k.startsWith('ev-')&&!k.startsWith('task-')&&!calEntries().some(e=>e.uid===k))delete m[k];
+  await saveItems([{...r,m}]);
+  toast(list.length===1?'Tocca «Aggiungi al calendario» nel file':'Tocca «Aggiungi tutti» nel file ('+list.length+')',async()=>{await saveItems([{...calRec(),m:before}]);draw()},'Non l\'ho aggiunto');if(S.view==='home')draw()}
+function calOffer(uid,msg){setTimeout(()=>{if(calPending().some(e=>e.uid===uid))toast(msg,()=>calAdd([uid]),'Al calendario');else toast(msg)},60)}
 /* importazione .ics: tutto in locale, nessun invio */
 function parseIcs(txt){const raw=txt.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/);const out=[];let cur=null;
   const un=s=>s.replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1');
@@ -1250,9 +1305,9 @@ function calendarHtml(st){const ym=S.ym,D=dim(ym),first=(new Date(ym+'-01T12:00:
 /* scadenze + calendario del telefono (.ics) */
 function icsDate(d){return d.replace(/-/g,'')}
 function icsEsc(s){return String(s||'').replace(/[\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n')}
-function icsDownload(name,events){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
-  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+(e.trigger||'PT0M'),'END:VALARM','END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Apri il file e scegli "Aggiungi al calendario"')}
+function icsDownload(name,events,quiet){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,...(e.triggers||[e.trigger||'PT0M']).flatMap(tr=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+tr,'END:VALARM']),'END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);if(!quiet)toast('Apri il file e scegli "Aggiungi al calendario"')}
 function icsDaily(kind,time){const [hh,mm]=time.split(':');const start=addDays(todayStr(),new Date().getHours()*60+new Date().getMinutes()>=Number(hh)*60+Number(mm)?1:0);
   const t=kind==='sera'?{title:'Atlas: registra le spese di oggi',desc:'Apri l\'app e chiudi la giornata.'}:{title:'Atlas: il tuo briefing',desc:'Apri l\'app per vedere cosa ti aspetta oggi.'};
   icsDownload('budget-'+kind+'.ics',[{uid:'daily-'+kind,title:t.title,desc:t.desc,lines:['DTSTART:'+icsDate(start)+'T'+hh+mm+'00','DURATION:PT5M','RRULE:FREQ=DAILY']}])}
@@ -1633,8 +1688,8 @@ async function importCsv(file){const rows=parseCsv(await file.text());if(rows.le
   for(const t of list)S.tx.set(t.id,t);const mn=list.reduce((m,t)=>t.date<m?t.date:m,'9999');if(mn.slice(0,7)<(S.firstYm||'9999'))S.firstYm=mn.slice(0,7);if(S.loadedFrom&&mn.slice(0,7)<S.loadedFrom)S.loadedFrom=mn.slice(0,7);reindex();draw();toast('Importati '+list.length+' movimenti')}
 
 /* ================= toast ================= */
-let tt=0;function toast(msg,undo){const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent=msg;
-  b.textContent='Annulla';b.hidden=!undo;b.onclick=undo?()=>{undo();el.classList.remove('open')}:null;el.classList.add('open');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('open'),undo?6000:3200)}
+let tt=0;function toast(msg,undo,label){const el=document.getElementById('toast'),b=document.getElementById('tact');document.getElementById('tmsg').textContent=msg;
+  b.textContent=label||'Annulla';b.hidden=!undo;b.onclick=undo?()=>{undo();el.classList.remove('open')}:null;el.classList.add('open');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('open'),undo?6000:3200)}
 
 /* ================= eventi ================= */
 function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;if(view===S.view){window.scrollTo({top:0,behavior:'smooth'});return}
@@ -1766,7 +1821,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-2';
+const APP_V='2026.12.08-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
