@@ -542,11 +542,12 @@ function draw(){
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
-  if(S.lastView!==S.view){document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;const tc=document.querySelector('meta[name=theme-color]:not([media])');if(tc)tc.content=areaOf(S.view)==='home'?'#07110C':''}
+  if(S.lastView!==S.view){document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
-  main.innerHTML=V[S.view]();
+  let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=html;
   document.getElementById('nav').innerHTML=navHtml();
   if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
+  if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}
 }
 const monthNav=k=>`<header class="top"><button class="ib" data-act="prev" aria-label="Mese precedente">‹</button><h1><span class="kick">${k}</span>${mLabel(S.ym)}</h1><button class="ib" data-act="next" aria-label="Mese successivo" ${S.ym>=curYm()?'disabled':''}>›</button></header>`;
 const initials=s=>esc((s||'?').trim().slice(0,2));
@@ -693,10 +694,37 @@ function hudNodes(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm());
    {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:evT.length,lbl:evT.length===1?'impegno':'impegni',extra:ot.length?ot.length+' da fare':''},
    {k:'casa',go:'casa',ic:'house',name:'Casa',v:dueC,lbl:dueC===1?'da fare':'da fare',extra:cm.length?'':'configura'},
    {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:opps.length,lbl:'in corso'}]}
+
+/* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
+const plur=(n,a,b)=>n===1?a:b;
+const AREA_SAY={
+ agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return `${cap(shortDate(d))}: ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+(ev[0].time?', il primo alle '+ev[0].time:''):'nessun impegno'}.`;
+  const left=ev.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
+  let s=ev.length?`Oggi ${ev.length} ${plur(ev.length,'impegno','impegni')}${left.length?', '+left.length+' ancora da fare':plur(ev.length,', già passato',', tutti alle spalle')}.`:'Oggi nessun impegno.';
+  if(nx)s+=` Prossimo: ${nx.e.title}, ${nx.d===t?'alle '+nx.e.time:untilTxt(nx.d,nx.e.time)}.`;
+  if(late)s+=` ${late} ${plur(late,'attività in ritardo','attività in ritardo')}.`;if(due)s+=` ${due} da chiudere oggi.`;
+  const pn=calPending().length;if(pn)s+=` ${pn} ${plur(pn,'voce non è','voci non sono')} nel calendario dell'iPhone.`;return s},
+ oggi(){const TA=trueAvailable(),st=stats(curYm()),tb=totBudget();let s='';
+  if(TA&&!TA.incomplete)s+=`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;else s+='Imposta i saldi dei conti per sapere quanto puoi spendere.';
+  if(tb)s+=` Budget del mese al ${pct(st.budExp,tb)}%.`;const b=briefing().filter(x=>x.p<=1).length;s+=b?` ${b} ${plur(b,'cosa da guardare','cose da guardare')} qui sotto.`:' Conti in ordine.';return s},
+ casa(){const cm=itemsOf('maint');if(!cm.length)return 'Configura la casa: ti dirò io quando fare ogni manutenzione.';
+  const late=cm.filter(m=>m.last&&maintState(m).n<0).length,soon=cm.filter(m=>m.last&&maintState(m).n>=0&&maintState(m).n<=30).length,nod=cm.filter(m=>!m.last).length;
+  let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return s}};
+/* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
+   ridisegna tutto solo se è cambiato qualcosa di sostanziale */
+const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+function liveTick(){if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
+  const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
+  const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
+  else{const say=document.getElementById('hxsay');if(say&&!say.classList.contains('typing')&&S.view==='home'){const h=new Date().getHours(),line=hudLine(homeBrief(),userName(),h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera');if(say.textContent!==line)say.textContent=line}
+   const nx=document.getElementById('hnnx'),n=nextEvent();if(nx&&n)nx.textContent=untilTxt(n.d,n.e.time)}
+  S.liveSig=liveSig();S.liveView=S.view}
+setInterval(liveTick,30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(liveTick,400)});
 /* piano della giornata: impegni, attività, casa e scadenze in un'unica linea del tempo */
 function evEnd(e){if(e.end&&e.end>e.time)return e.end;const [h,m]=e.time.split(':').map(Number),x=Math.min(1439,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)}
 function dayPlan(d){const t=todayStr(),hm=nowHM(),out=[];
   for(const e of dayEvents(d)){const c=EVCAT[e.cat||'personale']||EVCAT.altro;out.push({k:'ev',time:e.time||'',end:e.time?evEnd(e):'',title:e.title,sub:[e.place,c[0]].filter(Boolean).join(' · '),col:c[1],id:e.id,past:d===t&&e.time&&evEnd(e)<=hm,now:d===t&&e.time&&e.time<=hm&&evEnd(e)>hm})}
+  if(d!==t)for(const k of openTasks())if(k.due===d)out.push({k:'task',time:'',title:k.title,sub:'Da fare',prio:k.prio,id:k.id});
   if(d===t){for(const k of openTasks()){if(!k.due||k.due>t)continue;out.push({k:'task',time:'',title:k.title,sub:k.due<t?'In ritardo · era '+shortDate(k.due):'Da fare oggi',late:k.due<t,prio:k.prio,id:k.id})}
     for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>t)continue;out.push({k:'maint',time:'',title:m.name,sub:nd<t?'Manutenzione in ritardo':'Manutenzione di oggi',late:nd<t,id:m.id})}}
   for(const x of S.settings.deadlines||[])if(x.date===d)out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):''),id:x.id});
@@ -711,6 +739,10 @@ function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[
    <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
+function planHtml(d){const plan=dayPlan(d),isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
+  for(const x of plan){if(!done&&x.time&&!x.past){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
+  if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
+  return plan.length?`<div class="pl">${rows}</div>`:`<p class="pl-empty">${isT?'Giornata libera: niente impegni, attività o scadenze.':'Niente in programma.'}</p>`}
 function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),left=evs.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,TA=trueAvailable(),nx=nextEvent();
   const p=[];
   if(evs.length)p.push(evs.length===1?'Oggi hai un impegno':`Oggi hai ${evs.length} impegni`+(left.length&&left.length<evs.length?(left.length===1?', ne resta uno':`, ne restano ${left.length}`):''));else p.push('Oggi non hai impegni');
@@ -725,8 +757,6 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
   const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
   const all=homeBrief(),sig=all.filter(x=>x.area!=='ag'),shown=S.briefAll?sig:sig.slice(0,4),line=hudLine(all,name,greet);
   const plan=dayPlan(t),cur=plan.find(x=>x.now),nx=nextEvent(),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),pend=calPending();
-  let rows='',nowDone=false,i=0;for(const x of plan){if(!nowDone&&x.time&&!x.past){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;nowDone=true}rows+=planRow(x,i++)}
-  if(!nowDone&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
   const N=hudNodes(),TA=trueAvailable(),daily=TA&&!TA.incomplete?Math.max(0,Math.floor(TA.value/TA.days/100)*100):null,np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
   const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata').length;
   const tiles=[{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?eur0(daily):eur0(st.exp),cu:daily!==null?daily:st.exp,money:1,s:daily!==null?'puoi spendere oggi':'spesi nel mese',x:tb?'budget al '+pct(st.budExp,tb)+'%':''},
@@ -745,11 +775,11 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
   </section>
   <section class="hx-now rise" style="--i:1">
    <div class="hn ${cur?'on':''}"><em>Adesso</em>${cur?`<b>${esc(cur.title)}</b><span>fino alle ${cur.end}${cur.sub?' · '+esc(cur.sub):''}</span>`:`<b>Libero</b><span>${plan.filter(x=>!x.time).length?'hai cose da chiudere in giornata':'nessun impegno in corso'}</span>`}</div>
-   <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num">${esc(untilTxt(nx.d,nx.e.time))}${nx.d===t?'':' '}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
+   <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num" id="hnnx">${esc(untilTxt(nx.d,nx.e.time))}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
   </section>
   ${pend.length?`<button class="hx-cal rise" style="--i:2" data-act="calsync">${ico('cal')}<span><b>${pend.length===1?'1 voce non è':pend.length+' voci non sono'} nel calendario dell'iPhone</b><i>Un tocco: le aggiungo con gli avvisi${pend.some(x=>x.changed)?' · alcune sono modificate':''}</i></span><em>Aggiungi</em></button>`:''}
   <section class="hx-plan rise" style="--i:2"><div class="bh"><h2>La tua giornata</h2><button class="lnk" data-go="agenda">Agenda</button></div>
-   ${plan.length?`<div class="pl">${rows}</div>`:`<p class="pl-empty">Giornata libera: niente impegni, attività o scadenze.</p>`}
+   ${planHtml(t)}
    <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
   <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
   <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
@@ -823,12 +853,12 @@ agenda(){const d=S.agDay||todayStr(),ev=dayEvents(d),t=todayStr(),isT=d===t;
   const hm=nowHM();let rows='',nowShown=!isT;for(const e of ev){if(!nowShown&&e.time&&e.time>hm){rows+=`<div class="nowline"><span>${hm}</span></div>`;nowShown=true}rows+=evRow(e,d)}if(!nowShown&&ev.length)rows+=`<div class="nowline"><span>${hm}</span></div>`;
   const up=[];for(let i=1;i<=7;i++){const dd=addDays(d,i);for(const e of dayEvents(dd))up.push({dd,e})}
   const dues=isT?upcomingDue(7):[];
-  return agDayNav(d)+`<section class="panel rise" style="--i:0"><h2>Impegni <button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button></h2>${ev.length?`<div class="timeline">${rows}</div>`:`<p class="empty-s">${isT?'Nessun impegno oggi.':'Nessun impegno.'}</p>`}</section>
-   <section class="panel rise" style="--i:1"><h2>Attività <button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></h2>${tl.length||free.length?tl.concat(free).map(taskRow).join(''):'<p class="empty-s">Niente in scadenza.</p>'}${isT&&ot.length>tl.length+free.length?`<button class="lnk" data-go="agtodo">Tutte le attività (${ot.length})</button>`:''}</section>
+  return agDayNav(d)+`<section class="panel rise ag-day" style="--i:0"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>
+   ${free.length?`<section class="panel rise" style="--i:1"><h2>Quando hai tempo <small>senza data</small></h2>${free.map(taskRow).join('')}${ot.length>tl.length+free.length?`<button class="lnk" data-go="agtodo">Tutte le attività (${ot.length})</button>`:''}</section>`:''}
    ${dues.length?`<section class="panel rise" style="--i:2"><h2>In scadenza</h2>${dues.map(x=>`<button class="tx" data-go="${x.go}"><span class="ic a-${x.a}">${ico(x.a==='casa'?'house':'coin')}</span><span><span class="t1">${esc(x.t)}</span><span class="t2">${AREA_LBL[x.a]}</span></span><span class="am">${daysTo(x.d)<0?'<span class="tag bad">scaduta</span>':shortDate(x.d)}</span></button>`).join('')}</section>`:''}
    ${up.length?`<section class="panel rise" style="--i:3"><h2>Prossimi giorni</h2>${up.slice(0,8).map(({dd,e})=>`<button class="tx" data-act="agday" data-v="${dd}"><span class="ic" style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}">${ico('cal')}</span><span><span class="t1">${esc(e.title)}</span><span class="t2">${esc(cap(shortDate(dd)))}${e.time?' · '+e.time:''}</span></span></button>`).join('')}</section>`:''}
-   <details class="panel fold" data-fold="agics"${ls.get('fold.agics')==='1'?' open':''}><summary><h2>Calendario del telefono</h2></summary><div class="fb"><p class="note" style="margin-top:0">Importa un file .ics (es. esportato da Google Calendar) oppure aggiungi gli impegni di Atlas al calendario del telefono, con notifica.</p>
-     <div class="btns"><label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn" data-act="evicsall">Esporta impegni</button></div></div></details>`},
+   <details class="panel fold" data-fold="agics"${ls.get('fold.agics')==='1'?' open':''}><summary><h2>Calendario del telefono</h2></summary><div class="fb"><p class="note" style="margin-top:0">Atlas tiene il conto di impegni, attività, manutenzioni e scadenze non ancora nel calendario dell'iPhone e li aggiunge con gli avvisi. Puoi anche importare un file .ics (es. da Google Calendar).</p>
+     <div class="btns"><label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn pri" data-act="calsync">Aggiungi le voci mancanti${calPending().length?' ('+calPending().length+')':''}</button><button class="btn" data-act="evicsall">Riesporta tutto</button></div></div></details>`},
 agcal(){const ym=S.agYm||curYm(),D=dim(ym),first=(new Date(ym+'-01T12:00:00').getDay()+6)%7,sel=S.agDay&&S.agDay.slice(0,7)===ym?S.agDay:(ym===curYm()?todayStr():ym+'-01');let cells='';
   for(let i=0;i<first;i++)cells+='<span aria-hidden="true"></span>';
   for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),ev=dayEvents(ds),tk=openTasks().filter(x=>x.due===ds).length;
@@ -985,8 +1015,8 @@ async function areaAct(act,val,el){
   if(act==='rrun'){const r=getItem(val);if(!r)return true;if(r.shortcut){location.href='shortcuts://run-shortcut?name='+encodeURIComponent(r.shortcut);return true}
     const p=r.phrase||('Alexa, '+r.name.toLowerCase());try{await navigator.clipboard.writeText(p)}catch(e){}toast('Di\' ad Alexa: «'+p+'»');return true}
   if(act==='casadl'){const [n,rp]=val.split('|');openForm('dl',null,{name:n,repeat:rp,area:'casa',date:n==='IMU'?(todayStr()<=todayStr().slice(0,4)+'-06-16'?todayStr().slice(0,4)+'-06-16':todayStr()<=todayStr().slice(0,4)+'-12-16'?todayStr().slice(0,4)+'-12-16':(Number(todayStr().slice(0,4))+1)+'-06-16'):addDays(todayStr(),30)});return true}
-  if(act==='evics'){const e=getItem(val);if(e)icsDownload('atlas-impegno.ics',[evToIcs(e)]);return true}
-  if(act==='evicsall'){const t=todayStr(),list=itemsOf('ev').filter(e=>e.date>=addDays(t,-1)||(e.rep&&e.rep!=='none'));if(!list.length){toast('Nessun impegno da esportare');return true}icsDownload('atlas-impegni.ics',list.map(evToIcs));return true}
+  if(act==='evics'){calAdd(['ev-'+val],true);return true}
+  if(act==='evicsall'){calAdd(null,true);return true}
   if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
@@ -1016,7 +1046,7 @@ function calEntries(){const t=todayStr(),out=[];
   for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
 function calPending(){const m=calRec().m||{};return calEntries().filter(e=>m[e.uid]!==e.sig).map(e=>({...e,changed:!!m[e.uid]}))}
-async function calAdd(uids){const list=calPending().filter(e=>!uids||uids.includes(e.uid));if(!list.length){toast('Il calendario è già aggiornato');return}
+async function calAdd(uids,force){const list=(force?calEntries():calPending()).filter(e=>!uids||uids.includes(e.uid));if(!list.length){toast('Il calendario è già aggiornato');return}
   icsDownload(list.length===1?'atlas-'+list[0].kind+'.ics':'atlas-calendario.ics',list,true);
   const r=calRec(),before={...(r.m||{})},m={...before};for(const e of list)m[e.uid]=e.sig;
   for(const k of Object.keys(m))if(!k.startsWith('ev-')&&!k.startsWith('task-')&&!calEntries().some(e=>e.uid===k))delete m[k];
@@ -1740,7 +1770,7 @@ document.addEventListener('click',e=>{
     else if(act==='dldone'){const id=a.dataset.v;const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return;const nx=nextDate(x.date,x.repeat);
       mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
     else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false})}
-    else if(act==='dlics')icsDeadlines(S.settings.deadlines||[]);
+    else if(act==='dlics')calAdd(calEntries().filter(e=>e.kind==='dl').map(e=>e.uid),true);
     else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');icsDaily(k,t)}
     else if(act==='fundpay'){const f=S.settings.funds.find(x=>x.id===a.dataset.id);if(f)openEntry(null,{type:'exp',cat:f.cat,note:f.name,more:true})}
     else if(act==='debtpay'){const d=S.settings.debts.find(x=>x.id===a.dataset.id);if(d)openEntry(null,{type:'exp',cat:d.cat,note:'Rata '+d.name,buf:d.payment?toIn(d.payment).replace(/,00$/,''):''})}
@@ -1821,7 +1851,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-3';
+const APP_V='2026.12.08-4';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

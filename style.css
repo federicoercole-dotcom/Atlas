@@ -599,3 +599,32 @@ body.cloak .upd{visibility:hidden}
 .hx-plan .bh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
 .hx-plan .bh .lnk{color:#D9B77C;font-size:13px}
 @media (max-width:360px){.ht-h em{letter-spacing:.06em;font-size:10px}}
+
+/* ===== V7.1 tema Jarvis in tutta l'app (le regole scure valgono sempre) ===== */
+:root:not([data-theme=light]){--bg:#0F1612;--panel:#17201B;--ink:#EEE9DF;--muted:#A3ADA5;--line:#28332D;--soft:#1F2A24;--sage:#9fb08c;--olive:#2B4D3D;--clay:#D2AE72;--brass:#D2AE72;--blush:#3A3326;--good:#7FBF95;--warn:#E0AA48;--bad:#E58A70;--shadow:none;color-scheme:dark}
+:root:not([data-theme=light]) nav button.on{color:var(--sage)}
+:root:not([data-theme=light]) .lnk{color:var(--sage)}
+:root:not([data-theme=light]) nav button.on{color:var(--brass)}:root:not([data-theme=light]) .fab{color:#0F1612}
+:root:not([data-theme=light]) .bcard .bic{background:var(--soft)!important;color:var(--brass)!important}
+:root:not([data-theme=light]) .acts svg{stroke:var(--brass)}
+:root:not([data-theme=light]) .wcol>div{background:#3C4D43}:root:not([data-theme=light]) .wcol.today>div{background:var(--brass)}
+:root:not([data-theme=light]) .cd.l1{background:rgba(210,174,114,.22)}:root:not([data-theme=light]) .cd.l2{background:rgba(210,174,114,.42)}:root:not([data-theme=light]) .cd.l3{background:rgba(210,174,114,.65);color:#0F1612}:root:not([data-theme=light]) .cd.l4{background:#D2AE72;color:#0F1612}
+:root:not([data-theme=light]){--a-fin:#7FBF95;--a-ag:#8FADDE;--a-casa:#E29A72;--a-opp:#D9B77C;--hud1:#0B140F;--hud2:#173025}
+:root[data-theme=dark]{--bg:#07110C;--panel:#0D1813;--ink:#EEF2EC;--muted:#9DAEA3;--line:#1D2B23;--soft:#13221A;--olive:#1E3B2E;--brass:#D9B77C;--clay:#D9B77C;--good:#7FBF95;--warn:#E0AA48;--bad:#E8836B;--blush:#2E2A1F;
+  --a-fin:#7FBF95;--a-ag:#8FADDE;--a-casa:#E29A72;--a-opp:#D9B77C;--hud1:#0B140F;--hud2:#173025;color-scheme:dark}
+body{background:radial-gradient(120% 60% at 50% -10%,rgba(127,191,149,.07),transparent 60%),var(--bg);background-attachment:fixed}
+nav{background:rgba(9,18,13,.92)!important;border-top-color:rgba(127,191,149,.14)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+nav button{color:rgba(233,239,233,.55)}
+body[data-area=fin] nav button.on{color:var(--a-fin)}body[data-area=ag] nav button.on{color:var(--a-ag)}body[data-area=casa] nav button.on{color:var(--a-casa)}body[data-area=set] nav button.on,body[data-area=home] nav button.on{color:#D9B77C}
+.panel{background:linear-gradient(180deg,rgba(233,239,233,.045),rgba(233,239,233,.015));border:1px solid rgba(233,239,233,.08);box-shadow:none}
+.top h1{color:#F4F0E8}
+.top .kick,.greet .kick{font:800 11px/1.2 Manrope,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--acc,#D9B77C);margin-bottom:6px}
+.asay{margin:-6px 2px 16px;font:500 15.5px/1.5 Manrope,sans-serif;color:#E9EFE9;padding-left:12px;border-left:2px solid var(--acc,#D9B77C)}
+main.quiet .rise,main.quiet .pl-row{animation:none!important}
+.ag-day h2{flex-wrap:wrap;gap:8px}.ag-day h2 .btns{display:flex;gap:6px;margin:0}
+.ib{background:rgba(233,239,233,.05);border-color:rgba(233,239,233,.12);color:#E9EFE9}
+input,select,textarea,.field input,.field select{color-scheme:dark}
+
+.panel .pl{background:none;border:0;padding:0;border-radius:0}
+.toast{background:#13221A;color:#EEF2EC;border:1px solid rgba(217,183,124,.45);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.toast #tmsg{flex:1;min-width:0}.toast button{color:#D9B77C;white-space:nowrap}
