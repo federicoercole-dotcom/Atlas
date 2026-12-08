@@ -518,9 +518,12 @@ async function onAuthSubmit(id){const a=S.auth;a.err='';a.msg='';const btn=main.
       if(data.session){await route();return}a.mode='login';a.msg='Ti ho inviato una email di conferma: aprila, poi torna qui e accedi.'}
     else{const pw=document.getElementById('pw').value;const {error}=await sb.auth.signInWithPassword({email,password:pw});if(error)throw error;touch();await route();return}}
   else if(id==='fMfa'||id==='fEnroll'){const code=document.getElementById('code').value.replace(/\D/g,'');
-    let factorId;if(id==='fEnroll')factorId=S.enroll.id;else{const {data}=await sb.auth.mfa.listFactors();factorId=(data.totp||[]).find(f=>f.status==='verified')?.id}
-    if(!factorId)throw new Error('Nessun dispositivo configurato.');
-    const {error}=await sb.auth.mfa.challengeAndVerify({factorId,code});if(error)throw error;S.enroll=null;await route();return}
+    if(code.length!==6)throw new Error('Il codice ha 6 cifre.');
+    let ids;if(id==='fEnroll')ids=[S.enroll.id];else{const {data}=await sb.auth.mfa.listFactors();ids=(data?.totp||[]).filter(f=>f.status==='verified').map(f=>f.id)}
+    if(!ids.length)throw new Error('Nessun dispositivo configurato.');
+    /* con più dispositivi 2FA il codice può appartenere a uno qualsiasi: li provo tutti */
+    let last=null;for(const factorId of ids){const {error}=await sb.auth.mfa.challengeAndVerify({factorId,code});if(!error){S.enroll=null;await route();return}last=error;if(/rate limit|too many/i.test(error.message||''))break}
+    throw last}
   else if(id==='fRecover'){const pw=document.getElementById('pw').value;if(pw.length<12)throw new Error('Almeno 12 caratteri.');const {error}=await sb.auth.updateUser({password:pw});if(error)throw error;S.recovery=false;toast('Password aggiornata');S.phase='boot';await route();return}
   }catch(e){a.err=authErr(e)}
   draw()}
@@ -1763,7 +1766,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.07-2';
+const APP_V='2026.12.08-1';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
