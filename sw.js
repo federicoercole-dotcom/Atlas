@@ -1,7 +1,7 @@
 /* Service worker: l'app si apre anche senza rete. I dati restano su Supabase, cifrati; qui solo i file dell'app. */
-const VERSION='2026.12.08-4';
+const VERSION='2026.12.08-5';
 const CACHE='atlas-'+VERSION;
-const ASSETS=["./index.html", "style.css?v=2026.12.08-4", "vendor/supabase.js?v=2026.12.08-4", "vault.js?v=2026.12.08-4", "config.js?v=2026.12.08-4", "app.js?v=2026.12.08-4", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
+const ASSETS=["./index.html", "style.css?v=2026.12.08-5", "vendor/supabase.js?v=2026.12.08-5", "vault.js?v=2026.12.08-5", "config.js?v=2026.12.08-5", "app.js?v=2026.12.08-5", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>(k.startsWith('atlas-')||k.startsWith('budget-'))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});

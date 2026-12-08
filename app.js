@@ -589,7 +589,7 @@ const AREAS={
   ag:{name:'Agenda',tabs:[['agenda','Oggi','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
   casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]}};
 const HOME_TABS=[['home','Home','orbit'],['oggi','Finanze','coin'],['agenda','Agenda','cal'],['casa','Casa','house'],['altro','Altro','dots']];
-const NI={orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
+const NI={vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   check:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',house:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.2-.6-.6-2.2z"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
@@ -695,6 +695,93 @@ function hudNodes(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm());
    {k:'casa',go:'casa',ic:'house',name:'Casa',v:dueC,lbl:dueC===1?'da fare':'da fare',extra:cm.length?'':'configura'},
    {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:opps.length,lbl:'in corso'}]}
 
+
+/* ===================== CERVELLO A REGOLE =====================
+   Tutto sul telefono, nessuna IA esterna. Ogni regola osserva i dati e, se serve, propone UNA azione concreta:
+   tu approvi o ignori. Ciò che ignori resta silenzioso per un periodo (record cifrato 'brain'). */
+const brainRec=()=>itemsOf('brain')[0]||{_k:'brain',id:'brain',d:{}};
+const nextSat=from=>{let d=addDays(from||todayStr(),1);while(new Date(d+'T12:00:00').getDay()!==6)d=addDays(d,1);return d};
+const dayLoad=d=>dayEvents(d).filter(e=>e.time).length+openTasks().filter(x=>x.due===d).length;
+function freeDay(from,maxLoad){for(let i=1;i<=10;i++){const d=addDays(from||todayStr(),i);if(dayLoad(d)<=(maxLoad??1))return d}return addDays(from||todayStr(),1)}
+const dayName=d=>{const n=daysTo(d);return n===0?'oggi':n===1?'domani':n===2?'dopodomani':new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric'})};
+function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours(),ot=openTasks();
+  /* 1. impegni sovrapposti nei prossimi 7 giorni */
+  for(let i=0;i<7;i++){const d=addDays(t,i),ev=dayEvents(d).filter(e=>e.time);for(let a=0;a<ev.length;a++)for(let b=a+1;b<ev.length;b++){const A=ev[a],B=ev[b];
+    if(A.time<evEnd(B)&&B.time<evEnd(A)&&!(i===0&&evEnd(B)<=hm))out.push({key:'ov:'+d+':'+A.id+':'+B.id,area:'ag',ic:'cal',tone:'warn',p:1,
+      t:`Due impegni sovrapposti ${dayName(d)}`,s:`«${A.title}» ${A.time}–${evEnd(A)} e «${B.title}» ${B.time}–${evEnd(B)}.`,
+      acts:[['Sposta «'+(B.title.length>16?cut(B.title,15)+'…':B.title)+'»',{do:'openev',id:B.id}],['Va bene così',{do:'mute',days:60}]]})}}
+  /* 2. attività in ritardo: le ripianifico nel primo giorno leggero */
+  for(const k of ot.filter(x=>x.due&&x.due<t).sort((a,b)=>(b.prio||0)-(a.prio||0)||a.due.localeCompare(b.due)).slice(0,3)){const nd=freeDay(t,1),late=-daysTo(k.due);
+    out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
+      acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
+  /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(ot.some(x=>x.mref===m.id))continue;const sat=nextSat(addDays(t,-1));
+    out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
+      acts:[['Metti per '+dayName(sat),{do:'maintask',id:m.id,date:sat}],['Già fatta',{do:'mdone',id:m.id}],['Ignora',{do:'mute',days:14}]]})}
+  /* 4. domani è pieno: alleggerisco */
+  {const tm=addDays(t,1),ev=dayEvents(tm).filter(e=>e.time),mins=ev.reduce((a,e)=>{const [h1,m1]=e.time.split(':').map(Number),[h2,m2]=evEnd(e).split(':').map(Number);return a+(h2*60+m2-h1*60-m1)},0),tk=ot.filter(x=>x.due===tm);
+    if(ev.length>=4||mins>=360){const mv=tk.sort((a,b)=>(a.prio||0)-(b.prio||0))[0],nd=freeDay(tm,1);
+      out.push({key:'busy:'+tm,area:'ag',ic:'cal',tone:'info',p:3,t:`Domani giornata piena: ${ev.length} impegni, ${Math.round(mins/60)} ore`,s:mv?`Sposto «${mv.title}» a ${dayName(nd)}?`:'Ti conviene preparare stasera quello che serve.',
+        acts:mv?[['Sposta a '+dayName(nd),{do:'due',id:mv.id,date:nd}],['Lascia',{do:'mute',days:1}]]:[['Vedi domani',{do:'agday',date:tm}],['Ok',{do:'mute',days:1}]]})}}
+  /* 5. stasera libera: chiudo un'attività senza data */
+  if(H>=12&&H<20){const eve=dayEvents(t).some(e=>e.time&&e.time>='18:00');const nd=ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)||(a.created||0)-(b.created||0))[0];
+    if(!eve&&nd)out.push({key:'eve:'+t+':'+nd.id,area:'ag',ic:'check',tone:'info',p:4,t:'Stasera sei libero',s:`Chiudiamo «${nd.title}»? La metto per oggi.`,acts:[['Mettila per oggi',{do:'due',id:nd.id,date:t}],['Non stasera',{do:'mute',days:1}]]})}
+  /* 6. attività senza data ferme da 3 settimane */
+  for(const k of ot.filter(x=>!x.due&&x.created&&Date.now()-x.created>21*864e5).slice(0,2)){const sat=nextSat(t);
+    out.push({key:'old:'+k.id,area:'ag',ic:'check',tone:'info',p:5,t:`«${k.title}» aspetta da ${Math.floor((Date.now()-k.created)/864e5/7)} settimane`,s:'Le do una data o la chiudiamo?',acts:[['Entro '+dayName(sat),{do:'due',id:k.id,date:sat}],['Chiudila',{do:'tdone',id:k.id}],['Più avanti',{do:'mute',days:14}]]})}
+  /* 7. spesa anomala: ultimi 7 giorni contro la media delle 8 settimane prima */
+  {const from=addDays(t,-6),pf=addDays(t,-62),pt=addDays(t,-7),cur={},prev={};for(const x of S.tx.values()){if(x.type!=='exp'||isGiro(x))continue;if(x.date>=from&&x.date<=t)cur[x.cat]=(cur[x.cat]||0)+x.amount;else if(x.date>=pf&&x.date<=pt)prev[x.cat]=(prev[x.cat]||0)+x.amount}
+    for(const [c,v] of Object.entries(cur)){const avg=(prev[c]||0)/8;if(avg<500||v<avg*1.8||v-avg<3000)continue;const cn=catById(c).name;
+      out.push({key:'spend:'+c+':'+t.slice(0,8)+Math.floor(Number(t.slice(8))/7),area:'fin',ic:'coin',tone:'warn',p:2,t:`${cn}: ${eur0(v)} in 7 giorni`,s:`È ${(Math.round(v/avg*10)/10).toLocaleString('it-IT')} volte una settimana normale (${eur0(avg)}).`,acts:[['Vedi i movimenti',{do:'go',view:'movimenti'}],['Era previsto',{do:'mute',days:7}]]})}}
+  /* 8. scadenza con importo entro 5 giorni: quanto hai sui conti */
+  {const TA=trueAvailable();for(const x of S.settings.deadlines||[]){if(!x.amount)continue;const n=daysTo(x.date);if(n<0||n>5)continue;
+    const ok=TA&&!TA.incomplete?TA.value>=x.amount:null;out.push({key:'dlm:'+x.id+':'+x.date,area:'fin',ic:'coin',tone:ok===false?'bad':'info',p:ok===false?0:3,t:`${x.name}: ${eur0(x.amount)} ${dayName(x.date)}`,s:ok===null?'Controlla che sul conto ci siano i soldi.':ok?'Ci sono abbastanza soldi liberi sui conti.':'Non hai abbastanza soldi liberi: sposta qualcosa o rimanda spese.',acts:[['Ok',{do:'mute',days:30}]]})}}
+  return out}
+function brainList(){const d=brainRec().d||{},t=todayStr();return brainRules().filter(x=>!(d[x.key]&&d[x.key]>=t)).sort((a,b)=>a.p-b.p)}
+async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)return;const a=x.acts[i][1];
+  const mute=async(days)=>{const r=brainRec(),d={...(r.d||{})};const t=todayStr();for(const k of Object.keys(d))if(d[k]<t)delete d[k];d[key]=addDays(t,days);await saveItems([{...r,d}])};
+  if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
+  if(a.do==='due'){const k=getItem(a.id);if(k&&await saveItems([{...k,due:a.date}]))calOffer('task-'+k.id,'Spostata a '+dayName(a.date));return}
+  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems([{...k,done:true,doneAt:todayStr()}]);toast('Fatta');return}
+  if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
+  if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
+  if(a.do==='openev'){openForm('ev',a.id);return}
+  if(a.do==='agday'){S.agDay=a.date;go('agenda');return}
+  if(a.do==='go'){go(a.view);return}}
+function brainCards(list){return list.map((x,i)=>`<div class="bcard br ${x.tone} rise" style="--i:${i}"><span class="bic a-${x.area}" aria-hidden="true">${ico(x.ic)}</span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${esc(x.t)}</b><span>${esc(x.s)}</span></div>
+  <div class="bbtn">${x.acts.map((a,j)=>`<button class="btn sm${j===0?' pri':''}" data-act="brain" data-v="${esc(x.key)}" data-n="${j}">${esc(a[0])}</button>`).join('')}</div></div>`).join('')}
+
+/* ===================== VOCE =====================
+   Parla: sintesi vocale dell'iPhone (sul telefono). Ascolta: riconoscimento vocale del sistema, se disponibile;
+   altrimenti il microfono della tastiera. Le domande hanno risposte calcolate qui, senza IA esterna. */
+let itVoice=null;function pickVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^it/i.test(v.lang));itVoice=vs.find(v=>/premium|enhanced|alice|federica|luca/i.test(v.name))||vs[0]||null}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function speak(txt){if(!('speechSynthesis' in window)){toast('Questo telefono non supporta la lettura ad alta voce');return}speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(String(txt).replace(/€/g,' euro').replace(/«|»/g,''));u.lang='it-IT';if(itVoice)u.voice=itVoice;u.rate=1.02;
+  document.body.classList.add('speaking');u.onend=u.onerror=()=>document.body.classList.remove('speaking');speechSynthesis.speak(u)}
+const greetNow=()=>{const h=new Date().getHours();return h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera'};
+function daySay(d){const ev=dayEvents(d),tk=openTasks().filter(x=>x.due===d),lbl=dayName(d);
+  if(!ev.length&&!tk.length)return `${cap(lbl)} non hai niente in programma.`;
+  return `${cap(lbl)} hai ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+': '+ev.slice(0,4).map(e=>(e.time?'alle '+e.time+' ':'')+e.title).join(', '):'nessun impegno'}.${tk.length?' Attività: '+tk.slice(0,3).map(x=>x.title).join(', ')+'.':''}`}
+function answer(q){const t=q.toLowerCase().trim(),TA=trueAvailable();
+  if(/\b(leggi|briefing|riassunto|com[' ]?è (la )?(mia )?giornata|situazione)\b/.test(t))return hudLine(homeBrief(),userName(),greetNow());
+  if(/\bdopodomani\b/.test(t)&&/\b(cosa|che|impegni|ho|programma)\b/.test(t))return daySay(addDays(todayStr(),2));
+  if(/\bdomani\b/.test(t)&&/\b(cosa|che|impegni|ho|programma|giornata)\b/.test(t))return daySay(addDays(todayStr(),1));
+  if(/\b(oggi|giornata)\b/.test(t)&&/\b(cosa|che|impegni|ho|programma)\b/.test(t))return daySay(todayStr());
+  if(/\b(prossimo|dopo|il prossimo impegno)\b/.test(t)){const n=nextEvent();return n?`Il prossimo è ${n.e.title}, ${n.d===todayStr()?'alle '+n.e.time+', '+untilTxt(n.d,n.e.time):untilTxt(n.d,n.e.time)}.`:'Non hai impegni nei prossimi 14 giorni.'}
+  if(/\b(quanto posso spendere|posso spendere|soldi|budget|disponibile)\b/.test(t))return TA&&!TA.incomplete?`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}. Sui conti hai ${eur0(TA.value)} liberi fino a fine mese.`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.';
+  if(/\b(cosa devo fare|da fare|attivit[aà]|compiti)\b/.test(t)){const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<todayStr()),td=ot.filter(x=>x.due===todayStr());if(!late.length&&!td.length)return ot.length?`Niente in scadenza. Hai ${ot.length} attività aperte senza urgenza.`:'Non hai attività aperte.';return `${late.length?'In ritardo: '+late.slice(0,3).map(x=>x.title).join(', ')+'. ':''}${td.length?'Per oggi: '+td.slice(0,3).map(x=>x.title).join(', ')+'.':''}`}
+  if(/\b(proposte|consigli|suggerisci|cosa mi consigli|novit[aà])\b/.test(t)){const b=brainList();return b.length?`Ho ${b.length} ${plur(b.length,'proposta','proposte')}. `+b.slice(0,3).map(x=>x.t+'. '+x.s).join(' '):'Nessuna proposta: è tutto in ordine.'}
+  if(/\b(casa|manutenzion)/.test(t)&&/\b(cosa|devo|stato|come)\b/.test(t))return AREA_SAY.casa();
+  return null}
+function showAns(txt){const el=document.getElementById('hxans');if(el){el.hidden=false;el.textContent=txt}else toast(txt)}
+function ask(q,voice){const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a);return true}return false}
+let rec=null;function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,inp=document.getElementById(inputId);
+  if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');inp?.focus();return}
+  if(rec){rec.stop();return}rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');
+  rec.onresult=e=>{let txt='';for(const r of e.results)txt+=r[0].transcript;if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();rec.stop();if(!q)return;if(inp)inp.value='';if(!ask(q,true)){speak('Ok, controlla e conferma.');routeText(q)}}};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
+  rec.onend=()=>{rec=null;document.body.classList.remove('listening')};try{rec.start()}catch(e){rec=null;document.body.classList.remove('listening')}}
 /* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
 const plur=(n,a,b)=>n===1?a:b;
 const AREA_SAY={
@@ -712,7 +799,7 @@ const AREA_SAY={
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
-const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
 function liveTick(){if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
@@ -750,6 +837,7 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   if(nx)s+=` Il prossimo è ${nx.e.title}, ${nx.d===t?'alle '+nx.e.time+' ('+untilTxt(nx.d,nx.e.time)+')':untilTxt(nx.d,nx.e.time)}.`;
   if(late)s+=` ${late===1?'Un\'attività è':late+' attività sono'} in ritardo.`;else if(due)s+=` ${due===1?'Un\'attività':due+' attività'} da chiudere oggi.`;
   if(TA&&!TA.incomplete)s+=` Puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;
+  {const nb=brainList().length;if(nb)s+=` Ho ${nb===1?'una proposta':nb+' proposte'} per te.`}
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag').length;if(urg)s+=` ${urg===1?'Una cosa richiede':urg+' cose richiedono'} attenzione.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
 function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
@@ -769,7 +857,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
     <div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
      <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="100"/>${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,tdT.length?tdDone/tdT.length:0,'tsk',450)}</svg>
      <div class="hx-center"><b class="num" id="clock">${hm}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span></div></div>
-    <div class="hx-htx"><p class="hx-date">${esc(longDay(t))}</p><p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p></div>
+    <div class="hx-htx"><p class="hx-date">${esc(longDay(t))}<button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></p><p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p></div>
    </div>
    <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività oggi ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
   </section>
@@ -777,12 +865,13 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
    <div class="hn ${cur?'on':''}"><em>Adesso</em>${cur?`<b>${esc(cur.title)}</b><span>fino alle ${cur.end}${cur.sub?' · '+esc(cur.sub):''}</span>`:`<b>Libero</b><span>${plan.filter(x=>!x.time).length?'hai cose da chiudere in giornata':'nessun impegno in corso'}</span>`}</div>
    <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num" id="hnnx">${esc(untilTxt(nx.d,nx.e.time))}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
   </section>
+  ${(()=>{const b=brainList();return b.length?`<section class="brief hx-brain"><div class="bh"><h2>Atlas propone</h2><span>${b.length}</span></div>${brainCards(S.brainAll?b:b.slice(0,3))}${b.length>3?`<button class="lnk" data-act="brainall">${S.brainAll?'Mostra meno':'Mostra tutte ('+b.length+')'}</button>`:''}</section>`:''})()}
   ${pend.length?`<button class="hx-cal rise" style="--i:2" data-act="calsync">${ico('cal')}<span><b>${pend.length===1?'1 voce non è':pend.length+' voci non sono'} nel calendario dell'iPhone</b><i>Un tocco: le aggiungo con gli avvisi${pend.some(x=>x.changed)?' · alcune sono modificate':''}</i></span><em>Aggiungi</em></button>`:''}
   <section class="hx-plan rise" style="--i:2"><div class="bh"><h2>La tua giornata</h2><button class="lnk" data-go="agenda">Agenda</button></div>
    ${planHtml(t)}
    <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
   <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
-  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Comando: «pizza 18», «dentista domani alle 15»…" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
+  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Chiedi o comanda: «cosa ho domani?», «pizza 18»" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans" hidden></p>
   <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${sig.length?sig.length+' in tutto':'nessuno'}</span></div>
    ${sig.length?briefCards(shown)+(sig.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+sig.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Conti e casa sono in ordine.</span></div></div>'}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
@@ -822,7 +911,7 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   let title=' '+text+' ';for(const u of used)title=title.replace(new RegExp(u.trim().replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&'),'i'),' ');
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
-function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}routeText(raw)}
+function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}if(ask(raw))return;routeText(raw)}
 function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
@@ -999,7 +1088,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1027,6 +1116,10 @@ async function areaAct(act,val,el){
   if(act==='propok'){propDecide(val,'ok');return true}
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
+  if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
+  if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(document.getElementById('hxsay')?.textContent||hudLine(homeBrief(),userName(),greetNow()));return true}
+  if(act==='mic'){micStart(val||'say2');return true}
   if(act==='updcheck'){if(S.newV)doUpdate();else manualUpdate();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
@@ -1851,7 +1944,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-4';
+const APP_V='2026.12.08-5';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
