@@ -542,7 +542,7 @@ function draw(){
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
-  if(S.lastView!==S.view){document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
+  if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=html;
   document.getElementById('nav').innerHTML=navHtml();
@@ -605,7 +605,7 @@ const NI={vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 
 const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NI[k]||''}</svg>`;
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
 function navHtml(){const ar=areaOf(S.view),tabs=ar==='home'?HOME_TABS:[['home','Home','orbit'],...AREAS[ar].tabs];
-  const sec=['xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
+  const sec=['xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom','xvoce'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
   return tabs.map(([v,l,ic])=>`<button data-go="${v}" class="${v===sec?'on':''}${v==='home'&&ar!=='home'?' homebtn':''}"${v===sec?' aria-current="page"':''}>${ico(ic)}${l}</button>`).join('')}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
 const inDays=n=>n<0?(n===-1?'da ieri':'da '+(-n)+' giorni'):n===0?'oggi':n===1?'domani':'tra '+n+' giorni';
@@ -754,32 +754,83 @@ function brainCards(list){return list.map((x,i)=>`<div class="bcard br ${x.tone}
 /* ===================== VOCE =====================
    Parla: sintesi vocale dell'iPhone (sul telefono). Ascolta: riconoscimento vocale del sistema, se disponibile;
    altrimenti il microfono della tastiera. Le domande hanno risposte calcolate qui, senza IA esterna. */
-let itVoice=null;function pickVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^it/i.test(v.lang));itVoice=vs.find(v=>/premium|enhanced|alice|federica|luca/i.test(v.name))||vs[0]||null}
+let itVoice=null;const vScore=v=>(/premium/i.test(v.name)?30:/enhanced|avanzat|migliorat/i.test(v.name)?20:0)+(/siri/i.test(v.name)?5:0)+(v.localService?1:0);
+const itVoices=()=>speechSynthesis.getVoices().filter(v=>/^it/i.test(v.lang)).sort((a,b)=>vScore(b)-vScore(a));
+function pickVoice(){const vs=itVoices(),pref=ls.get('voice');itVoice=vs.find(v=>v.voiceURI===pref)||vs[0]||null;if(S.view==='xvoce')draw()}
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 function speak(txt){if(!('speechSynthesis' in window)){toast('Questo telefono non supporta la lettura ad alta voce');return}speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(String(txt).replace(/€/g,' euro').replace(/«|»/g,''));u.lang='it-IT';if(itVoice)u.voice=itVoice;u.rate=1.02;
+  const u=new SpeechSynthesisUtterance(String(txt).replace(/€/g,' euro').replace(/«|»/g,''));u.lang='it-IT';if(itVoice)u.voice=itVoice;u.rate=Number(ls.get('vrate'))||1;u.pitch=1;
   document.body.classList.add('speaking');u.onend=u.onerror=()=>document.body.classList.remove('speaking');speechSynthesis.speak(u)}
 const greetNow=()=>{const h=new Date().getHours();return h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera'};
 function daySay(d){const ev=dayEvents(d),tk=openTasks().filter(x=>x.due===d),lbl=dayName(d);
   if(!ev.length&&!tk.length)return `${cap(lbl)} non hai niente in programma.`;
   return `${cap(lbl)} hai ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+': '+ev.slice(0,4).map(e=>(e.time?'alle '+e.time+' ':'')+e.title).join(', '):'nessun impegno'}.${tk.length?' Attività: '+tk.slice(0,3).map(x=>x.title).join(', ')+'.':''}`}
-function answer(q){const t=q.toLowerCase().trim(),TA=trueAvailable();
-  if(/\b(leggi|briefing|riassunto|com[' ]?è (la )?(mia )?giornata|situazione)\b/.test(t))return hudLine(homeBrief(),userName(),greetNow());
-  if(/\bdopodomani\b/.test(t)&&/\b(cosa|che|impegni|ho|programma)\b/.test(t))return daySay(addDays(todayStr(),2));
-  if(/\bdomani\b/.test(t)&&/\b(cosa|che|impegni|ho|programma|giornata)\b/.test(t))return daySay(addDays(todayStr(),1));
-  if(/\b(oggi|giornata)\b/.test(t)&&/\b(cosa|che|impegni|ho|programma)\b/.test(t))return daySay(todayStr());
-  if(/\b(prossimo|dopo|il prossimo impegno)\b/.test(t)){const n=nextEvent();return n?`Il prossimo è ${n.e.title}, ${n.d===todayStr()?'alle '+n.e.time+', '+untilTxt(n.d,n.e.time):untilTxt(n.d,n.e.time)}.`:'Non hai impegni nei prossimi 14 giorni.'}
-  if(/\b(quanto posso spendere|posso spendere|soldi|budget|disponibile)\b/.test(t))return TA&&!TA.incomplete?`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}. Sui conti hai ${eur0(TA.value)} liberi fino a fine mese.`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.';
-  if(/\b(cosa devo fare|da fare|attivit[aà]|compiti)\b/.test(t)){const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<todayStr()),td=ot.filter(x=>x.due===todayStr());if(!late.length&&!td.length)return ot.length?`Niente in scadenza. Hai ${ot.length} attività aperte senza urgenza.`:'Non hai attività aperte.';return `${late.length?'In ritardo: '+late.slice(0,3).map(x=>x.title).join(', ')+'. ':''}${td.length?'Per oggi: '+td.slice(0,3).map(x=>x.title).join(', ')+'.':''}`}
-  if(/\b(proposte|consigli|suggerisci|cosa mi consigli|novit[aà])\b/.test(t)){const b=brainList();return b.length?`Ho ${b.length} ${plur(b.length,'proposta','proposte')}. `+b.slice(0,3).map(x=>x.t+'. '+x.s).join(' '):'Nessuna proposta: è tutto in ordine.'}
-  if(/\b(casa|manutenzion)/.test(t)&&/\b(cosa|devo|stato|come)\b/.test(t))return AREA_SAY.casa();
+/* ---------- comprensione delle domande: tutto sul telefono ----------
+   normalizza il testo, riconosce l'intento con parole chiave e sinonimi, estrae data, periodo e categoria. */
+const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9€,.\s]/g,' ').replace(/\s+/g,' ').trim();
+const STOP=new Set('il lo la i gli le un una uno di a da in con su per tra fra e o ho ha hai sono e quando dove come cosa che chi mi ti ci si devo dovrei al alla allo ai agli alle del della dello dei degli delle nel nella prossimo prossima questo questa mio mia miei'.split(' '));
+const deEnt=x=>String(x||'').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+const HELP_CHIPS=['Cosa ho domani?','Sono libero venerdì?','Quanto posso spendere?','Quanto ho speso in ristoranti?','Cosa devo fare?','Quali scadenze ho?'];
+function periodOf(t){const td=todayStr();if(/\bieri\b/.test(t))return {from:addDays(td,-1),to:addDays(td,-1),lbl:'ieri'};if(/\boggi\b/.test(t))return {from:td,to:td,lbl:'oggi'};
+  if(/settimana scorsa/.test(t))return {from:addDays(td,-13),to:addDays(td,-7),lbl:'la settimana scorsa'};if(/settimana|7 giorni/.test(t))return {from:addDays(td,-6),to:td,lbl:'negli ultimi 7 giorni'};
+  if(/mese scorso/.test(t)){const ym=addM(curYm(),-1);return {from:ym+'-01',to:ym+'-'+pad(dim(ym)),lbl:'il mese scorso'}}if(/\banno\b/.test(t))return {from:td.slice(0,4)+'-01-01',to:td,lbl:'quest\'anno'};
+  return {from:curYm()+'-01',to:td,lbl:'questo mese'}}
+function catIn(t,type){let best=null,sc=0;const GEN=new Set(['spesa','altro','varie','bollette']);for(const c of cats(type)){const w=nrm(c.name).split(' ').filter(x=>x.length>=4&&!STOP.has(x)&&!GEN.has(x));const h=w.filter(x=>new RegExp('\\b'+x.slice(0,Math.max(5,x.length-2))).test(t)).length;if(h>sc){sc=h;best=c}}
+  const syn={ristoranti:/ristorant|pizz|bar\b|cena fuori|aperitiv/,spesa:/supermercat|spesa alimentare|alimentari/,trasporti:/benzin|carburant|treno|autostrad|trasport/,casa:/bollett|luce|gas\b|affitto/,svago:/svago|cinema|divertiment/,abbonamenti:/abbonament|netflix|spotify/,salute:/farmac|medic|salute/};
+  for(const [id,re] of Object.entries(syn))if(re.test(t)){const c=cats(type).find(c=>c.id===id);if(c)return c}return best}
+function freeSay(d){const ev=dayEvents(d).filter(e=>e.time),lbl=dayName(d),all=dayEvents(d).filter(e=>!e.time);
+  if(!ev.length)return `Sì, ${lbl} sei libero${all.length?' (c\'è solo «'+all[0].title+'» tutto il giorno)':''}.`;
+  const gaps=[];let cur='08:00';for(const e of ev){if(e.time>cur&&mm(e.time)-mm(cur)>=60)gaps.push(cur+'–'+e.time);if(evEnd(e)>cur)cur=evEnd(e)}if(cur<'21:00'&&mm('21:00')-mm(cur)>=60)gaps.push(cur+'–21:00');
+  return `${cap(lbl)} hai ${ev.length} ${plur(ev.length,'impegno','impegni')}: ${ev.map(e=>e.time+' '+e.title).join(', ')}.${gaps.length?' Sei libero '+gaps.slice(0,3).join(', ')+'.':' Non ci sono buchi di almeno un\'ora.'}`}
+const mm=x=>{const [h,m]=x.split(':').map(Number);return h*60+m};
+function findSay(t){const words=t.split(' ').filter(w=>w.length>=3&&!STOP.has(w)&&!/^(quando|scade|scadenza|appuntamento|impegno|devo|fare)$/.test(w));if(!words.length)return null;const td=todayStr(),hit=x=>words.some(w=>nrm(x).includes(w));
+  for(let i=0;i<120;i++){const d=addDays(td,i);const e=dayEvents(d).find(e=>hit(e.title));if(e)return `${e.title}: ${dayName(d)}${e.time?' alle '+e.time:''}${e.place?', '+e.place:''}.`}
+  const k=openTasks().find(x=>hit(x.title));if(k)return `«${k.title}» è tra le attività${k.due?(k.due<td?', in ritardo da '+shortDate(k.due):', entro '+dayName(k.due)):', senza data'}.`;
+  const dl=(S.settings.deadlines||[]).find(x=>hit(x.name));if(dl)return `${dl.name}: scade ${dayName(dl.date)}${dl.amount?', '+eur0(dl.amount):''}.`;
+  const m=itemsOf('maint').find(x=>hit(x.name));if(m)return `${m.name}: ${m.last?'prossima '+dayName(maintNext(m)):'non hai ancora segnato l\'ultima volta'}.`;
+  return `Non trovo «${words.join(' ')}» in agenda, tra le attività o le scadenze.`}
+function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(String(q).replace(/[?!.,;]+/g,' '));
+  const R=(text,chips)=>({text,chips:chips||[]});
+  if(!t)return null;
+  if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(briefing|riassunto|come va|situazione|com e la giornata|novita|aggiornami)\b/.test(t))return R(hudLine(homeBrief(),userName(),greetNow()));
+  if(/\b(proposte|consigli|consigliami|suggerisci|suggerimenti)\b/.test(t)){const b=brainList();return R(b.length?`Ho ${b.length} ${plur(b.length,'proposta','proposte')}: `+b.slice(0,3).map(x=>x.t).join('; ')+'. Le trovi in Home, sotto «Atlas propone».':'Nessuna proposta: è tutto in ordine.')}
+  if(/\b(libero|libera|liberi|impegnato|occupato|occupata|buchi|tempo libero)\b/.test(t)&&!/soldi|euro/.test(t))return R(freeSay(w.date||td));
+  if(/\b(speso|spese|spendo|spendendo|uscite|costato|costa)\b/.test(t)){const p=periodOf(t),c=catIn(t,'exp');let sum=0,n=0;const by={};
+    for(const x of S.tx.values()){if(x.type!=='exp'||isGiro(x)||x.date<p.from||x.date>p.to)continue;if(c&&x.cat!==c.id)continue;sum+=x.amount;n++;by[x.cat]=(by[x.cat]||0)+x.amount}
+    if(c)return R(`${cap(p.lbl)} hai speso ${eur0(sum)} in ${c.name} (${n} ${plur(n,'movimento','movimenti')}).`);
+    const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>catById(k).name+' '+eur0(v));return R(`${cap(p.lbl)} hai speso ${eur0(sum)}${top.length?'. Le voci più alte: '+top.join(', '):''}.`)}
+  if(/\b(entrate|guadagnato|incassato|stipendio)\b/.test(t)){const p=periodOf(t);let sum=0;for(const x of S.tx.values())if(x.type==='inc'&&!isGiro(x)&&x.date>=p.from&&x.date<=p.to)sum+=x.amount;return R(`${cap(p.lbl)} sono entrati ${eur0(sum)}.`)}
+  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(TA&&!TA.incomplete?`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}. Fino a fine mese hai ${eur0(TA.value)} liberi.`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
+  if(/\b(saldo|saldi|sul conto|conti|quanto ho)\b/.test(t)){const l=S.settings.accounts.map(a=>[a.name,balanceOf(a)]).filter(x=>x[1]!==null);return R(l.length?l.map(([n,b])=>`${n}: ${eur0(b)}`).join(', ')+'.':'Non hai ancora impostato i saldi dei conti.')}
+  if(/\bquando\b/.test(t)){const f=findSay(t);if(f&&!/^Non trovo/.test(f))return R(f);if(f&&!/scadenz|scade/.test(t))return R(f)}
+  if(/\b(scadenz|scade|scadono|bollett|da pagare)/.test(t)){const l=upcomingDue(30);return R(l.length?'Nei prossimi 30 giorni: '+l.slice(0,5).map(x=>deEnt(x.t)+' '+dayName(x.d)).join('; ')+'.':'Nessuna scadenza nei prossimi 30 giorni.')}
+  if(/\b(prossimo|prossima|dopo cosa|cosa c e dopo)\b/.test(t)){const n=nextEvent();return R(n?`Il prossimo è ${n.e.title}, ${n.d===td?'alle '+n.e.time+' ('+untilTxt(n.d,n.e.time)+')':untilTxt(n.d,n.e.time)}.`:'Non hai impegni nei prossimi 14 giorni.')}
+  if(/\b(da fare|attivita|compiti|devo fare|in ritardo|cose da fare)\b/.test(t)){const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<td),dd=ot.filter(x=>x.due===(w.date||td));
+    if(!late.length&&!dd.length)return R(ot.length?`Niente in scadenza${w.date?' '+dayName(w.date):''}. Hai ${ot.length} ${plur(ot.length,'attività aperta','attività aperte')}: ${ot.slice(0,3).map(x=>x.title).join(', ')}.`:'Non hai attività aperte.');
+    return R(`${late.length?'In ritardo: '+late.slice(0,3).map(x=>x.title).join(', ')+'. ':''}${dd.length?(w.date&&w.date!==td?cap(dayName(w.date)):'Per oggi')+': '+dd.slice(0,3).map(x=>x.title).join(', ')+'.':''}`)}
+  if(/\bsettimana\b/.test(t)&&/\b(cosa|che|impegni|programma|agenda|ho)\b/.test(t)){const out=[];for(let i=0;i<7;i++){const d=addDays(td,i),ev=dayEvents(d);if(ev.length)out.push(cap(dayName(d))+': '+ev.map(e=>(e.time?e.time+' ':'')+e.title).join(', '))}return R(out.length?out.join('. ')+'.':'Settimana libera: nessun impegno nei prossimi 7 giorni.')}
+  if(/\b(casa|manutenzion|caldaia|filtri|lettur)/.test(t)){const nx=itemsOf('maint').filter(m=>m.last).sort((a,b)=>maintNext(a).localeCompare(maintNext(b)))[0];return R(AREA_SAY.casa()+(nx?` La prossima: ${nx.name}, ${dayName(maintNext(nx))}.`:''))}
+  if((w.date&&isQuestion(q))||/\b(oggi|agenda|impegni|programma|appuntamenti|giornata)\b/.test(t)&&/\b(cosa|che|quali|quanti|ho|programma|agenda|impegni|appuntamenti)\b/.test(t))return R(daySay(w.date||td));
   return null}
-function showAns(txt){const el=document.getElementById('hxans');if(el){el.hidden=false;el.textContent=txt}else toast(txt)}
-function ask(q,voice){const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a);return true}return false}
+const isQuestion=q=>/\?\s*$/.test(q)||/^(cosa|che|quanto|quanti|quanta|quando|dove|come|chi|quale|quali|perche|ho |sono |c e|devo|posso)\b/.test(nrm(q));
+function ansHtml(a){return a?`${esc(a.text)}${a.chips&&a.chips.length?`<span class="chips">${a.chips.map(c=>typeof c==='string'?`<button data-act="askq" data-v="${esc(c)}">${esc(c)}</button>`:`<button class="${c.cls||''}" data-act="${c.act}" data-v="${esc(c.v)}">${esc(c.l)}</button>`).join('')}</span>`:''}`:''}
+function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html=`${esc(a.text)}${a.chips&&a.chips.length?`<span class="chips">${a.chips.map(c=>typeof c==='string'?`<button data-act="askq" data-v="${esc(c)}">${esc(c)}</button>`:`<button class="${c.cls||''}" data-act="${c.act}" data-v="${esc(c.v)}">${esc(c.l)}</button>`).join('')}</span>`:''}`;
+  if(el){el.hidden=false;el.innerHTML=html}else toast(a.text)}
+/* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
+const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
+function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+  if(!Q&&r&&r.amount){routeText(q);return}
+  if(!Q&&(w.date||w.time)){routeText(q);return}
+  if(!Q&&isTaskLike(q)){showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?');return}
+  const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a.text);return}
+  if(isQuestion(q)){const a2={text:'Non ho capito la domanda. Posso risponderti su agenda, spese, saldi, attività e scadenze. Prova così:',chips:HELP_CHIPS.slice(0,4)};showAns(a2);if(voice)speak('Non ho capito. Prova a chiedermelo in un altro modo.');return}
+  showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?')}
+function ask(q,voice){const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a.text);return true}return false}
 let rec=null;function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,inp=document.getElementById(inputId);
   if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');inp?.focus();return}
   if(rec){rec.stop();return}rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');
-  rec.onresult=e=>{let txt='';for(const r of e.results)txt+=r[0].transcript;if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();rec.stop();if(!q)return;if(inp)inp.value='';if(!ask(q,true)){speak('Ok, controlla e conferma.');routeText(q)}}};
+  rec.onresult=e=>{let txt='';for(const r of e.results)txt+=r[0].transcript;if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();rec.stop();if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
   rec.onend=()=>{rec=null;document.body.classList.remove('listening')};try{rec.start()}catch(e){rec=null;document.body.classList.remove('listening')}}
 /* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
@@ -838,7 +889,7 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   if(late)s+=` ${late===1?'Un\'attività è':late+' attività sono'} in ritardo.`;else if(due)s+=` ${due===1?'Un\'attività':due+' attività'} da chiudere oggi.`;
   if(TA&&!TA.incomplete)s+=` Puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;
   {const nb=brainList().length;if(nb)s+=` Ho ${nb===1?'una proposta':nb+' proposte'} per te.`}
-  const urg=all.filter(x=>x.p<=1&&x.area!=='ag').length;if(urg)s+=` ${urg===1?'Una cosa richiede':urg+' cose richiedono'} attenzione.`;else if(!late)s+=' Tutto sotto controllo.';
+  const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
 function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
   const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes(),hm=nowHM();
@@ -871,7 +922,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
    ${planHtml(t)}
    <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
   <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
-  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Chiedi o comanda: «cosa ho domani?», «pizza 18»" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans" hidden></p>
+  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Chiedi o comanda: «cosa ho domani?», «pizza 18»" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
   <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${sig.length?sig.length+' in tutto':'nessuno'}</span></div>
    ${sig.length?briefCards(shown)+(sig.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+sig.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Conti e casa sono in ordine.</span></div></div>'}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
@@ -911,7 +962,7 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   let title=' '+text+' ';for(const u of used)title=title.replace(new RegExp(u.trim().replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&'),'i'),' ');
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
-function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}if(ask(raw))return;routeText(raw)}
+function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}handleSay(raw)}
 function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
@@ -1088,7 +1139,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1120,6 +1171,10 @@ async function areaAct(act,val,el){
   if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(document.getElementById('hxsay')?.textContent||hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
+  if(act==='askq'){handleSay(val);return true}
+  if(act==='vpick'){ls.set('voice',val);pickVoice();speak('Ciao, sono Atlas. Questa è la mia voce.');draw();return true}
+  if(act==='vtest'){speak(hudLine(homeBrief(),userName(),greetNow()));return true}
+  if(act==='addtask'){S.ans=null;document.getElementById('hxans')?.setAttribute('hidden','');openForm('task',null,{title:cap(parseWhen(val).title||val)});return true}
   if(act==='updcheck'){if(S.newV)doUpdate();else manualUpdate();return true}
   return false}
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
@@ -1238,11 +1293,19 @@ consulente(){return monthNav('Consulente')+advisorView()},
 
 opportunita(){return oppView()},
 
-altro(){const items=[['xauto','Apple Pay e Siri','Registra le spese dal pagamento o con la voce'],['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
+altro(){const items=[['xauto','Apple Pay e Siri','Registra le spese dal pagamento o con la voce'],['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xvoce','Voce di Atlas','Scegli la voce e la velocità'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
   return `<header class="top"><h1 style="text-align:left"><span class="kick">Impostazioni e strumenti</span>Altro</h1></header>
    <section class="panel menu">${items.map(([k,t,d])=>`<button class="tx" data-go="${k}"><span class="ic" style="background:var(--olive)">${t.slice(0,2)}</span><span><span class="t1">${t}</span><span class="t2">${d}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>
   <section class="panel ver"><div><b>Atlas</b><span>versione ${APP_V}${S.newV?' · disponibile '+esc(S.newV):''}</span></div><button class="btn sm" data-act="updcheck">${S.newV?'Aggiorna ora':'Controlla aggiornamenti'}</button></section>`},
 
+xvoce(){const vs='speechSynthesis' in window?itVoices():[],cur=itVoice&&itVoice.voiceURI,rate=Number(ls.get('vrate'))||1,good=vs.some(v=>vScore(v)>=20);
+  return backNav('Altro','Voce di Atlas')+`<section class="panel"><h2>Voci italiane sul telefono <small>${vs.length}</small></h2>
+   ${vs.length?vs.map(v=>`<button class="tx vrow${v.voiceURI===cur?' on':''}" data-act="vpick" data-v="${esc(v.voiceURI)}"><span class="ic" style="background:var(--olive)">${ico('vol')}</span><span><span class="t1">${esc(v.name)}</span><span class="t2">${vScore(v)>=30?'qualità massima':vScore(v)>=20?'qualità alta':'qualità base'}${v.voiceURI===cur?' · in uso':''}</span></span><span class="am">${v.voiceURI===cur?'✓':'Prova'}</span></button>`).join(''):'<p class="empty-s">Nessuna voce italiana disponibile in questo momento.</p>'}
+   <label class="field" style="margin-top:12px">Velocità <input type="range" id="vrate" min="0.8" max="1.2" step="0.05" value="${rate}"></label>
+   <button class="btn pri" data-act="vtest">Ascolta una prova</button></section>
+  <section class="panel"><h2>Per una voce più naturale</h2><p class="note" style="margin-top:0">${good?'Hai già una voce di qualità alta: sceglila qui sopra.':'Le voci di base suonano robotiche. iPhone ne ha di molto più naturali, ma vanno scaricate (gratis, una volta):'}</p>
+   <ol class="steps"><li>Apri <b>Impostazioni</b> → <b>Accessibilità</b> → <b>Contenuti letti e pronunciati</b> → <b>Voci</b> → <b>Italiano</b>.</li><li>Scegli una voce con <b>Premium</b> o <b>Avanzata</b> (per esempio Federica, Alice o Luca) e scaricala.</li><li>Chiudi Atlas del tutto, riaprilo e torna qui: la nuova voce compare in cima alla lista.</li></ol>
+   <p class="note">La voce di Siri non è disponibile per le app: Apple non la concede.</p></section>`},
 xconti(){const s=S.settings;return backNav('Altro','Conti e metodi')+`<section class="panel"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.since?' · allineato il '+esc(dLabel(a.since).toLowerCase()):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
 
 xric(){const r=S.settings.recurring,recExp=r.filter(x=>x.type!=='inc'),annual=recExp.reduce((a,x)=>a+x.amount*12,0);
@@ -1916,7 +1979,7 @@ document.addEventListener('keydown',e=>{if(!ov.classList.contains('open'))return
 main.addEventListener('keydown',e=>{if(e.target.id==='say'&&e.key==='Enter'){e.preventDefault();e.stopPropagation();sayGo()}if(e.target.id==='say2'&&e.key==='Enter'){e.preventDefault();e.stopPropagation();say2Go()}});
 main.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;document.getElementById('list').innerHTML=listHtml()}
   if(e.target.id==='code'&&e.target.value.replace(/\D/g,'').length===6)e.target.form?.requestSubmit()});
-main.addEventListener('change',e=>{const t=e.target;
+main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('vrate',t.value);speak('Velocità aggiornata.');return}
   if(t.dataset.step){const [oid,sid]=t.dataset.step.split('|');const on=t.checked;t.blur();mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);const s2=o&&o.steps.find(x=>x.id===sid);if(s2)s2.done=on});return}
   if(t.dataset.sec){const k=t.dataset.sec,on=t.checked;t.blur();mutateSettings(st=>{st.secChecks=st.secChecks||{};st.secChecks[k]=on});return}
   else if(t.id==='imp'&&t.files[0]){importCsv(t.files[0]);t.value=''}
@@ -1944,7 +2007,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-5';
+const APP_V='2026.12.08-6';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
