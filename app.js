@@ -996,8 +996,8 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
   if(!tb&&!TAok)hero=`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
   else{const per=Math.min(...[perB,perA].filter(x=>x!==null)),p=tb?st.budExp/tb*100:0,rc=Math.min(st.budRec,tb),expPace=tb?rc+(tb-rc)*day/D:0,diff=expPace-st.budExp;
     const badge=TAok&&TAok.nextInc?`fino a "${esc(TAok.nextInc.desc)}" del ${TAok.nextInc.day}`:'fino a fine mese';
-    const mini=[tb?`<div class="mini"><span>Budget del mese</span><b class="num">${eur0(Math.max(0,left))} ${left>=0?'rimasti':'oltre'}</b></div>`:'',
-      TAok?`<div class="mini"><span>Sui conti</span><b class="num">${eur0(TAok.value)} liberi</b></div>`:TA&&TA.incomplete?`<button class="mini" data-go="xconti"><span>Sui conti</span><b>imposta i saldi</b></button>`:''].join('');
+    const mini=[tb?`<div class="mini"><span>Budget del mese</span><b class="num">${eur0(Math.max(0,left))} <small>${left>=0?'rimasti':'oltre'}</small></b></div>`:'',
+      TAok?`<div class="mini"><span>Sui conti</span><b class="num">${eur0(TAok.value)} <small>liberi</small></b></div>`:TA&&TA.incomplete?`<button class="mini" data-go="xconti"><span>Sui conti</span><b>imposta i saldi</b></button>`:''].join('');
     const note=tb?(diff>=0?`Sei ${eur0(diff)} sotto il ritmo previsto.`:`Sei ${eur0(-diff)} sopra il ritmo previsto: rallenta un po'.`):'';
     hero=`<section class="hero"><div class="hrow"><span class="lbl">Puoi spendere oggi</span><span class="pillh">${badge}</span></div>
      <p class="big num">${eur(Math.floor(per))}</p>${mini?`<div class="minis">${mini}</div>`:''}
@@ -1766,7 +1766,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-1';
+const APP_V='2026.12.08-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

@@ -537,3 +537,8 @@ body.cloak .upd{visibility:hidden}
 .pbody .src a{color:var(--olive);word-break:break-word}
 .prop.scartata .ptx b{color:var(--muted)}
 .fold.sub>summary{padding:10px 0;font-weight:700;color:var(--muted);cursor:pointer}
+
+/* V6.1 grafica: niente testo tagliato sugli schermi stretti */
+.mini{min-width:0}.mini b{white-space:normal;overflow-wrap:anywhere}.mini b small{font-size:12px;font-weight:600;opacity:.8;white-space:nowrap}
+.qbtn span{min-width:0}
+@media (max-width:360px){.qbtn{flex-direction:column;align-items:flex-start;gap:6px;padding:12px}}
