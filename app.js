@@ -252,14 +252,14 @@ async function squadSetup(){const btn=document.querySelector('[data-act=sqsetup]
   catch(e){console.warn(e);toast(missingTable(e)?'Prima esegui lo script supabase/03-agents.sql su Supabase':'Non riuscito: '+(e.message||'errore'))}
   finally{draw()}}
 function showToken(){const t=S.newToken;if(!t)return;F={k:'sqtoken',id:null,pre:{}};E=null;
-  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Gettone della squadra</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+  sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Gettone della squadra</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    <p style="margin:0 0 10px;font-size:15px">Copialo e incollalo su GitHub, nel repository <b>atlas-lab</b>: <b>Settings → Secrets and variables → Actions → New repository secret</b>, nome <code>AGENT_TOKEN</code>.</p>
    <div class="secret" style="word-break:break-all;user-select:all">${esc(t)}</div>
    <div class="btns" style="margin:12px 0"><button class="btn pri" data-e="copytok">Copia</button></div>
    <p class="note">Serve solo a depositare proposte cifrate e a leggere la chiave pubblica: con questo gettone nessuno può leggere i tuoi dati. Non lo mostrerò più; se lo perdi, ne generi uno nuovo.</p>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 async function propDecide(id,verdict){const p=getItem(id);if(!p)return;
-  if(verdict==='no'){F={k:'propno',id,pre:{}};E=null;sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Perché la scarti?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+  if(verdict==='no'){F={k:'propno',id,pre:{}};E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Perché la scarti?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
      <p class="note" style="margin-top:0">Il motivo insegna agli agenti cosa non riproporti.</p><div class="chips">${['Richiede clienti','Troppo tempo','Mercato saturo','Guadagno troppo basso','Conflitto col lavoro','Non mi interessa'].map(r=>`<button class="chip" data-e="propwhy" data-v="${r}">${r}</button>`).join('')}</div>
      ${fld('f1','Oppure scrivi tu','maxlength="200"')}<div class="btns" style="justify-content:flex-end"><button class="btn pri" data-e="propnosave">Scarta</button></div>`;
     ov.classList.add('open');document.body.classList.add('sheet-open');return}
@@ -348,6 +348,11 @@ function debtState(d){const r=(d.rate||0)/10000/12,start=d.asOf.slice(0,7),cur=c
 const debtsTotal=()=>(S.settings?.debts||[]).reduce((s,d)=>s+debtState(d).bal,0);
 
 /* ================= disponibile vero (F2) ================= */
+/* UNICO calcolo di "puoi spendere oggi", usato in Finanze, Home, briefing e risposte:
+   il più prudente tra budget rimasto / giorni del mese e soldi liberi sui conti / giorni fino alla prossima entrata */
+function spendToday(){const ym=curYm(),tb=totBudget(),D=dim(ym),day=Number(todayStr().slice(8)),TA=trueAvailable(),TAok=TA&&!TA.incomplete?TA:null;
+  const perB=tb?Math.max(0,tb-stats(ym).budExp)/(D-day+1):null,perA=TAok?Math.max(0,TAok.value)/TAok.days:null;
+  const c=[perB,perA].filter(x=>x!==null);return c.length?Math.floor(Math.min(...c)/100)*100:null}
 function trueAvailable(){const B=balances();if(!B.any)return null;const ym=curYm(),D=dim(ym),day=Number(todayStr().slice(8));
   const missing=B.list.filter(x=>x.b===null&&x.a.incl!==false&&kindOf(x.a)!=='risparmio').map(x=>x.a.name);if(missing.length)return {incomplete:true,missing};
   let spend=0,sav=0;for(const {a,b} of B.list){if(b===null||a.incl===false)continue;if(kindOf(a)==='risparmio')sav+=b;else spend+=b}
@@ -576,7 +581,8 @@ function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).fil
   const R=60,C=2*Math.PI*R;let off=0;const segs=parts.map(({c,v})=>{const L=v/st.exp*C;const s=`<circle r="${R}" cx="75" cy="75" fill="none" stroke="${c.color}" stroke-width="20" stroke-dasharray="${Math.max(0,L-2).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;off+=L;return s}).join('');
   const top=parts.slice(0,6),rest=parts.slice(6).reduce((s,x)=>s+x.v,0);
   return `<div class="donutwrap"><div class="donut"><svg viewBox="0 0 150 150"><circle r="${R}" cx="75" cy="75" fill="none" stroke="var(--soft)" stroke-width="20"/>${segs}</svg><div class="c"><b class="num">${eur0(st.exp)}</b><span>uscite</span></div></div>
-   <div class="leg">${top.map(({c,v})=>`<div><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span><em class="num">${pct(v,st.exp)}%</em></div>`).join('')}${rest?`<div><span class="dot" style="background:var(--muted)"></span><span>Altre</span><em class="num">${pct(rest,st.exp)}%</em></div>`:''}</div></div>`}
+   <div class="leg"><span class="leg-h">Tocca una voce per vedere i movimenti</span></div></div>
+   <div class="dcats">${parts.map(({c,v})=>{const pv=st.prevByCat?st.prevByCat[c.id]||0:null;return `<button class="dcat" data-act="dcat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span><span class="dn">${esc(c.name)}</span><b class="num">${eur0(v)}</b><em class="num">${pct(v,st.exp)}%</em><i class="bar"><s style="width:${Math.max(2,pct(v,parts[0].v))}%;background:${c.color}"></s></i></button>`}).join('')}</div>`}
 
 const fold=(key,title,body,def)=>{const open=(ls.get('fold.'+key)??(def?'1':'0'))==='1';return `<details class="panel fold" data-fold="${key}" ${open?'open':''}><summary><h2>${title}</h2></summary><div class="fb">${body}</div></details>`};
 const linkUses=id=>{if(!id)return 0;let n=S.settings.emergencyAcc===id?1:0;for(const g of S.settings.goals)if(g.acc===id)n++;return n};
@@ -688,7 +694,7 @@ function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} ri
 /* ---------- Home ATLAS (HUD) ---------- */
 function hudArc(r,frac,cls,delay){const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc ${cls}" cx="110" cy="110" r="${r}" style="--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`}
 function hudNodes(){const t=todayStr(),TA=trueAvailable(),st=stats(curYm());
-  const daily=TA&&!TA.incomplete?Math.max(0,Math.floor(TA.value/TA.days/100)*100):null;
+  const daily=spendToday();
   const evT=dayEvents(t),ot=openTasks(),cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata');
   return [{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?daily:st.exp,money:true,lbl:daily!==null?'oggi':'nel mese'},
    {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:evT.length,lbl:evT.length===1?'impegno':'impegni',extra:ot.length?ot.length+' da fare':''},
@@ -801,7 +807,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
     if(c)return R(`${cap(p.lbl)} hai speso ${eur0(sum)} in ${c.name} (${n} ${plur(n,'movimento','movimenti')}).`);
     const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>catById(k).name+' '+eur0(v));return R(`${cap(p.lbl)} hai speso ${eur0(sum)}${top.length?'. Le voci più alte: '+top.join(', '):''}.`)}
   if(/\b(entrate|guadagnato|incassato|stipendio)\b/.test(t)){const p=periodOf(t);let sum=0;for(const x of S.tx.values())if(x.type==='inc'&&!isGiro(x)&&x.date>=p.from&&x.date<=p.to)sum+=x.amount;return R(`${cap(p.lbl)} sono entrati ${eur0(sum)}.`)}
-  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(TA&&!TA.incomplete?`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}. Fino a fine mese hai ${eur0(TA.value)} liberi.`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
+  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(spendToday()!==null?`Oggi puoi spendere ${eur0(spendToday())}.${TA&&!TA.incomplete?' Sui conti hai '+eur0(TA.value)+' liberi fino alla prossima entrata.':''}`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
   if(/\b(saldo|saldi|sul conto|conti|quanto ho)\b/.test(t)){const l=S.settings.accounts.map(a=>[a.name,balanceOf(a)]).filter(x=>x[1]!==null);return R(l.length?l.map(([n,b])=>`${n}: ${eur0(b)}`).join(', ')+'.':'Non hai ancora impostato i saldi dei conti.')}
   if(/\bquando\b/.test(t)){const f=findSay(t);if(f&&!/^Non trovo/.test(f))return R(f);if(f&&!/scadenz|scade/.test(t))return R(f)}
   if(/\b(scadenz|scade|scadono|bollett|da pagare)/.test(t)){const l=upcomingDue(30);return R(l.length?'Nei prossimi 30 giorni: '+l.slice(0,5).map(x=>deEnt(x.t)+' '+dayName(x.d)).join('; ')+'.':'Nessuna scadenza nei prossimi 30 giorni.')}
@@ -843,8 +849,8 @@ const AREA_SAY={
   if(late)s+=` ${late} ${plur(late,'attività in ritardo','attività in ritardo')}.`;if(due)s+=` ${due} da chiudere oggi.`;
   const pn=calPending().length;if(pn)s+=` ${pn} ${plur(pn,'voce non è','voci non sono')} nel calendario dell'iPhone.`;return s},
  oggi(){const TA=trueAvailable(),st=stats(curYm()),tb=totBudget();let s='';
-  if(TA&&!TA.incomplete)s+=`Oggi puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;else s+='Imposta i saldi dei conti per sapere quanto puoi spendere.';
-  if(tb)s+=` Budget del mese al ${pct(st.budExp,tb)}%.`;const b=briefing().filter(x=>x.p<=1).length;s+=b?` ${b} ${plur(b,'cosa da guardare','cose da guardare')} qui sotto.`:' Conti in ordine.';return s},
+  if(spendToday()!==null)s+=`Oggi puoi spendere ${eur0(spendToday())}.`;else s+='Imposta tetti o saldi dei conti per sapere quanto puoi spendere.';
+  if(tb)s+=` Budget del mese al ${pct(st.budExp,tb)}%.`;const b=briefing().filter(x=>x.p<=2);s+=b.length?` Da guardare: ${deEnt(b[0].t).replace(/\.$/,'')}${b.length>1?' (e altre '+(b.length-1)+')':''}.`:' Conti in ordine.';return s},
  casa(){const cm=itemsOf('maint');if(!cm.length)return 'Configura la casa: ti dirò io quando fare ogni manutenzione.';
   const late=cm.filter(m=>m.last&&maintState(m).n<0).length,soon=cm.filter(m=>m.last&&maintState(m).n>=0&&maintState(m).n<=30).length,nod=cm.filter(m=>!m.last).length;
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return s}};
@@ -887,7 +893,7 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   let s=`${greet}${name?' '+name:''}. ${p.join('')}.`;
   if(nx)s+=` Il prossimo è ${nx.e.title}, ${nx.d===t?'alle '+nx.e.time+' ('+untilTxt(nx.d,nx.e.time)+')':untilTxt(nx.d,nx.e.time)}.`;
   if(late)s+=` ${late===1?'Un\'attività è':late+' attività sono'} in ritardo.`;else if(due)s+=` ${due===1?'Un\'attività':due+' attività'} da chiudere oggi.`;
-  if(TA&&!TA.incomplete)s+=` Puoi spendere ${eur0(Math.max(0,Math.floor(TA.value/TA.days/100)*100))}.`;
+  if(spendToday()!==null)s+=` Puoi spendere ${eur0(spendToday())}.`;
   {const nb=brainList().length;if(nb)s+=` Ho ${nb===1?'una proposta':nb+' proposte'} per te.`}
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
@@ -896,7 +902,7 @@ function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'B
   const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
   const all=homeBrief(),sig=all.filter(x=>x.area!=='ag'),shown=S.briefAll?sig:sig.slice(0,4),line=hudLine(all,name,greet);
   const plan=dayPlan(t),cur=plan.find(x=>x.now),nx=nextEvent(),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),pend=calPending();
-  const N=hudNodes(),TA=trueAvailable(),daily=TA&&!TA.incomplete?Math.max(0,Math.floor(TA.value/TA.days/100)*100):null,np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
+  const N=hudNodes(),TA=trueAvailable(),daily=spendToday(),np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
   const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata').length;
   const tiles=[{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?eur0(daily):eur0(st.exp),cu:daily!==null?daily:st.exp,money:1,s:daily!==null?'puoi spendere oggi':'spesi nel mese',x:tb?'budget al '+pct(st.budExp,tb)+'%':''},
    {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:String(dayEvents(t).length),cu:dayEvents(t).length,s:dayEvents(t).length===1?'impegno oggi':'impegni oggi',x:ot.length?ot.length+' attività aperte'+(late?' · '+late+' in ritardo':''):'nessuna attività aperta',bad:late},
@@ -1133,7 +1139,7 @@ const AF={
      closeSheet();if(add.length&&!(await saveItems(add)))return;if(!(S.settings.home&&S.settings.home.setup))mutateSettings(st=>{st.home={...(st.home||{}),setup:true,type:'proprieta'}});toast(add.length?'Aggiunte '+add.length+' voci: ora indica quando le hai fatte l\'ultima volta':'Fatto')}}};
 function roomsList(){const r=new Set([...itemsOf('inv'),...itemsOf('dev')].map(x=>x.room).filter(Boolean));['Cucina','Soggiorno','Camera','Bagno','Ingresso','Studio','Balcone','Garage'].forEach(x=>r.add(x));return `<datalist id="rooms">${[...r].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
 function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pre(pre):{...pre});F={k,id,pre};E=null;
-  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${def.title(x)}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${def.html(x)}
+  sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${def.title(x)}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${def.html(x)}
    <div class="btns" style="justify-content:space-between">${id&&!def.noDel?'<button class="btn del" data-e="fdel">Elimina</button>':'<span></span>'}<button class="btn pri" data-e="fsave">${k==='readings'?'Chiudi':'Salva'}</button></div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open');setTimeout(()=>{const f=document.getElementById('f1');if(f&&!id&&f.tagName==='INPUT'&&!f.value)f.focus()},80)}
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
@@ -1233,7 +1239,7 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
       TAok?`<div class="mini"><span>Sui conti</span><b class="num">${eur0(TAok.value)} <small>liberi</small></b></div>`:TA&&TA.incomplete?`<button class="mini" data-go="xconti"><span>Sui conti</span><b>imposta i saldi</b></button>`:''].join('');
     const note=tb?(diff>=0?`Sei ${eur0(diff)} sotto il ritmo previsto.`:`Sei ${eur0(-diff)} sopra il ritmo previsto: rallenta un po'.`):'';
     hero=`<section class="hero"><div class="hrow"><span class="lbl">Puoi spendere oggi</span><span class="pillh">${badge}</span></div>
-     <p class="big num">${eur(Math.floor(per))}</p>${mini?`<div class="minis">${mini}</div>`:''}
+     <p class="big num">${eur0(spendToday()??Math.floor(per))}</p>${mini?`<div class="minis">${mini}</div>`:''}
      ${tb?`<div class="meter" role="img" aria-label="Speso il ${p.toFixed(0)}% del budget"><div class="fill ${p>100?'over':''}" style="width:${Math.min(100,p).toFixed(1)}%"></div><div class="pace" style="left:${Math.min(100,expPace/tb*100).toFixed(1)}%"></div></div>`:''}
      ${note?`<p class="sub">${note}${st.freeExp>0?` Più ${eur0(st.freeExp)} in categorie senza tetto.`:''}</p>`:''}
      ${TAok?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TAok.spend)}</td></tr>${TAok.outside?`<tr><td>Accantonamenti non separati</td><td class="num">−${eur(TAok.outside)}</td></tr>`:''}${TAok.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TAok.pendExp)}</td></tr>`:''}${TAok.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TAok.goalPend)}</td></tr>`:''}<tr class="tot"><td>Liberi per ${TAok.days} ${TAok.days===1?'giorno':'giorni'}</td><td class="num">${eur(TAok.value)}</td></tr>${perB!==null?`<tr><td>Budget al giorno</td><td class="num">${eur(Math.floor(perB))}</td></tr>`:''}</table><p style="margin:8px 0 0;font-size:13px;opacity:.85">Ti mostro il più basso tra budget e liquidità.</p></details>`:''}</section>`}
@@ -1645,18 +1651,22 @@ function openEntry(t,preset){
 function fmtBuf(b){if(!b)return '0';let [i,d]=b.split(',');i=grp(Number(i||0));return d!==undefined?i+','+d:i}
 function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCatHidden(c)||c.id===E.cat).slice().sort((a,b)=>(u[b.id]||0)-(u[a.id]||0));const G=E.type==='giro';
   const accChips=(sel,ev)=>`<div class="chips">${S.settings.accounts.map(a=>`<button class="chip ${sel===a.id?'on':''}" data-e="${ev}" data-v="${a.id}">${esc(a.name)}</button>`).join('')}</div>`;
-  sheet.innerHTML=`<div class="shead"><div class="seg"><button class="${E.type==='exp'?'on':''}" data-e="type" data-v="exp">Uscita</button><button class="${E.type==='inc'?'on':''}" data-e="type" data-v="inc">Entrata</button><button class="${G?'on':''}" data-e="type" data-v="giro">Giroconto</button></div>
+  const sumLine=G?`Giroconto · <b>${esc(accName(E.acc))}</b> → <b>${esc(accName(E.to))}</b> · ${esc(dLabel(E.date).toLowerCase())}`:`${E.type==='inc'?'Entrata':'Uscita'} · ${E.cat?`<b>${esc(catById(E.cat).name)}</b>`:'<i>scegli la categoria</i>'} · ${esc(accName(E.acc))} · ${esc(dLabel(E.date).toLowerCase())}${E.note?' · '+esc(E.note):''}`;
+  {const om=sheet.querySelector('.e-mid');if(om&&sheet.classList.contains('entry'))E.midY=om.scrollTop;else E.midY=0}
+  sheet.classList.add('entry');
+  sheet.innerHTML=`<div class="e-top"><div class="shead"><div class="seg"><button class="${E.type==='exp'?'on':''}" data-e="type" data-v="exp">Uscita</button><button class="${E.type==='inc'?'on':''}" data-e="type" data-v="inc">Entrata</button><button class="${G?'on':''}" data-e="type" data-v="giro">Giroconto</button></div>
     <div class="btns">${E.mode==='edit'?'<button class="btn sm del" data-e="del">Elimina</button>':''}<button class="ib" data-e="close" aria-label="Chiudi">×</button></div></div>
-  ${E.mode==='new'&&E.type==='exp'&&!E.cat?(()=>{const q=quickList();return q.length?`<div class="quick"><span class="note" style="margin:0">Un tocco e registri:</span><div class="chips">${q.map((t,i)=>`<button class="chip" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(t.cat).color}"></span>${esc(t.note||catById(t.cat).name)} · <b class="num">${eur(t.amount)}</b></button>`).join('')}</div></div>`:''})():''}
-  <div class="amount num ${E.buf?'':'ph'}" id="amt" aria-live="polite">€ ${fmtBuf(E.buf)}</div>
+  <div class="amount num ${E.buf?'':'ph'}" id="amt" aria-live="polite">€ ${fmtBuf(E.buf)}</div><p class="e-sum">${sumLine}</p></div>
+  <div class="e-mid">${E.mode==='new'&&E.type==='exp'&&!E.cat?(()=>{const q=quickList();return q.length?`<div class="quick"><span class="note" style="margin:0">Un tocco e registri:</span><div class="chips">${q.map((t,i)=>`<button class="chip" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(t.cat).color}"></span>${esc(t.note||catById(t.cat).name)} · <b class="num">${eur(t.amount)}</b></button>`).join('')}</div></div>`:''})():''}
   ${G?`<p class="note" style="margin:0">Da</p>${accChips(E.acc,'acc')}<p class="note" style="margin:0">A</p>${accChips(E.to,'to')}<p class="note" style="margin:0">Es. prelievo al bancomat (Conto → Contanti), ricarica della prepagata, versamento sul conto risparmio. Non conta come spesa.</p>`:`<div class="chips">${list.map(c=>`<button class="chip ${E.cat===c.id?'on':''}" data-e="cat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>`}
   <button class="more" data-e="more"><span>${G?'':esc(accName(E.acc))+' · '}${dLabel(E.date)}${E.note?' · '+esc(E.note):''}${E.avoid?' · evitabile':''}</span><span>${E.more?'▴':'▾'}</span></button>
   <div class="extra ${E.more?'open':''}">${G?'':accChips(E.acc,'acc')}
    <div class="grid2"><label class="field">Data<input type="date" id="edate" value="${E.date}" max="${todayStr()}"></label><label class="field">Nota<input id="enote" maxlength="60" value="${esc(E.note)}" placeholder="es. Esselunga"></label></div>
    ${E.type==='exp'?`<label class="check"><input type="checkbox" id="eavoid" ${E.avoid?'checked':''}>Spesa evitabile (potevo farne a meno)</label><label class="check"><input type="checkbox" id="edetr" ${E.detr?'checked':''}>Detraibile (730): mediche, sportive dei figli, veterinarie…</label>`:''}</div>
-  ${balHint()}
-  <div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>
-  <button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button>`}
+  ${balHint()}</div>
+  <div class="e-bot"><div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>
+  <button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div>`;
+  const mid=sheet.querySelector('.e-mid');if(mid&&E.midY)mid.scrollTop=E.midY}
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
   for(const [id,sg] of legs){const a=accById(id);if(!a||!a.since)continue;
@@ -1667,11 +1677,11 @@ function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||
 function key(k){let b=E.buf;if(k==='⌫')b=b.slice(0,-1);else if(k===','){if(!b.includes(','))b=(b||'0')+','}
   else{const [i,d]=b.split(',');if(d!==undefined){if(d.length>=2)return}else if((i||'').length>=7)return;b=b==='0'?k:b+k}
   E.buf=b;const el=document.getElementById('amt');el.textContent='€ '+fmtBuf(b);el.classList.toggle('ph',!b);refreshHint()}
-function refreshHint(){const h=document.getElementById('balhint'),n=balHint();if(h)h.outerHTML=n||'';else if(n)document.querySelector('#sheet .pad')?.insertAdjacentHTML('beforebegin',n)}
+function refreshHint(){const h=document.getElementById('balhint'),n=balHint();if(h)h.outerHTML=n||'';else if(n)document.querySelector('#sheet .e-mid')?.insertAdjacentHTML('beforeend',n)}
 function keepExtra(){const ne=document.getElementById('enote'),de=document.getElementById('edate'),ae=document.getElementById('eavoid'),dt=document.getElementById('edetr');if(ne)E.note=ne.value;if(de&&de.value)E.date=de.value;if(ae)E.avoid=ae.checked;if(dt)E.detr=dt.checked}
 let QL=[];function quickList(){const since=addDays(todayStr(),-90),m={};for(const t of S.tx.values()){if(t.type!=='exp'||isGiro(t)||t.rec||t.date<since||catById(t.cat).fund||catById(t.cat).debt)continue;const k=[t.cat,t.acc,t.amount,(t.note||'').trim().toLowerCase()].join('|');(m[k]=m[k]||{t,n:0}).n++}QL=Object.values(m).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||b.t.ts-a.t.ts).slice(0,3).map(x=>x.t);return QL}
 function quickSave(i){const q=QL[i];if(!q)return;const t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:q.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+(t.note||catById(t.cat).name),()=>saveRows([],[t]))})}
-function closeSheet(){ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
+function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};
@@ -1754,7 +1764,7 @@ function openForm(k,id,pre){if(AF[k])return openAF(k,id,pre||{});const s=S.setti
   else if(k==='cat'){const c=s.cats.find(x=>x.id===id)||{name:'',type:'exp',need:false};title=id?'Modifica categoria':'Nuova categoria';
     h=fld('f1','Nome',`value="${esc(c.name)}" maxlength="24"`)+(id?'':'<label class="field">Tipo<select id="f2"><option value="exp">Uscita</option><option value="inc">Entrata</option></select></label>')
      +(c.type==='exp'?`<label class="check"><input type="checkbox" id="f3" ${c.need?'checked':''}>Spesa essenziale (non rinunciabile: casa, cibo, salute…)</label>`:'')}
-  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${title}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${h}
+  sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${title}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${h}
    <div class="btns" style="justify-content:space-between">${canDel?'<button class="btn del" data-e="fdel">Elimina</button>':'<span></span>'}<button class="btn pri" data-e="fsave">Salva</button></div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
@@ -1835,9 +1845,9 @@ function delForm(){if(AF[F.k])return delAF(F);const {k,id}=F;const s=S.settings;
   const key={goal:'goals',rec:'recurring',acc:'accounts',cat:'cats'}[k];const item=clone(s[key].find(x=>x.id===id));const idx=s[key].findIndex(x=>x.id===id);
   mutateSettings(st=>{st[key]=st[key].filter(x=>x.id!==id)});closeSheet();
   toast('Eliminato',()=>mutateSettings(st=>{if(!st[key].some(x=>x.id===id))st[key].splice(idx,0,item)}))}
-async function openFactors(){E=null;F={k:'factors'};sheet.innerHTML='<p>Carico…</p>';ov.classList.add('open');
+async function openFactors(){E=null;F={k:'factors'};sheet.classList.remove('entry');sheet.innerHTML='<p>Carico…</p>';ov.classList.add('open');
   const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');
-  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Dispositivi 2FA</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+  sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Dispositivi 2FA</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    ${fs.map(f=>`<div class="row"><div class="nm"><span>${esc(f.friendly_name||'Dispositivo')}</span></div><div class="vl">${fs.length>1?`<button class="btn sm del" data-e="unenroll" data-v="${f.id}">Rimuovi</button>`:'<small>unico</small>'}</div></div>`).join('')}
    <div id="enr"></div><button class="btn pri" data-e="addfactor">+ Aggiungi dispositivo</button>`}
 async function addFactor(){const box=document.getElementById('enr');const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Dispositivo '+todayStr()+' '+nid().slice(-4)});
@@ -1933,6 +1943,7 @@ document.addEventListener('click',e=>{
     else if(act==='goalgiro'){const g=S.settings.goals.find(x=>x.id===a.dataset.id);if(g){const from=S.settings.accounts.find(x=>x.id!==g.acc&&kindOf(x)==='conto')||S.settings.accounts.find(x=>x.id!==g.acc);openEntry(null,{type:'giro',to:g.acc,acc:from?.id,note:g.name,buf:goalQuota(g)?toIn(goalQuota(g)).replace(/,00$/,''):''})}}
     else if(act==='dismiss'){const k=a.dataset.k,days=Number(a.dataset.v)||30;mutateSettings(st=>{st.dismiss=st.dismiss||{};st.dismiss[k]=addDays(todayStr(),days);for(const [kk,vv] of Object.entries(st.dismiss))if(vv<todayStr())delete st.dismiss[kk]});toast(days>30?'Nascosto per 90 giorni':'Segnato come fatto: se il problema resta, torna tra 30 giorni')}
     else if(act==='undismiss'){mutateSettings(st=>{st.dismiss={}})}
+    else if(act==='dcat'){S.mview='cat';S.mtype='exp';S.mday=null;S.q='';S.mopen=[a.dataset.v];go('movimenti');setTimeout(()=>{const el=document.querySelector(`[data-act=mopen][data-v="${a.dataset.v}"]`)||document.querySelector('#list .grp');el?.scrollIntoView({block:'start',behavior:'smooth'})},380)}
     else if(act==='showdetr'){S.mtype='730';S.mview='day';S.mday=null;S.q='';go('movimenti')}
     else if(act==='lockmin'){ls.set('lockMin',a.dataset.v);draw();toast('Impostazione salvata')}
     else if(act==='locknow'){lockNow()}
@@ -1949,7 +1960,7 @@ document.addEventListener('click',e=>{
     if(ev==='qexp'){closeSheet();openEntry();return}if(ev==='qinc'){closeSheet();openEntry(null,{type:'inc'});return}
     if(ev==='qev'){closeSheet();openForm('ev',null,{});return}if(ev==='qtask'){closeSheet();openForm('task',null,{});return}
     if(ev==='qread'){const us=itemsOf('util').filter(u=>(UTIL_KINDS[u.kind]||[])[2]||u.unit);closeSheet();if(!us.length){toast('Aggiungi prima un\'utenza in Casa');go('cute');return}if(us.length===1){openForm('reading',null,{uid:us[0].id});return}
-      sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Quale contatore?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div><div class="qgrid">${us.map(u=>`<button class="qbtn a-casa" data-e="qreadu" data-v="${u.id}">${ico((UTIL_KINDS[u.kind]||UTIL_KINDS.altro)[1])}<span>${esc(u.name)}</span></button>`).join('')}</div>`;ov.classList.add('open');document.body.classList.add('sheet-open');return}
+      sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Quale contatore?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div><div class="qgrid">${us.map(u=>`<button class="qbtn a-casa" data-e="qreadu" data-v="${u.id}">${ico((UTIL_KINDS[u.kind]||UTIL_KINDS.altro)[1])}<span>${esc(u.name)}</span></button>`).join('')}</div>`;ov.classList.add('open');document.body.classList.add('sheet-open');return}
     if(ev==='qreadu'){closeSheet();openForm('reading',null,{uid:b.dataset.v});return}
     if(ev==='qmaint'){closeSheet();go('cman');return}
     if(ev==='addfactor'){addFactor();return}
@@ -1971,7 +1982,7 @@ document.getElementById('fab').addEventListener('click',()=>{const ar=areaOf(S.v
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
   else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
   else if(ar==='home')quickSheet();else openEntry()});
-function quickSheet(){F=null;E=null;sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+function quickSheet(){F=null;E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
   <div class="qgrid">${[['qexp','coin','Spesa','fin'],['qinc','coin','Entrata','fin'],['qev','cal','Impegno','ag'],['qtask','check','Attività','ag'],['qread','bolt','Lettura','casa'],['qmaint','wrench','Manutenzione','casa']].map(([k,ic,l,ar])=>`<button class="qbtn a-${ar}" data-e="${k}">${ico(ic)}<span>${l}</span></button>`).join('')}</div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 document.addEventListener('keydown',e=>{if(!ov.classList.contains('open'))return;if(e.key==='Escape'){closeSheet();return}
@@ -2007,7 +2018,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.08-6';
+const APP_V='2026.12.14-1';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
