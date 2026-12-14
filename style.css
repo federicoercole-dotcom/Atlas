@@ -674,3 +674,30 @@ ol.steps{margin:6px 0 8px;padding-left:20px;line-height:1.55}ol.steps li{margin-
 .dcat .bar{grid-column:2/5;height:4px;border-radius:4px;background:var(--soft);overflow:hidden}.dcat .bar s{display:block;height:100%;border-radius:4px;opacity:.85}
 .leg-h{font-size:12.5px;color:var(--muted);white-space:normal!important}
 .sheet.entry .save,.save{color:#0B1510}
+/* ===== V7.5 navigazione: barra fissa con + al centro, linguette d'area in alto ===== */
+nav#nav{grid-template-columns:1fr 1fr 76px 1fr 1fr;align-items:end}
+nav#nav button.on{color:var(--acc,#D9B77C)}
+nav#nav .navplus{position:relative;min-height:52px;padding:0;display:grid;place-items:center}
+nav#nav .navplus span{display:grid;place-items:center;width:56px;height:56px;margin-top:-22px;border-radius:20px;background:var(--acc,#D9B77C);color:#0B1510;font:400 34px/1 Manrope,sans-serif;box-shadow:0 8px 22px rgba(0,0,0,.45),0 0 0 4px var(--bg)}
+nav#nav .navplus:active span{transform:scale(.94)}
+body[data-area=fin]{--acc:#7FBF95}body[data-area=ag]{--acc:#8FADDE}body[data-area=casa]{--acc:#E29A72}body[data-area=home],body[data-area=set]{--acc:#D9B77C}
+.subtabs{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;margin:0 -16px 10px;padding:calc(env(safe-area-inset-top) + 8px) 16px 8px;background:rgba(7,17,12,.94);border-bottom:1px solid rgba(233,239,233,.07)}
+.subtabs .st-in{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.subtabs .st-in::-webkit-scrollbar{display:none}
+.subtabs .st-in button{flex:none;font:700 13.5px Manrope,sans-serif;padding:8px 13px;border-radius:999px;border:1px solid rgba(233,239,233,.1);background:rgba(233,239,233,.03);color:rgba(233,239,233,.7)}
+.subtabs .st-in button.on{background:var(--acc);border-color:var(--acc);color:#0B1510}
+.subtabs .st-av{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid rgba(217,183,124,.45);background:none;color:#D9B77C;font-weight:800}
+.subtabs{margin-top:calc(-1 * (env(safe-area-inset-top) + 14px))}
+main{padding-bottom:calc(env(safe-area-inset-bottom) + 110px)}
+.greet .avatar{display:none}
+.subtabs .st-in button{padding:7px 11px;font-size:13px}
+.subtabs .st-in{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;overflow:visible}
+.subtabs .st-in button{padding:7px 2px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.subtabs .st-in{display:flex;gap:5px}.subtabs .st-in button{flex:1 1 auto;padding:7px 7px;text-overflow:clip}
+/* Consulente compatto */
+.adv-top .adv-h{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.adv-sc{flex:none;width:58px;height:58px;border-radius:50%;border:4px solid;display:grid;place-items:center;font:700 22px Fraunces,Georgia,serif}
+.adv-h em{display:block;font-style:normal;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:800}
+.adv-h b{font-size:16px;line-height:1.3}
+.adv-k{margin:4px 0 8px;font-weight:800;font-size:14px;color:#D9B77C}
+.adv-i{margin-bottom:8px}.adv-i .pill{min-width:24px;text-align:center}
+.bic.a-set{color:#D9B77C}.ap.a-set{color:#D9B77C}
