@@ -701,3 +701,10 @@ main{padding-bottom:calc(env(safe-area-inset-bottom) + 110px)}
 .adv-k{margin:4px 0 8px;font-weight:800;font-size:14px;color:#D9B77C}
 .adv-i{margin-bottom:8px}.adv-i .pill{min-width:24px;text-align:center}
 .bic.a-set{color:#D9B77C}.ap.a-set{color:#D9B77C}
+/* ===== V7.6 fluidità e pulsante + ===== */
+nav#nav .navplus{overflow:visible!important;max-width:none}
+nav#nav{overflow:visible}
+nav#nav .navplus span{width:60px;height:60px;margin-top:-30px;border-radius:50%;font-size:36px;box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 0 5px var(--bg),0 0 22px color-mix(in srgb,var(--acc) 45%,transparent)}
+/* i blocchi fuori schermo non vengono impaginati finché non ci arrivi */
+main > section.panel,main > details.panel,main > .brief,main > section.hx-tiles{content-visibility:auto;contain-intrinsic-size:auto 320px}
+main{will-change:auto}

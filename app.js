@@ -168,7 +168,7 @@ async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealR
   if(S.rowMap){rows.forEach((r,i)=>S.rowMap.set(r.id,{at:r.updated_at,lid:up[i].id,k:up[i]._k}));del.forEach(id=>S.rowMap.delete(id))}
   return 'ok'}
 /* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
-async function saveItems(items,delIds){const prev=[...items.map(i=>S.items.get(i.id)),...(delIds||[]).map(id=>S.items.get(id))].filter(Boolean);
+async function saveItems(items,delIds){S.memo={};const prev=[...items.map(i=>S.items.get(i.id)),...(delIds||[]).map(id=>S.items.get(id))].filter(Boolean);
   for(const id of delIds||[])S.items.delete(id);for(const i of items)S.items.set(i.id,i);snapSoon();draw();
   try{const r=await writeRecs(items,delIds);if(r==='queued')offlineNote();return true}
   catch(e){for(const i of items)S.items.delete(i.id);for(const p of prev)S.items.set(p.id,p);draw();dbFail(e,'salvataggio');return false}}
@@ -541,18 +541,21 @@ function authErr(e){const m=(e&&e.message)||'';
   return m||'Errore imprevisto.'}
 
 /* ================= viste ================= */
-function draw(){
+/* memo: i calcoli pesanti si fanno una volta per disegno (e per ciclo di aggiornamento) */
+const memo=(k,f)=>{const M=S.memo||(S.memo={});return k in M?M[k]:(M[k]=f())};
+function draw(){S.memo={};
   const app=S.phase==='app';
   document.getElementById('nav').hidden=!app;
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
+  if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   document.getElementById('nav').innerHTML=navHtml();
   if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
-  if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}
+  if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
 }
 const monthNav=k=>`<header class="top"><button class="ib" data-act="prev" aria-label="Mese precedente">‹</button><h1><span class="kick">${k}</span>${mLabel(S.ym)}</h1><button class="ib" data-act="next" aria-label="Mese successivo" ${S.ym>=curYm()?'disabled':''}>›</button></header>`;
 const initials=s=>esc((s||'?').trim().slice(0,2));
@@ -676,7 +679,8 @@ const fmtQ=(n,dec)=>n===null||n===undefined||!isFinite(n)?'—':n.toLocaleString
 function catSpend12(cat){if(!cat)return null;const from=addM(curYm(),-11);let s=0,months=new Set();for(const t of S.tx.values()){if(t.cat!==cat||t.type!=='exp'||t.date.slice(0,7)<from)continue;s+=t.amount;months.add(t.date.slice(0,7))}return {tot:s,avg:months.size?Math.round(s/Math.max(1,Math.min(12,ymDiff(from,curYm())+1))):0,n:months.size}}
 
 /* ---------- briefing generale ---------- */
-function homeBrief(){const out=[],t=todayStr(),hm=nowHM();
+function homeBrief(){return memo('hb',homeBrief_)}
+function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   for(const x of briefing())out.push({...x,area:'fin',p:x.p+(x.p<=1?0:1)});
   for(const e of dayEvents(t)){if(!e.time||e.time<hm)continue;const [h,m]=e.time.split(':').map(Number),mins=h*60+m-(new Date().getHours()*60+new Date().getMinutes());
     if(mins<=180){out.push({area:'ag',p:0,tone:'info',ic:'cal',t:`Tra ${mins<60?mins+' min':Math.floor(mins/60)+' h'+(mins%60?' '+(mins%60)+' min':'')}: ${esc(e.title)}`,s:`Alle ${e.time}${e.place?' · '+esc(e.place):''}.`,go:'agenda'});break}}
@@ -751,7 +755,8 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
     out.push({key:'backup:'+(lb||'mai')+':'+t.slice(0,7),area:'set',ic:'box',tone:n===null||n>=45?'warn':'info',p:n===null||n>=45?1:3,t:n===null?'Non hai ancora un backup':`L'ultimo backup è di ${n} giorni fa`,
       s:'Un file cifrato con tutti i tuoi dati: ti protegge se qualcuno cancella i dati o perdi il telefono. Salvalo in File o iCloud.',acts:[['Scarica il backup ora',{do:'backup'}],['Tra una settimana',{do:'mute',days:7}]]})}
   return out}
-function brainList(){const d=brainRec().d||{},t=todayStr();return brainRules().filter(x=>!(d[x.key]&&d[x.key]>=t)).sort((a,b)=>a.p-b.p)}
+function brainList(){return memo('bl',brainList_)}
+function brainList_(){const d=brainRec().d||{},t=todayStr();return brainRules().filter(x=>!(d[x.key]&&d[x.key]>=t)).sort((a,b)=>a.p-b.p)}
 async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)return;const a=x.acts[i][1];
   const mute=async(days)=>{const r=brainRec(),d={...(r.d||{})};const t=todayStr();for(const k of Object.keys(d))if(d[k]<t)delete d[k];d[key]=addDays(t,days);await saveItems([{...r,d}])};
   if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
@@ -866,7 +871,7 @@ const AREA_SAY={
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
 const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
-function liveTick(){if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
+function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
   else{const say=document.getElementById('hxsay');if(say&&!say.classList.contains('typing')&&S.view==='home'){const h=new Date().getHours(),line=hudLine(homeBrief(),userName(),h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera');if(say.textContent!==line)say.textContent=line}
@@ -954,7 +959,8 @@ function runFx(){const run=++fxRun,reduce=matchMedia('(prefers-reduced-motion: r
 
 /* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
 const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
-function animateMain(kind,dir){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+function animateMain(kind,dir){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;main.style.opacity='0';requestAnimationFrame(()=>requestAnimationFrame(()=>{main.style.opacity='';animateMain_(kind,dir)}))}
+function animateMain_(kind,dir){
   const fr=kind==='tab'?[{opacity:0,transform:`translate3d(${dir*22}px,0,0)`},{opacity:1,transform:'none'}]:kind==='out'?[{opacity:0,transform:'scale(1.03)'},{opacity:1,transform:'none'}]:[{opacity:0,transform:'translate3d(0,10px,0)'},{opacity:1,transform:'none'}];
   main.animate(fr,{duration:kind==='tab'?240:320,easing:'cubic-bezier(.2,.8,.2,1)'})}
 let portalBusy=false;
@@ -1208,7 +1214,8 @@ function calEntries(){const t=todayStr(),out=[];
   for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd<t)continue;out.push({uid:'maint-'+m.id+'-'+nd,kind:'maint',d:nd,title:'Casa · '+m.name,desc:'Manutenzione da Atlas. Segnala "Fatto" nell\'app.',lines:['DTSTART:'+icsDate(nd)+'T090000','DURATION:PT15M'],triggers:['-P2DT15H','PT0M'],sig:calSig([nd,m.name])})}
   for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
-function calPending(){const m=calRec().m||{};return calEntries().filter(e=>m[e.uid]!==e.sig).map(e=>({...e,changed:!!m[e.uid]}))}
+function calPending(){return memo('cp',calPending_)}
+function calPending_(){const m=calRec().m||{};return calEntries().filter(e=>m[e.uid]!==e.sig).map(e=>({...e,changed:!!m[e.uid]}))}
 async function calAdd(uids,force){const list=(force?calEntries():calPending()).filter(e=>!uids||uids.includes(e.uid));if(!list.length){toast('Il calendario è già aggiornato');return}
   icsDownload(list.length===1?'atlas-'+list[0].kind+'.ics':'atlas-calendario.ics',list,true);
   const r=calRec(),before={...(r.m||{})},m={...before};for(const e of list)m[e.uid]=e.sig;
@@ -2042,7 +2049,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.14-2';
+const APP_V='2026.12.14-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
