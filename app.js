@@ -543,7 +543,7 @@ function authErr(e){const m=(e&&e.message)||'';
 /* ================= viste ================= */
 /* memo: i calcoli pesanti si fanno una volta per disegno (e per ciclo di aggiornamento) */
 const memo=(k,f)=>{const M=S.memo||(S.memo={});return k in M?M[k]:(M[k]=f())};
-function draw(){S.memo={};
+function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true);
   const app=S.phase==='app';
   document.getElementById('nav').hidden=!app;
   if(!app){main.innerHTML=authView();return}
@@ -754,6 +754,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 10. coach: allenamenti indietro nella settimana */
   {const p=fitP();if(p){const wd=(new Date(t+'T12:00:00').getDay()+6)%7,done=fitWeekDone(),pl=fitPlannedThisWeek().length,tg=p.target||3;
     if(wd>=2&&done+pl<tg){const sl=fitSuggestSlots(1)[0];if(sl)out.push({key:'fit:'+weekStartOf(t)+':'+(done+pl),area:'cre',ic:'fit',tone:'info',p:2,t:`Allenamenti: ${done} su ${tg} questa settimana`,s:`${cap(dayName(sl.d))} alle ${sl.time} sei libero: lo metto in agenda?`,acts:[['Sì, '+dayName(sl.d)+' '+sl.time,{do:'growth',g:'wkplan',v:sl.d+'|'+sl.time}],['Non questa settimana',{do:'mute',days:7-wd}]]})}}}
+  /* 11. inglese: non perdere la serie */
+  if(GR.edu.inglese&&GR.edu.inglese.duo){const r=duoRec(),st=duoStreak(r),H=new Date().getHours();if(H>=17&&!(r.days[t]>0)&&(st>0||Object.keys(r.days).length))
+    out.push({key:'duo:'+t,area:'cre',ic:'book',tone:'info',p:2,t:st?`Inglese: non perdere la serie di ${st} ${plur(st,'giorno','giorni')}`:'Inglese: 5 minuti oggi?',s:'Una sessione da 5 minuti basta per tenere viva la serie.',acts:[['Inizia',{do:'go',view:'inglese'}],['Oggi no',{do:'mute',days:1}]]})}
   /* 9. backup mensile: la difesa contro cancellazioni o perdita del telefono */
   {const lb=ls.get('lastBackup'),n=lb?-daysTo(lb):null;if(S.items.size+S.tx.size>0&&(n===null||n>=30))
     out.push({key:'backup:'+(lb||'mai')+':'+t.slice(0,7),area:'set',ic:'box',tone:n===null||n>=45?'warn':'info',p:n===null||n>=45?1:3,t:n===null?'Non hai ancora un backup':`L'ultimo backup è di ${n} giorni fa`,
@@ -2060,7 +2063,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.14-5';
+const APP_V='2026.12.15-1';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2127,7 +2130,7 @@ function habitOfWeek(){const p=fitP(),h=GR.fit.habits;return h[(fitWeekNo(p)-1)%
 Object.assign(AREA_SAY,{
  coach(){const p=fitP();if(!p)return 'Configura il coach: due minuti e parti con il primo allenamento.';if(S.wk)return '';const d=fitWeekDone(),tg=p.target||3,n=coachNotes().filter(x=>x[0]!=='ok')[0];
   return `Settimana ${fitWeekNo(p)}: ${d} ${plur(d,'allenamento','allenamenti')} su ${tg}. Prossima: ${GR.fit.sessions[fitNextLetter()].n}.${n?' '+n[1]+'.':''}`},
- pianoforte(){return S.les?'':GR.edu.piano?eduSay('piano'):''},chitarra(){return S.les?'':GR.edu.chitarra?eduSay('chitarra'):''},inglese(){return S.les?'':GR.edu.inglese?eduSay('inglese'):''}});
+ pianoforte(){return S.les?'':GR.edu.piano?eduSay('piano'):''},chitarra(){return S.les?'':GR.edu.chitarra?eduSay('chitarra'):''},inglese(){if(S.les||S.duo)return '';if(GR.edu.inglese&&(S.engTab||'duo')==='duo'){const r=duoRec(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length;return `${st?st+' '+plur(st,'giorno','giorni')+' di fila. ':''}Oggi ${xt} XP su ${r.goal}.${due?' '+due+' da ripassare.':''}`}return GR.edu.inglese?eduSay('inglese'):''}});
 function growthLine(){const p=fitP(),t=todayStr(),bits=[];
   if(p){const tw=dayEvents(t).find(e=>/^Allenamento/i.test(e.title));if(tw)bits.push('allenamento'+(tw.time?' alle '+tw.time:''))}
   for(const k of EDU_KEYS){const e=dayEvents(t).find(e=>e.title.startsWith(GR.edu[k].n));if(e)bits.push(GR.edu[k].n.toLowerCase()+(e.time?' alle '+e.time:''))}
@@ -2176,8 +2179,8 @@ const EDU_DEF={piano:[[1,'21:15'],[4,'21:15']],chitarra:[[2,'21:15'],[0,'10:30']
 const NOTE_IT={C:'Do',D:'Re',E:'Mi',F:'Fa',G:'Sol',A:'La',B:'Si'};
 const noteIdx=n=>Number(n.slice(-1))*7+'CDEFGAB'.indexOf(n[0]);
 const noteName=n=>NOTE_IT[n[0]];
-function eduRec(k){const r=itemsOf('edu').find(x=>x.id==='edu-'+k);const base={_k:'edu',id:'edu-'+k,m:0,done:{},checks:{},tests:{},ex:{},om:{},drill:{},sched:EDU_DEF[k].map(([wd,time])=>({wd,time})),evIds:[],start:todayStr()};
-  return r?{...base,...r,m:r.m??0,done:r.done||{},checks:r.checks||{},tests:r.tests||{},ex:r.ex||{},om:r.om||{},drill:r.drill||{}}:base}
+function eduRec(k){const r=itemsOf('edu').find(x=>x.id==='edu-'+k);const base={_k:'edu',id:'edu-'+k,m:0,done:{},checks:{},tests:{},ex:{},om:{},drill:{},lis:{},sched:EDU_DEF[k].map(([wd,time])=>({wd,time})),evIds:[],start:todayStr()};
+  return r?{...base,...r,m:r.m??0,done:r.done||{},checks:r.checks||{},tests:r.tests||{},ex:r.ex||{},om:r.om||{},drill:r.drill||{},lis:r.lis||{}}:base}
 function eduState(k){const C=GR.edu[k],r=eduRec(k),m=Math.min(r.m||0,C.modules.length-1),mod=C.modules[m],ls=mod.lessons||[];
   const next=ls.find(l=>!r.done[l.id]),est=C.modules.reduce((a,x)=>a+(x.lessons?x.lessons.length:C.perWeek*4),0),doneN=C.modules.reduce((a,x)=>a+(x.lessons||[]).filter(l=>r.done[l.id]).length,0);
   return {C,r,m,mod,ls,next,locked:!mod.lessons,testReady:!!mod.lessons&&!next,pct:Math.round(doneN/est*100),doneN,modDone:ls.filter(l=>r.done[l.id]).length}}
@@ -2223,7 +2226,8 @@ function drillHtml(k,lid,bi,b){const key=lid+':'+bi,D=(S.drill=S.drill||{})[key]
   if(D.i>=b.n)return `<div class="blk drill"><h3>Lettura delle note</h3><p class="dres ${D.ok>=Math.ceil(b.n*.8)?'ok':'ko'}">${D.ok}/${b.n} giuste${D.ok>=Math.ceil(b.n*.8)?': ottimo!':': ripeti finché arrivi ad almeno '+Math.ceil(b.n*.8)+'.'}</p><button class="btn" data-g="drgo" data-v="${key}">Ripeti</button></div>`;
   const nt=D.q,clef=b.clef==='mix'?(noteIdx(nt)>=noteIdx('C4')?'treble':'bass'):b.clef,opts=[...new Set(b.pool.map(noteName))];
   return `<div class="blk drill"><h3>Lettura delle note <small>${D.i+1} di ${b.n} · ${D.ok} giuste</small></h3>${svgStaff(clef,[nt],false,true)}<div class="dopts">${opts.map(o=>`<button data-g="drans" data-v="${key}|${o}"${D.fb?' disabled':''} class="${D.fb&&o===noteName(nt)?'ok':D.fb&&D.fb===o?'ko':''}">${o}</button>`).join('')}</div></div>`}
-function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];
+const nmF=x=>String(x).replace(/\{name\}/g,userName()||'Alex');
+function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];if(b.k==='say')b={...b,en:nmF(b.en),it:nmF(b.it)};
   switch(b.k){
   case 'p':return `<div class="blk">${b.h?`<h3>${esc(b.h)}</h3>`:''}<p>${mdl(b.x)}</p></div>`;
   case 'tip':return `<div class="blk tipb"><span class="tav">${esc(GR.edu[k].teacher.name[0])}</span><p>${mdl(b.x)}</p></div>`;
@@ -2235,6 +2239,7 @@ function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];
   case 'say':return `<div class="blk say"><button class="spk" data-g="en" data-v="${esc(b.en)}" aria-label="Ascolta">${ico('vol')}</button><div><b lang="en">${esc(b.en)}</b><span>${esc(b.it)}</span></div></div>`;
   case 'vocab':return `<div class="blk vocab">${b.list.map(([en,it])=>`<button class="vw" data-g="en" data-v="${esc(en)}"><b lang="en">${esc(en)}</b><span>${esc(it)}</span>${ico('vol')}</button>`).join('')}</div>`;
   case 'drill':return drillHtml(k,L.id,bi,b);
+  case 'listen':return lisHtml(k,lisKey(L.id,bi),b);
   case 'onemin':{const key=b.a+'-'+b.b,hist=r.om[key]||[],best=hist.length?Math.max(...hist.map(x=>x.n)):null;
     return `<div class="blk exb${exd?' done':''}"><h3>Cambi in un minuto: ${esc(b.a)} ↔ ${esc(b.b)}</h3><p>Avvia il timer e cambia accordo il più velocemente possibile, suonando ogni volta tutte le corde. Conta i cambi. Obiettivo: <b>${b.goal}</b> al minuto.</p>
       <div class="exc">${svgChord(b.a,(CHORDS[b.a]||[])[0]||[0,0,0,0,0,0],(CHORDS[b.a]||[])[1])}${svgChord(b.b,(CHORDS[b.b]||[])[0]||[0,0,0,0,0,0],(CHORDS[b.b]||[])[1])}</div>
@@ -2251,6 +2256,175 @@ function checkHtml(k,L,list,key,title){const Q=(S.chk=S.chk||{})[key]||{a:{}},r=
     ${Q.done?`<p class="qres ${Q.pass?'ok':'ko'}">${Q.score}% · ${Q.pass?'Superato!':'Non ancora: rileggi la spiegazione e riprova.'}</p>`:''}
     <div class="btns">${Q.done?(Q.pass?'':`<button class="btn pri" data-g="cretry" data-v="${key}">Riprova</button>`):`<button class="btn pri" data-g="csend" data-v="${k}|${key}">Correggi</button>`}</div></section>`}
 const fillOk=(q,a)=>!!a&&q.fill.split('|').some(x=>nrm(x)===nrm(a));
+/* ---------- ascolto: esercizi in cui Atlas ti sente suonare ---------- */
+const CH_CANDS=[['Mi',4,'maj'],['La',9,'maj'],['Re',2,'maj'],['Sol',7,'maj'],['Do',0,'maj'],['Fa',5,'maj'],['Mi-',4,'min'],['La-',9,'min'],['Re-',2,'min']].map(([n,root,kind])=>({n,root,kind}));
+const CH_TIPS={'Re':'nel Re non suonare la 6ª e la 5ª corda: parti dalla corda di Re','Do':'nel Do la 6ª corda non si suona e l\'anulare deve stare sulla 5ª','Sol':'nel Sol controlla che il Si (2ª corda) suoni a vuoto, senza essere toccato','La':'nel La le tre dita stanno strette nel 2° tasto: l\'anulare spesso spegne la 1ª corda','Mi':'nel Mi suonano tutte e sei le corde: controlla che l\'indice non tocchi il Sol a vuoto','Mi-':'nel Mi- suonano tutte le corde: medio e anulare sul 2° tasto, punte delle dita','La-':'nel La- non suonare la 6ª corda; l\'indice al 1° tasto del Si','Re-':'nel Re- suonano solo le prime 4 corde','Fa':'nel Fa semplificato l\'indice deve premere bene Si e Mi cantino insieme, sul lato osseo'};
+const LIS={cur:null};
+const midiOfNote=n=>12*(Number(n.slice(-1))+1)+[0,2,4,5,7,9,11]['CDEFGAB'.indexOf(n[0])];
+function lisKey(lid,bi){return lid+':L'+bi}
+function lisHtml(k,key,b,inTest){const r=eduRec(k),hist=((r.lis||{})[key])||[],last=hist[hist.length-1],best=hist.length?Math.max(...hist.map(x=>x.score)):null,T=GR.edu[k].teacher;(S.lisDef=S.lisDef||{})[key]={...b,k};
+  const live=LIS.cur&&LIS.cur.key===key;
+  const what=b.mode==='seq'?`${b.notes.length} note${b.bpm?' a '+b.bpm+' bpm':''}`:b.mode==='chords'?`${b.chords.length} accordi`:b.mode==='rhythm'?`${b.beats} ${b.sub===2?'ottavi':'battiti'} a ${b.bpm} bpm`:b.mode==='play'?`${b.n} note da suonare`:'';
+  let fig='';if(b.mode==='seq'&&!b.hideStaff){const tre=b.notes.every(n=>midiOfNote(n)>=60),bas=b.notes.every(n=>midiOfNote(n)<60);if(tre||bas)fig=svgStaff(tre?'treble':'bass',b.notes,true).replace('<svg ','<svg data-seqfig="1" ')}
+  if(b.mode==='chords')fig=`<div class="lchs">${b.chords.map((c,i)=>`<span data-ci="${i}">${esc(c)}</span>`).join('')}</div>`;
+  return `<div class="blk lis${live?' on':''}" data-lk="${esc(key)}"><h3>${b.mode==='tuner'?'Accordatore':'Atlas ti ascolta'} <small>${what}</small></h3>${b.t?`<p><b>${esc(b.t)}</b></p>`:''}${b.x?`<p>${mdl(b.x)}</p>`:''}
+   ${fig?`<div class="lfig">${fig}</div>`:''}
+   <div class="lstat" data-ls="1">${b.mode==='tuner'?'<div class="tun"><b data-tn="1">—</b><div class="tbar"><i data-tc="1"></i></div><span data-tt="1">Suona una corda a vuoto</span></div>':b.mode==='play'?'<div data-pf="1"></div>':''}<div class="lbeat" data-lb="1"></div><p class="lmsg" data-lm="1">${live?'In ascolto…':''}</p></div>
+   <div class="exbtn"><button class="btn pri lgo" data-g="lgo" data-v="${esc(key)}">${ico('mic')}<b>${live?'Stop':b.mode==='tuner'?'Accorda':'Ascoltami'}</b></button>${best!=null&&b.mode!=='tuner'?`<span class="note">Migliore: ${best}% · ultimo: ${last.score}%</span>`:''}</div>
+   ${last&&last.judge&&!live?`<div class="tipb lj"><span class="tav">${esc(T.name[0])}</span><p>${mdl(last.judge)}</p></div>`:''}${inTest&&S.lisRes&&S.lisRes[key]!=null?`<p class="lres ${S.lisRes[key]>=b.pass?'ok':'ko'}">${S.lisRes[key]}% · ${S.lisRes[key]>=b.pass?'superata':'serve almeno '+b.pass+'%'}</p>`:''}</div>`}
+function lisEl(key,sel){const box=main.querySelector(`[data-lk="${CSS.escape(key)}"]`);return box?(sel?box.querySelector(sel):box):null}
+async function lisStart(key){if(LIS.cur){const same=LIS.cur.key===key;lisStop(true);if(same)return}
+  const b=S.lisDef[key];if(!b)return;const st={key,b,k:b.k,phase:'count',t0:0,played:[],errs:[],idx:0,on:[],hold:null,holdN:0,lastMidi:null,chroma:null,chN:0,waitCh:0,silentSince:0};LIS.cur=st;
+  lisEl(key)?.classList.add('on');const btn=lisEl(key,'.lgo b');if(btn)btn.textContent='Stop';
+  try{await Ear.start(f=>lisFrame(st,f))}catch(e){LIS.cur=null;lisEl(key)?.classList.remove('on');if(btn)btn.textContent='Ascoltami';toast(e&&e.name==='NotAllowedError'?'Permesso del microfono negato: abilitalo in Impostazioni › Safari › Microfono':'Microfono non disponibile: '+(e.message||e));return}
+  const ctx=Ear.ctx,msg=t=>{const m=lisEl(key,'[data-lm]');if(m)m.textContent=t};
+  if(b.mode==='tuner'||b.mode==='play'||!b.bpm){st.phase='listen';st.t0=ctx.currentTime;msg(b.mode==='tuner'?'Suona una corda alla volta':b.mode==='play'?'Suona la nota che vedi':'Suona quando vuoi: ti seguo');if(b.mode==='play')lisPlayNext(st);return}
+  const beat=60/b.bpm;msg('Conto: 1, 2, 3, 4…');for(let i=0;i<4;i++)setTimeout(()=>{if(LIS.cur!==st)return;click(i===0);lisPulse(st)},i*beat*1000);
+  setTimeout(()=>{if(LIS.cur!==st)return;st.phase='listen';st.t0=Ear.ctx.currentTime;msg('Vai! Segui il lampeggio');st.pulse=setInterval(()=>lisPulse(st),beat*1000/(b.sub||1));lisPulse(st)},4*beat*1000)}
+function lisPulse(st){const el=lisEl(st.key,'[data-lb]');if(!el)return;el.classList.remove('p');void el.offsetWidth;el.classList.add('p')}
+function lisStop(silent){const st=LIS.cur;if(!st)return;clearInterval(st.pulse);Ear.stop();LIS.cur=null;const box=lisEl(st.key);box&&box.classList.remove('on');const btn=lisEl(st.key,'.lgo b');if(btn)btn.textContent=st.b.mode==='tuner'?'Accorda':'Ascoltami';if(!silent&&st.b.mode!=='tuner')lisFinish(st)}
+function lisPlayNext(st){const b=st.b;st.target=b.pool[Math.floor(Math.random()*b.pool.length)];const el=lisEl(st.key,'[data-pf]');if(el)el.innerHTML=svgStaff(midiOfNote(st.target)>=60?'treble':'bass',[st.target],false,true)+`<p class="note">${st.idx+1} di ${b.n}</p>`}
+function lisFrame(st,f){const b=st.b,msg=t=>{const m=lisEl(st.key,'[data-lm]');if(m)m.textContent=t};
+  if(b.mode==='tuner'){if(!f.midi||f.rms<0.015)return;const strings=[40,45,50,55,59,64],m=f.midi,tg=strings.reduce((a,x)=>Math.abs(x-m)<Math.abs(a-m)?x:a),c=Math.round((m-tg)*100);
+    const n=lisEl(st.key,'[data-tn]'),bar=lisEl(st.key,'[data-tc]'),tt=lisEl(st.key,'[data-tt]');if(n)n.textContent=Ear.nameOf(tg).replace(/\d/,'');if(bar){bar.style.left=(50+Math.max(-50,Math.min(50,c)))+'%';bar.className=Math.abs(c)<=5?'ok':''}if(tt)tt.textContent=Math.abs(c)<=5?'Intonata ✓':c>0?`Troppo alta di ${c} cent: allenta`:`Troppo bassa di ${-c} cent: tira`;return}
+  if(st.phase!=='listen')return;const t=f.t-st.t0;
+  if(b.mode==='rhythm'){if(f.onset){st.on.push(t);const n=st.on.length;msg(`${n} di ${b.beats}`)}const dur=b.beats*60/b.bpm/(b.sub||1);if(t>dur+0.4)lisStop();return}
+  if(b.mode==='chords'){if(f.onset&&!st.waitCh){st.waitCh=f.t+0.12;st.chroma=new Float32Array(12);st.chN=0}
+    if(st.waitCh&&f.t>=st.waitCh){for(let i=0;i<12;i++)st.chroma[i]+=f.chroma[i];st.chN++;if(st.chN>=10){const bc=Ear.bestChord(st.chroma,CH_CANDS),exp=b.chords[st.idx],ok=bc.n===exp;st.played.push({exp,got:bc.n,ok,s:bc.s});
+      const sp=lisEl(st.key,`[data-ci="${st.idx}"]`);if(sp)sp.className=ok?'ok':'ko';msg(ok?`${exp} ✓`:`Sentito ${bc.n} invece di ${exp}`);st.idx++;st.waitCh=0;if(st.idx>=b.chords.length)setTimeout(()=>lisStop(),300)}}
+    if(t>b.chords.length*6+8)lisStop();return}
+  // note singole: una nota è "suonata" quando l'altezza resta stabile per 3 fotogrammi
+  if(f.midi==null||f.rms<0.02){if(f.rms<0.01)st.lastMidi=null;st.hold=null;st.holdN=0;return}
+  const m=Math.round(f.midi);if(m===st.hold)st.holdN++;else{st.hold=m;st.holdN=1;st.holdT=t-0.02}
+  const fresh=st.holdN===3&&(m!==st.lastMidi||f.onset||t-(st.lastT||0)>0.35);if(!fresh)return;st.lastMidi=m;st.lastT=t;
+  if(b.mode==='play'){const want=midiOfNote(st.target),ok=Ear.pcOf(m)===Ear.pcOf(want);st.played.push({exp:st.target,got:m,ok,oct:ok&&m!==want});msg(ok?(m!==want?`${noteName(st.target)} ✓ (ottava diversa)`:`${noteName(st.target)} ✓`):`Hai suonato ${Ear.nameOf(m).replace(/-?\d+$/,'')}, era ${noteName(st.target)}`);
+    st.idx++;st.lastMidi=null;if(st.idx>=b.n){setTimeout(()=>lisStop(),400);return}setTimeout(()=>{if(LIS.cur===st)lisPlayNext(st)},700);return}
+  const exp=b.notes[st.idx],want=midiOfNote(exp),ok=Ear.pcOf(m)===Ear.pcOf(want);
+  if(ok){st.played.push({i:st.idx,t:st.holdT??t,oct:m!==want});const heads=lisEl(st.key,'[data-seqfig] ellipse:nth-of-type('+(st.idx+1)+')');lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('okn');st.idx++;msg(`${st.idx} di ${b.notes.length}`);if(st.idx>=b.notes.length)setTimeout(()=>lisStop(),300)}
+  else{st.errs.push({i:st.idx,exp,got:m});lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('kon');msg(`Nota ${st.idx+1}: hai suonato ${Ear.nameOf(m).replace(/-?\d+$/,'')}, serve ${noteName(exp)}`)}
+  if(t>b.notes.length*(b.bpm?60/b.bpm:1.5)+10)lisStop()}
+/* il giudizio del maestro: preciso, concreto, con il prossimo passo */
+function lisJudge(st){const b=st.b,T=GR.edu[st.k].teacher;let score=0,j='';
+  if(b.mode==='seq'){const n=b.notes.length,okN=st.played.length,er=st.errs.length;score=Math.round(okN/(n+er)*100);
+    const parts=[];if(okN<n)parts.push(`Ti sei fermato alla nota ${okN+1} di ${n}: riprendi da lì, lentamente.`);
+    if(er){const e=st.errs[0];parts.push(`${er===1?'Un errore':er+' errori'}: ${er===1?'':'il primo '}alla nota ${e.i+1}, hai suonato ${Ear.nameOf(e.got).replace(/-?\d+$/,'')} invece di ${noteName(e.exp)}.`);const same=st.errs.filter(x=>x.i===e.i).length;if(same>1)parts.push('È sempre lo stesso punto: isolalo e ripetilo dieci volte lentissimo, poi rimettilo nel brano.')}
+    if(b.bpm&&st.played.length>3){const LAT=0.06,beat=60/b.bpm,dev=st.played.map(p=>{const tt=p.t-LAT;return (tt-Math.round(tt/beat)*beat)*1000}),bias=dev.reduce((a,x)=>a+x,0)/dev.length,spread=Math.sqrt(dev.reduce((a,x)=>a+(x-bias)**2,0)/dev.length);
+      const timeScore=Math.max(0,100-Math.round(spread/2));score=Math.round(score*0.7+timeScore*0.3);
+      if(spread>120)parts.push(`Il tempo è irregolare (scarto medio ${Math.round(spread)} ms): abbassa il metronomo a ${b.bpm-10} e conta ad alta voce.`);else if(bias>90)parts.push('Tendi a ritardare: anticipa l\'attacco di un soffio, pensa la nota prima del clic.');else if(bias<-90)parts.push('Tendi a correre: aspetta il clic, lascia respirare ogni nota.');else parts.push('Tempo regolare: ottimo.')}
+    if(st.played.some(p=>p.oct))parts.push('Qualche nota è nell\'ottava sbagliata: controlla di essere sul Do giusto.');
+    j=(score>=95?'Pulito. ':score>=80?'Buono. ':'Ci siamo quasi. ')+parts.join(' ')+(score>=95&&b.bpm?` La prossima volta prova a ${b.bpm+5} bpm.`:'')}
+  else if(b.mode==='play'){const ok=st.played.filter(p=>p.ok).length;score=Math.round(ok/b.n*100);const wrong=st.played.filter(p=>!p.ok).map(p=>noteName(p.exp));
+    j=score===100?'Tutte giuste: occhio e mani parlano la stessa lingua.':`${ok} su ${b.n}. ${wrong.length?'Ripassa '+[...new Set(wrong)].join(', ')+': ritrova le note àncora e conta da lì.':''}`}
+  else if(b.mode==='chords'){const ok=st.played.filter(p=>p.ok).length,n=b.chords.length;score=Math.round(ok/n*100);const bad=[...new Set(st.played.filter(p=>!p.ok).map(p=>p.exp))];
+    j=score===100?'Tutti gli accordi riconosciuti. Ora lavora sulla velocità dei cambi.':`${ok} accordi su ${n} riconosciuti.${st.played.length<n?' Alcuni non li ho sentiti: pennella deciso, una volta, e lascia suonare.':''} ${bad.map(c=>CH_TIPS[c]?cap(CH_TIPS[c])+'.':'').join(' ')}`;
+    j+=' Ricorda: io sento quali note suonano, non come le suoni. Il controllo corda per corda resta tuo.'}
+  else if(b.mode==='rhythm'){const beat=60/b.bpm/(b.sub||1),dev=st.on.map(t0=>{const t=t0-0.06,g=Math.round(t/beat);return (t-g*beat)*1000}),good=dev.filter(d=>Math.abs(d)<=60).length,bias=dev.length?dev.reduce((a,x)=>a+x,0)/dev.length:0;
+    score=Math.round(good/Math.max(b.beats,dev.length)*100);
+    j=`${good} colpi su ${b.beats} a tempo (entro 60 ms).`+(dev.length<b.beats*0.8?' Ne ho sentiti pochi: pennella più deciso o avvicina il telefono.':'')+(bias>70?' Sei leggermente in ritardo sul battito.':bias<-70?' Tendi ad anticipare il battito.':'')+(score>=85?' Solido: prossima volta +5 bpm.':' Rallenta di 10 bpm finché non superi l\'85%.')}
+  return {score:Math.max(0,Math.min(100,score)),judge:j}}
+async function lisFinish(st){const {score,judge}=lisJudge(st),key=st.key;
+  if(key.startsWith('T:')){(S.lisRes=S.lisRes||{})[key]=Math.max(score,(S.lisRes[key]||0))}
+  const r=eduRec(st.k),lis={...(r.lis||{})};lis[key]=[...(lis[key]||[]),{d:todayStr(),score,judge}].slice(-20);S.quiet=true;await saveItems([{...r,lis}]);S.quiet=false;
+  toast(`${score}% · ${GR.edu[st.k].teacher.name} ti ha lasciato un commento`)}
+
+/* ===================== INGLESE STILE DUOLINGO =====================
+   Percorso a tappe, sessioni brevi, esercizi misti, errori che tornano in fondo, ripasso dilazionato (Leitner),
+   serie di giorni, punti ed obiettivo giornaliero. Tutto sul telefono; i progressi nel record cifrato 'duo'. */
+const DUO_INT=[0,1,2,4,8,16,32];
+const duoRec=()=>{const r=itemsOf('duo')[0];return {_k:'duo',id:'duo',xp:0,days:{},srs:{},sk:{},goal:20,...(r||{})}};
+const duoSkills=()=>(GR.edu.inglese&&GR.edu.inglese.duo&&GR.edu.inglese.duo.skills)||[];
+const tokEn=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
+const tokIt=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
+const tnorm=a=>a.map(w=>nrm(w)).join(' ');
+const PRON=['io','tu','lui','lei','noi','voi','loro'];
+function duoStreak(r){let n=0,d=todayStr();if(!(r.days[d]>0))d=addDays(d,-1);while(r.days[d]>0){n++;d=addDays(d,-1)}return n}
+function duoUnlocked(i,r){if(i===0)return true;const prev=duoSkills()[i-1];return (r.sk[prev.id]||0)>=3}
+function duoItems(sk){return [...sk.sents.map((x,i)=>({id:sk.id+':s'+i,kind:'s',en:nmF(x[0]),it:nmF(x[1]),sk})),...sk.words.map((x,i)=>({id:sk.id+':w'+i,kind:'w',en:x[0],it:x[1],sk}))]}
+function duoDue(r){const t=todayStr(),out=[];duoSkills().forEach((sk,i)=>{if(!duoUnlocked(i,r))return;for(const it of duoItems(sk)){const s=r.srs[it.id];if(s&&s.due<=t)out.push(it)}});return out}
+function duoDistract(lang,not,n){const pool=[];for(const sk of duoSkills())for(const x of sk.sents)pool.push(...(lang==='en'?tokEn(nmF(x[0])):tokIt(nmF(x[1]))));const bad=new Set(not.map(w=>nrm(w)));const out=[];for(let k=0;k<200&&out.length<n;k++){const w=pool[Math.floor(Math.random()*pool.length)];if(!bad.has(nrm(w))&&!out.some(o=>nrm(o)===nrm(w)))out.push(w)}return out}
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function duoMake(item,r){const L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===item.sk.lesson),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en)).slice(0,3);return Math.random()<.5?{type:'choice',q:`Come si dice «${item.it}»?`,o:shuffle([item.en,...others.map(o=>o[0])]),ans:item.en,say:item.en,item}:{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}}
+  const seen=r.srs[item.id],roll=Math.random(),types=['tiles_en','tiles_en','tiles_it','listen'];if(SR&&seen)types.push('speak');if(seen&&tokEn(item.en).length<=6)types.push('type');
+  const ty=seen?types[Math.floor(roll*types.length)]:(roll<.6?'tiles_en':'tiles_it');
+  if(ty==='tiles_en'||ty==='listen'){const tg=tokEn(item.en);return {type:ty,q:ty==='listen'?'Ascolta e componi la frase':'Traduci in inglese',prompt:ty==='listen'?'':item.it,bank:shuffle([...tg,...duoDistract('en',tg,3)]),target:tg,say:item.en,item}}
+  if(ty==='tiles_it'){const tg=tokIt(item.it);return {type:ty,q:'Traduci in italiano',prompt:item.en,bank:shuffle([...tg,...duoDistract('it',tg,3)]),target:tg,say:item.en,item}}
+  if(ty==='type')return {type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item};
+  return {type:'speak',q:'Leggi ad alta voce',prompt:item.en,target:tokEn(item.en),say:item.en,item}}
+function duoPairs(sk){const w=shuffle(sk.words).slice(0,5);return {type:'pairs',q:'Abbina le coppie',left:shuffle(w.map(x=>x[0])),right:shuffle(w.map(x=>x[1])),map:Object.fromEntries(w.map(x=>[x[0],x[1]])),done:{},item:null}}
+function duoGrammar(sk){const L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===sk.lesson);if(!L)return null;const q=L.check[Math.floor(Math.random()*L.check.length)];return q.o?{type:'choice',q:q.q,o:q.o,ans:q.o[q.a],item:null}:{type:'fill',q:q.q,fill:q.fill,item:null}}
+function duoSession(skillIdx,review){const r=duoRec(),ex=[];
+  if(review){const due=shuffle(duoDue(r)).slice(0,10);if(!due.length)return null;due.forEach(it=>ex.push(duoMake(it,r)))}
+  else{const sk=duoSkills()[skillIdx],items=duoItems(sk),fresh=items.filter(it=>!r.srs[it.id]&&it.kind==='s').slice(0,3),known=shuffle(items.filter(it=>r.srs[it.id]||it.kind==='w')).slice(0,4),due=shuffle(duoDue(r).filter(it=>it.sk.id!==sk.id)).slice(0,2);
+    [...fresh,...known,...due].forEach(it=>ex.push(duoMake(it,r)));ex.splice(2,0,duoPairs(sk));const g=duoGrammar(sk);if(g)ex.push(g)}
+  return {skill:skillIdx,review:!!review,ex:shuffle(ex.slice(1)).length?[ex[0],...shuffle(ex.slice(1))]:ex,i:0,ok:0,ko:0,res:{},fb:null,pick:[],t0:Date.now()}}
+function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return tnorm(pick)===tnorm(e.target)}
+  if(e.type==='tiles_it'){const a=tnorm(pick),t=tnorm(e.target);if(a===t)return true;if(PRON.includes(nrm(e.target[0]))&&a===tnorm(e.target.slice(1)))return true;return false}
+  if(e.type==='type')return tnorm(tokEn(text||''))===tnorm(e.target);
+  if(e.type==='fill')return fillOk({fill:e.fill},text);
+  return false}
+/* ---------- viste ---------- */
+function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=sk.findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
+  const ring=Math.min(1,xt/r.goal);
+  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}">🔥 <b>${st}</b><em>${st===1?'giorno':'giorni'} di fila</em></span>
+    <span class="xpring" style="--p:${ring}"><b>${xt}</b><em>/${r.goal} XP oggi</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+    ${due?`<button class="cont" data-g="duorev"><span>${ico('spark')}</span><div><em>Ripasso del giorno</em><b>${due} ${plur(due,'frase o parola','frasi e parole')} da ripassare</b><i>Rinfresca prima che le dimentichi</i></div></button>`:''}</section>
+  <div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
+      <button ${open?`data-g="duosk" data-v="${i}"`:'disabled'} aria-label="${esc(s.t)}"><span>${n>=3?ico('check'):open?(i+1):ico('lock')}</span><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" style="stroke-dashoffset:${100-Math.min(3,n)/3*100}"/></svg></button>
+      <b>${esc(s.t)}</b>${now?`<em>${n?'Livello '+(n+1)+' di 3':'Inizia qui'}</em>`:''}</div>`}).join('')}</div>
+  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`}
+function duoSkillSheet(i){const r=duoRec(),s=duoSkills()[i],n=r.sk[s.id]||0,L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===s.lesson);
+  return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3. Ogni sessione dura circa 5 minuti.`}</p></div></div>
+   <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}">Teoria: ${esc(L.t)}</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
+function duoExHtml(){const D=S.duo,e=D.ex[D.i],n=D.ex.length,fb=D.fb;let body='';
+  const spk=e.say&&e.type!=='speak'?`<button class="spk" data-g="en" data-v="${esc(e.say)}" aria-label="Ascolta">${ico('vol')}</button>`:'';
+  if(e.type==='tiles_en'||e.type==='tiles_it'||e.type==='listen'){const used=new Set(D.pick.map(p=>p.i));
+    body=`${e.type==='listen'?`<button class="bigspk" data-g="en" data-v="${esc(e.say)}">${ico('vol')}<b>Ascolta</b></button>`:`<div class="dprompt">${e.type==='tiles_it'?spk:''}<b${e.type==='tiles_it'?' lang="en"':''}>${esc(e.prompt)}</b></div>`}
+     <div class="dans">${D.pick.map((p,j)=>`<button class="tile" data-g="dun" data-v="${j}"${fb?' disabled':''}>${esc(e.bank[p.i])}</button>`).join('')||'<span class="dph">Tocca le parole qui sotto</span>'}</div>
+     <div class="dbank">${e.bank.map((w,i)=>`<button class="tile${used.has(i)?' used':''}" data-g="dpick" data-v="${i}"${used.has(i)||fb?' disabled':''}>${esc(w)}</button>`).join('')}</div>`}
+  else if(e.type==='choice')body=`<div class="dprompt">${spk}<b>${mdl(e.q)}</b></div><div class="qo">${e.o.map(o=>`<button class="${D.sel===o?'on':''}${fb?(o===e.ans?' ok':D.sel===o?' ko':''):''}" data-g="dsel" data-v="${esc(o)}"${fb?' disabled':''}>${esc(o)}</button>`).join('')}</div>`;
+  else if(e.type==='type'||e.type==='fill')body=`<div class="dprompt">${e.type==='fill'?'':spk}<b>${mdl(e.type==='fill'?e.q:e.prompt)}</b></div><input class="qf dtype" id="dtype" autocomplete="off" autocapitalize="off" spellcheck="false" ${fb?'disabled':''} value="${esc(D.text||'')}" placeholder="${e.type==='fill'?'Scrivi la risposta':'Scrivi in inglese'}">`;
+  else if(e.type==='speak')body=`<div class="dprompt"><button class="spk" data-g="en" data-v="${esc(e.say)}">${ico('vol')}</button><b lang="en">${esc(e.prompt)}</b></div><button class="bigspk mic${D.rec?' on':''}" data-g="dspeak">${ico('mic')}<b>${D.rec?'Ti ascolto…':'Tocca e leggi'}</b></button>${D.heard?`<p class="note">Ho sentito: «${esc(D.heard)}»</p>`:''}<button class="lnk" data-g="dskip">Non posso parlare ora</button>`;
+  else if(e.type==='pairs'){body=`<div class="dpairs"><div>${e.left.map(w=>`<button class="tile${e.done[w]?' used':''}${D.pl===w?' on':''}" data-g="dpl" data-v="${esc(w)}"${e.done[w]?' disabled':''}>${esc(w)}</button>`).join('')}</div><div>${e.right.map(w=>`<button class="tile${Object.values(e.done).includes(w)?' used':''}" data-g="dpr" data-v="${esc(w)}"${Object.values(e.done).includes(w)?' disabled':''}>${esc(w)}</button>`).join('')}</div></div>`}
+  const canCheck=e.type==='pairs'?false:true;
+  return `<div class="duo-run"><div class="dtop"><button class="ib" data-g="duoquit" aria-label="Esci">×</button><div class="dprog"><i style="width:${Math.round(D.i/n*100)}%"></i></div><span class="dko">${D.ko?'✗ '+D.ko:''}</span></div>
+   <h2 class="dq">${esc(e.type==='choice'||e.type==='fill'?(e.item?'Scegli la risposta':'Grammatica'):e.q)}</h2>${body}
+   ${fb?`<div class="dfb ${fb.ok?'ok':'ko'}"><b>${fb.ok?['Ottimo!','Perfetto!','Esatto!','Bravo!'][D.i%4]:'Non proprio'}</b>${fb.ok?'':`<span>Risposta giusta: ${esc(fb.sol)}</span>`}<button class="btn pri" data-g="dnext">Continua</button></div>`:canCheck?`<button class="save dchk" data-g="dcheck">Controlla</button>`:''}</div>`}
+function duoEndHtml(){const D=S.duo,r=duoRec(),acc=Math.round(D.ok/Math.max(1,D.ok+D.ko)*100);
+  return `<div class="duo-end"><div class="dendc"><b>${D.xp} XP</b><span>Sessione completata</span></div><div class="dstat"><span><b>${acc}%</b><em>precisione</em></span><span class="flame on">🔥 <b>${duoStreak(r)}</b><em>giorni di fila</em></span><span><b>${Math.round((Date.now()-D.t0)/60000)||1}′</b><em>minuti</em></span></div>
+   <div class="tbub"><span class="tav big">E</span><div><em>Emma</em><p>${acc===100?'Perfect! Nessun errore.':acc>=80?'Great job! Gli errori li rivedremo nei prossimi giorni.':'Good effort. Le frasi sbagliate torneranno presto nel ripasso: è così che si impara.'}${(r.days[todayStr()]||0)>=r.goal?' Obiettivo di oggi raggiunto.':''}</p></div></div>
+   <button class="save" data-g="duodone">Continua</button></div>`}
+/* ---------- azioni ---------- */
+async function duoAct(g,v,el){const D=S.duo;
+  if(g==='duosk'){S.duoSk=Number(v);draw();return}
+  if(g==='duoskclose'){S.duoSk=null;draw();return}
+  if(g==='duostart'||g==='duorev'){const s=duoSession(Number(v),g==='duorev');if(!s){toast('Niente da ripassare oggi');return}S.duo=s;S.duoSk=null;draw();scrollTo(0,0);return}
+  if(g==='duoquit'){if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
+  if(!D)return;const e=D.ex[D.i];
+  if(g==='dpick'){D.pick.push({i:Number(v)});draw();return}
+  if(g==='dun'){D.pick.splice(Number(v),1);draw();return}
+  if(g==='dsel'){D.sel=v;draw();return}
+  if(g==='dpl'){D.pl=v;draw();return}
+  if(g==='dpr'){if(!D.pl)return;if(e.map[D.pl]===v){e.done[D.pl]=v;D.pl=null;if(Object.keys(e.done).length===e.left.length){D.ok++;D.i++;D.fb=null}}else{D.ko++;D.pl=null;toast('Non è la coppia giusta')}draw();if(D.i>=D.ex.length)duoFinish();return}
+  if(g==='dspeak'){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){duoAct('dskip');return}const rc=new SR();rc.lang='en-US';rc.interimResults=false;D.rec=true;draw();
+    rc.onresult=ev=>{const heard=ev.results[0][0].transcript;D.heard=heard;const a=tokEn(heard).map(nrm),t=e.target.map(nrm),hit=t.filter(w=>a.includes(w)).length;const ok=hit/t.length>=0.7;D.rec=false;duoGrade(ok,e.prompt)};
+    rc.onerror=()=>{D.rec=false;toast('Non ti ho sentito: riprova o salta');draw()};rc.onend=()=>{if(D.rec){D.rec=false;draw()}};try{rc.start()}catch(err){D.rec=false;draw()}return}
+  if(g==='dskip'){D.ex.splice(D.i,1,duoMake({...e.item},duoRec()));if(D.ex[D.i].type==='speak')D.ex[D.i]={...D.ex[D.i],type:'tiles_en',q:'Traduci in inglese',prompt:e.item.it,bank:shuffle([...e.target,...duoDistract('en',e.target,3)])};draw();return}
+  if(g==='dcheck'){if(D.fb)return;let ok=false,sol='';
+    if(['tiles_en','listen','tiles_it'].includes(e.type)){if(!D.pick.length){toast('Componi la frase');return}ok=duoCheck(e,D.pick.map(p=>e.bank[p.i]));sol=e.target.join(' ')}
+    else if(e.type==='choice'){if(!D.sel){toast('Scegli una risposta');return}ok=D.sel===e.ans;sol=e.ans}
+    else if(e.type==='type'||e.type==='fill'){D.text=document.getElementById('dtype')?.value||'';if(!D.text.trim()){toast('Scrivi la risposta');return}ok=duoCheck(e,null,D.text);sol=e.type==='fill'?e.fill.split('|')[0]:e.target.join(' ')}
+    duoGrade(ok,sol);return}
+  if(g==='dnext'){if(!D.fb.ok)D.ex.push({...D.ex[D.i],retry:true});D.i++;D.fb=null;D.pick=[];D.sel=null;D.text='';D.heard='';if(D.i>=D.ex.length){duoFinish();return}draw();if(D.ex[D.i].type==='listen')setTimeout(()=>speakEn(D.ex[D.i].say),250);return}
+  if(g==='duodone'){S.duo=null;draw();scrollTo(0,0);return}}
+function duoGrade(ok,sol){const D=S.duo,e=D.ex[D.i];D.fb={ok,sol};if(ok){D.ok++;click(true)}else D.ko++;
+  if(e.item&&!e.retry){const id=e.item.id;D.res[id]=D.res[id]===false?false:ok}else if(e.item&&!ok)D.res[e.item.id]=false;
+  if(e.say&&ok)setTimeout(()=>speakEn(e.say),150);draw()}
+async function duoFinish(){const D=S.duo,r=duoRec(),t=todayStr(),srs={...r.srs};
+  for(const [id,ok] of Object.entries(D.res)){const s=srs[id]||{b:0};const b=ok?Math.min(DUO_INT.length-1,(s.b||0)+1):1;srs[id]={b,due:addDays(t,DUO_INT[b]||1)}}
+  const xp=10+(D.ko?0:5);D.xp=xp;const sk={...r.sk};if(!D.review){const id=duoSkills()[D.skill].id;sk[id]=(sk[id]||0)+1}
+  S.duoEnd=true;S.quiet=true;await saveItems([{...r,xp:(r.xp||0)+xp,days:{...r.days,[t]:(r.days[t]||0)+xp},srs,sk}]);S.quiet=false;scrollTo(0,0)}
+
 /* ---------- viste ---------- */
 function lessonHtml(k,lid){const s=eduState(k),C=s.C,L=s.ls.find(x=>x.id===lid);if(!L)return '';const idx=s.ls.indexOf(L),done=s.r.done[L.id];
   return `<header class="top"><button class="ib" data-g="lesclose" aria-label="Indietro">‹</button><h1><span class="kick">Modulo ${s.m+1} · lezione ${idx+1} di ${s.ls.length}</span>${esc(L.t)}</h1><span style="width:44px"></span></header>
@@ -2264,13 +2438,20 @@ function testHtml(k){const s0=eduState(k);if(!s0.mod.test){S.les=null;return edu
   <div class="tbub"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)}</em><p>${T.practical?'La verifica ha tre parti: domande, lettura e prove pratiche. Per superarla servono il 70% delle domande, '+(T.drill?Math.ceil(T.drill.n*.8)+' note giuste su '+T.drill.n+' e ':'')+'tutte le prove pratiche. Sii onesto con te stesso: le prove le segni tu.':'Domande su tutto il modulo. Superi con il 70%.'}</p></div></div>
   ${checkHtml(k,null,T.quiz,key,'Domande')}
   ${T.drill?`<section class="panel">${drillHtml(k,key,'d',T.drill).replace('data-v="'+key+':d"','data-v="'+dk+'"')}</section>`:''}
+  ${T.listen?`<section class="panel"><h2>Prove d'ascolto <small>le valuta Atlas</small></h2>${T.listen.map((b,i)=>lisHtml(k,key+':L'+i,b,true)).join('')}</section>`:''}
   ${T.practical?`<section class="panel"><h2>Prove pratiche <small>col metronomo</small></h2>${T.practical.map((c,i)=>`<button class="qc${Pk[i]?' on':''}" data-g="pc" data-v="${key}|${i}"><span>${Pk[i]?ico('check'):''}</span>${esc(c)}</button>`).join('')}</section>`:''}
   <button class="save" data-g="tsend" data-v="${k}">Concludi la verifica</button>
   ${s.r.tests['m'+s.m]?`<p class="note" style="text-align:center">Ultimo tentativo: ${s.r.tests['m'+s.m].pass?'superato':'non superato'} · ${shortDate(s.r.tests['m'+s.m].date)}</p>`:''}`}
 function eduView(k){const s=eduState(k),C=s.C,r=s.r,a=eduNextAppt(k);
   if(S.les&&S.les.k===k)return S.les.id==='test'?testHtml(k):lessonHtml(k,S.les.id);
+  if(k==='inglese'&&C.duo){if(S.duo)return S.duo.i>=S.duo.ex.length?duoEndHtml():duoExHtml();
+    const tab=S.engTab||'duo',tabs=`<div class="seg etabs"><button class="${tab==='duo'?'on':''}" data-g="engtab" data-v="duo">Percorso</button><button class="${tab==='les'?'on':''}" data-g="engtab" data-v="les">Lezioni con Emma</button></div>`;
+    if(tab==='duo')return creHead('Crescita · '+C.level,C.n)+tabs+(S.duoSk!=null?duoSkillSheet(S.duoSk):'')+duoPathHtml();
+    return creHead('Crescita · '+C.level,C.n)+tabs+eduBody(k,s,C,r,a)}
+  return creHead('Crescita · '+C.level,C.n)+eduBody(k,s,C,r,a)}
+function eduBody(k,s,C,r,a){
   const cont=s.next||(s.testReady?{id:'test',t:'Verifica del modulo '+(s.m+1)}:null);
-  return creHead('Crescita · '+C.level,C.n)+`
+  return `
   <section class="panel rise tcard" style="--i:0"><div class="tbub in"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)} · ${esc(C.teacher.role)}</em><p>${mdl(teacherSays(k,s))}</p></div></div>
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
     <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
@@ -2286,6 +2467,8 @@ const EDU_VIEW={pianoforte:'piano',chitarra:'chitarra',inglese:'inglese'};
 
 /* ---------- azioni ---------- */
 async function growthAct(g,v,el){const t=todayStr();
+  if(g==='engtab'){S.engTab=v;S.duoSk=null;draw();return}
+  if(/^duo/.test(g)||['dpick','dun','dsel','dpl','dpr','dspeak','dskip','dcheck','dnext'].includes(g))return duoAct(g,v,el);
   if(g==='setplace'){document.getElementById('gpc')?.classList.toggle('on',v==='casa');document.getElementById('gpp')?.classList.toggle('on',v==='palestra');S.gplace=v;return}
   if(g==='setup'){const w=parseFloat(String(document.getElementById('g0w').value).replace(',','.')),wa=parseFloat(String(document.getElementById('g0wa').value).replace(',','.'));
     const prog={casa:{squat:{lv:1},spinta:{lv:1},tirata:{lv:1},cerniera:{lv:0},spalle:{lv:0},core:{lv:0}},palestra:{squat:{lv:0,load:null},spinta:{lv:0,load:null},tirata:{lv:0,load:null},cerniera:{lv:0,load:null},spalle:{lv:0,load:null},core:{lv:0}}};
@@ -2308,8 +2491,9 @@ async function growthAct(g,v,el){const t=todayStr();
     if(!(st>0)&&!(sl>0)){toast('Inserisci passi o ore di sonno');return}await saveItems([{...cur,steps:st>0?st:cur.steps||null,sleep:sl>0?sl:cur.sleep||null}]);toast('Salvato');return}
   if(g==='bodysave'){const w=parseFloat(String(document.getElementById('gw').value).replace(',','.')),wa=parseFloat(String(document.getElementById('gwa').value).replace(',','.'));if(!(w>30)){toast('Inserisci il peso');return}
     const cur=bodyLogs().find(x=>x.date===t);await saveItems([{...(cur||{_k:'body',id:nid(),date:t}),weight:w,waist:wa>40?wa:(cur&&cur.waist)||null}]);toast('Check-in registrato');return}
-  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
-  if(g==='lesclose'){S.les=null;metroStop();draw();scrollTo(0,0);return}
+  if(g==='lgo'){lisStart(v);return}
+  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();lisStop(true);S.lisRes={};const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
+  if(g==='lesclose'){S.les=null;metroStop();lisStop(true);draw();scrollTo(0,0);return}
   if(g==='met'){metroToggle(el);return}
   if(g==='tim'){timerRun(el,Number(v));return}
   if(g==='en'){speakEn(v);return}
@@ -2332,11 +2516,12 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='pc'){const [key,i]=v.split('|');S.prac=S.prac||{};const P=S.prac[key]=S.prac[key]||{};P[i]=!P[i];el.classList.toggle('on',!!P[i]);el.querySelector('span').innerHTML=P[i]?ico('check'):'';return}
   if(g==='tsend'){const k=v,s=eduState(k),T=s.mod.test,key='T:'+k+':'+s.m,Q=(S.chk||{})[key],D=(S.drill||{})[key+':d'],P=(S.prac||{})[key]||{};
     if(!Q||!Q.done){toast('Prima correggi le domande');return}if(T.drill&&(!D||D.i<T.drill.n)){toast('Completa la lettura delle note');return}
-    const okQ=Q.pass,okD=!T.drill||D.ok>=Math.ceil(T.drill.n*.8),okP=!T.practical||T.practical.every((c,i)=>P[i]),pass=okQ&&okD&&okP,r=eduRec(k);
+    const okL=!T.listen||T.listen.every((b,i)=>((S.lisRes||{})[key+':L'+i]||0)>=b.pass);if(T.listen&&!okL&&!confirm('Alcune prove d\'ascolto non sono ancora superate. Concludere lo stesso?'))return;
+    const okQ=Q.pass,okD=!T.drill||D.ok>=Math.ceil(T.drill.n*.8),okP=!T.practical||T.practical.every((c,i)=>P[i]),pass=okQ&&okD&&okP&&okL,r=eduRec(k);
     if(pass)S.les=null;
     await saveItems([{...r,tests:{...r.tests,['m'+s.m]:{pass,date:t,q:Q.score,d:D?D.ok:null}},m:pass?s.m+1:s.m}]);
     if(pass){delete S.chk[key];delete S.drill[key+':d'];delete S.prac[key];draw();scrollTo(0,0);toast(`Modulo ${s.m+1} superato! ${s.C.teacher.name} è fiera di te`.replace('fiera',s.C.teacher.name==='Leo'?'fiero':'fiera'))}
-    else toast('Non ancora: '+[!okQ&&'domande sotto il 70%',!okD&&'lettura delle note da migliorare',!okP&&'mancano prove pratiche'].filter(Boolean).join(', '));return}
+    else toast('Non ancora: '+[!okQ&&'domande sotto il 70%',!okD&&'lettura delle note da migliorare',!okP&&'mancano prove pratiche',!okL&&'prove d\'ascolto sotto la soglia'].filter(Boolean).join(', '));return}
   if(g==='eduagenda'){const k=v,r=eduRec(k),D=GR.edu[k];const old=(r.evIds||[]).map(getItem).filter(Boolean),ids=[],items=[];
     (r.sched||[]).forEach((x,i)=>{let d=t;while(new Date(d+'T12:00:00').getDay()!==Number(x.wd))d=addDays(d,1);const prev=old[i];
       const o={...(prev||{_k:'ev',id:nid()}),title:D.n+' · '+(k==='inglese'?'studio':'lezione'),date:prev&&prev.date<=t&&new Date(prev.date+'T12:00:00').getDay()===Number(x.wd)?prev.date:d,time:x.time,end:minToHM(Math.min(1439,mm(x.time)+D.dur)),cat:'crescita',rep:'weekly'};items.push(o);ids.push(o.id)});
