@@ -15,6 +15,8 @@ window.COURSES = (() => {
   const OM = (a, b, goal) => ({ k: 'onemin', a, b, goal });
   const SAY = (en, it) => ({ k: 'say', en, it }), VOC = list => ({ k: 'vocab', list });
   const M = (q, o, a) => ({ q, o, a }), F = (q, fill) => ({ q, fill });
+  const LS = (notes, t, x, bpm, pass) => ({ k: 'listen', mode: 'seq', notes, t, x, bpm, pass }), LP = (pool, n, x, pass) => ({ k: 'listen', mode: 'play', pool, n, x, pass }),
+        LC = (chords, t, x, pass) => ({ k: 'listen', mode: 'chords', chords, t, x, pass }), LR = (bpm, beats, sub, t, x, pass) => ({ k: 'listen', mode: 'rhythm', bpm, beats, sub, t, x, pass }), TUN = { k: 'listen', mode: 'tuner', x: 'Suona una corda a vuoto alla volta, dalla 6ª alla 1ª: Mi, La, Re, Sol, Si, Mi. Gira la chiavetta finché la barra resta al centro.' };
 
   /* ============================== PIANOFORTE ============================== */
   const piano = {
@@ -33,6 +35,7 @@ window.COURSES = (() => {
             TB([['Dito', 'Numero'], ['Pollice', '1'], ['Indice', '2'], ['Medio', '3'], ['Anulare', '4'], ['Mignolo', '5']]),
             EX('Trova tutti i Do', 'Partendo dal tasto più a sinistra, suona tutti i Do della tastiera con il dito 3 della mano destra. Poi torna indietro con la sinistra. Guarda i gruppi di due tasti neri, non contare.', { min: 3 }),
             EX('Do, Mi, Sol ovunque', 'Ora trova tutti i Mi (tra i due tasti neri, a destra) e tutti i Sol (dentro il gruppo di tre, primo spazio). Suonali lentamente, uno al secondo.', { bpm: 60, min: 4 }),
+            LS(['C3', 'C4', 'C5'], 'Suona i tre Do', 'Dal grave all\'acuto: Do3, Do centrale, Do5. Uno alla volta, lascia suonare ogni nota. Appoggia il telefono vicino alla tastiera.', 0, 100),
             EX('Controllo della postura', 'Appoggia la mano destra sui tasti da Do a Sol, un dito per tasto. Controlla: polso dritto, dita curve, unghie che non toccano i tasti. Tieni la posizione 30 secondi, rilassa, ripeti 5 volte.', { min: 3 }),
             TIP('Se dopo qualche minuto senti tensione al polso o alle spalle, fermati e scuoti le mani. Suonare non deve mai far male.')
           ],
@@ -46,6 +49,7 @@ window.COURSES = (() => {
             P('Il **metronomo** dà il tempo: ogni clic è una pulsazione. All\'inizio lo usi lento, a 60 clic al minuto (uno al secondo). Una nota per clic.'),
             EX('Pentacordo su e giù', 'Do-Re-Mi-Fa-Sol-Fa-Mi-Re-Do, una nota per clic, legato. Ripeti 5 volte. Se sbagli, rallenta: la precisione viene prima della velocità.', { bpm: 60, min: 6 }),
             EX('Indipendenza delle dita', 'Suona 1-3, 2-4, 3-5 e ritorno (Do-Mi, Re-Fa, Mi-Sol). Le dita che non suonano restano appoggiate sui tasti, senza alzarsi.', { bpm: 60, min: 5 }),
+            LS(['C4', 'D4', 'E4', 'F4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Pentacordo a tempo', 'Dopo il conto di quattro, una nota per lampeggio. Atlas controlla le note e quanto sei regolare.', 60, 90),
             EX('Forte e piano', 'Suona il pentacordo prima forte (dita più pesanti) poi piano (leggero). Lo stesso tasto può suonare in tanti modi: è il bello del pianoforte.', { bpm: 60, min: 4 }),
             TIP('Guarda le mani il meno possibile: prova a suonare il pentacordo a occhi chiusi. Le dita sanno dove andare più di quanto pensi.')
           ],
@@ -58,6 +62,7 @@ window.COURSES = (() => {
             P('Ogni nota dura un certo numero di **tempi** (i clic del metronomo). Le tre durate di oggi:', 'Le durate'),
             TB([['Figura', 'Tempi', 'Come contare'], ['Semiminima', '1', 'UNO'], ['Minima', '2', 'UNO-due'], ['Semibreve', '4', 'UNO-due-tre-quattro']]),
             EX('Pentacordo sinistro', 'Do-Re-Mi-Fa-Sol e ritorno con la sinistra, legato, una nota per clic. 5 volte.', { bpm: 60, min: 5 }),
+            LS(['C3', 'D3', 'E3', 'F3', 'G3', 'F3', 'E3', 'D3', 'C3'], 'Pentacordo sinistro a tempo', 'Mano sinistra, una nota per lampeggio, legato.', 60, 90),
             EX('Batti il ritmo', 'Batti le mani contando ad alta voce: 4 semiminime (UNO UNO UNO UNO), 2 minime (UNO-due UNO-due), 1 semibreve (UNO-due-tre-quattro). Ripeti la sequenza 4 volte senza perdere il tempo.', { bpm: 60, min: 4 }),
             EX('Ritmo con le note', 'Con la destra suona Do-Re-Mi-Fa-Sol: prima tutte semiminime, poi tutte minime (tieni ogni nota 2 clic), poi semibrevi. Conta ad alta voce.', { bpm: 60, min: 6 }),
             TIP('Contare ad alta voce sembra infantile, ma è il trucco dei professionisti per non correre.')
@@ -71,7 +76,7 @@ window.COURSES = (() => {
             P('Le note si alternano: **linea, spazio, linea, spazio**. Il Do4 è su una lineetta sotto il pentagramma, il Re è appena sotto la prima linea, il **Mi sulla prima linea**, il Fa nel primo spazio, il **Sol sulla seconda linea**.'),
             TIP('Trucco: impara a memoria due note "àncora", il Mi (prima linea) e il Sol (seconda linea). Le altre le trovi contando da lì.'),
             DR('treble', ['C4', 'D4', 'E4', 'F4', 'G4'], 10),
-            EX('Leggi e suona', 'Ripeti la lettura qui sopra, ma questa volta suona ogni nota sulla tastiera prima di sceglierla.', { min: 5 }),
+            LP(['C4', 'D4', 'E4', 'F4', 'G4'], 10, 'Ora al contrario: Atlas ti mostra la nota e tu la **suoni**. È la lettura vera, quella che userai con gli spartiti.', 90),
             EX('Scrivi a mano', 'Disegna un pentagramma su un foglio e scrivi Do-Re-Mi-Fa-Sol. Scrivere aiuta a ricordare.', { min: 5 })
           ],
           check: [M('Quale nota sta sulla prima linea in chiave di violino?', ['Do', 'Mi', 'Sol'], 1), M('Quale nota sta sulla seconda linea?', ['Sol', 'Fa', 'La'], 0), M('Dove sta il Do centrale?', ['Sul primo spazio', 'Su un taglio addizionale sotto il pentagramma', 'Sulla terza linea'], 1)] },
@@ -84,6 +89,7 @@ window.COURSES = (() => {
             TB([['Note', 'Dita'], ['Mi Mi Fa Sol', '3 3 4 5'], ['Sol Fa Mi Re', '5 4 3 2'], ['Do Do Re Mi', '1 1 2 3'], ['Mi Re Re (lunga)', '3 2 2']], 'Diteggiatura'),
             EX('Parte 1, lenta', 'Suona solo la parte 1 (Mi Mi Fa Sol Sol Fa Mi Re), una nota per clic. 5 volte senza errori prima di andare avanti.', { bpm: 60, min: 8 }),
             EX('Parte 2', 'Ora la parte 2 (Do Do Re Mi Mi Re Re). L\'ultimo Re dura due clic.', { bpm: 60, min: 8 }),
+            LS(['E4', 'E4', 'F4', 'G4', 'G4', 'F4', 'E4', 'D4', 'C4', 'C4', 'D4', 'E4', 'E4', 'D4', 'D4'], 'Inno alla gioia, prima frase', 'Una nota per lampeggio (l\'ultimo Re puoi tenerlo lungo). Atlas segue la melodia e ti dice dove inciampi.', 60, 90),
             EX('Tutta la frase', 'Unisci le due parti. Poi la seconda frase è quasi uguale: cambia solo la fine, "Re Do Do (lunga)".', { bpm: 60, min: 10 }),
             TIP('Se inciampi sempre nello stesso punto, suona solo quelle 2-3 note dieci volte. Poi rimettile nel brano.')
           ],
@@ -95,7 +101,7 @@ window.COURSES = (() => {
             ST('bass', ['C3', 'D3', 'E3', 'F3', 'G3'], 'Do3 nel secondo spazio, Re3 sulla terza linea, Mi3 nel terzo spazio, Fa3 sulla quarta linea, Sol3 nel quarto spazio.', true),
             TIP('Note àncora per la chiave di basso: il **Fa sulla quarta linea** (dove ci sono i due puntini) e il **Do nel secondo spazio**.'),
             DR('bass', ['C3', 'D3', 'E3', 'F3', 'G3'], 10),
-            EX('Leggi e suona con la sinistra', 'Ripeti la lettura, suonando ogni nota con la sinistra prima di rispondere.', { min: 6 }),
+            LP(['C3', 'D3', 'E3', 'F3', 'G3'], 10, 'Atlas mostra una nota in chiave di basso, tu la suoni con la sinistra.', 90),
             EX('Note lunghe', 'Con la sinistra suona Do3-Sol3-Do3-Sol3, ognuna lunga quattro tempi (semibrevi). Ascolta il suono finché non si spegne.', { bpm: 60, min: 5 })
           ],
           check: [M('In chiave di basso, quale nota è sulla quarta linea?', ['Fa', 'Sol', 'Do'], 0), M('Dove sta il Do3 in chiave di basso?', ['Nel secondo spazio', 'Sulla prima linea', 'Sopra il pentagramma'], 0), M('La chiave di basso si usa per…', ['la mano destra', 'la mano sinistra', 'il metronomo'], 1)] },
@@ -119,13 +125,15 @@ window.COURSES = (() => {
             EX('Frasi 1 e 2', 'Due volte ciascuna, una nota per clic. Sol lungo = due clic.', { bpm: 60, min: 8 }),
             EX('Frase 3', 'Sol La Sol Fa Mi Do: quando arrivi al La, allunga il mignolo e poi rientra.', { bpm: 60, min: 8 }),
             EX('Frase 4 con la sinistra', 'Do (destra, pollice) · Sol3 (sinistra, pollice) · Do (destra, lungo). Le due mani si passano la melodia.', { bpm: 60, min: 6 }),
+            LS(['C4', 'D4', 'E4', 'C4', 'C4', 'D4', 'E4', 'C4', 'E4', 'F4', 'G4', 'E4', 'F4', 'G4'], 'Fra Martino, prime due frasi', 'Atlas ascolta le prime due frasi, due volte ciascuna. Senza metronomo: suona al tuo passo, ma senza fermarti.', 0, 90),
             EX('Prova generale', 'Rifai tutto quello che chiede la verifica del modulo: pentacordo a mani insieme, lettura delle note, Inno alla gioia a mani insieme. Segna quello che non va ancora e ripetilo.', { min: 15 })
           ],
           check: [M('In Fra Martino, il La si suona…', ['spostando il mignolo destro di un tasto', 'con la sinistra', 'non c\'è il La'], 0), M('Il Sol basso dell\'ultima frase si suona con…', ['il pollice della sinistra', 'il mignolo della destra', 'l\'indice destro'], 0), M('Prima della verifica conviene…', ['saltare il ripasso', 'rifare le prove e ripetere i punti deboli', 'suonare più veloce possibile'], 1)] }
       ],
         test: { quiz: [M('Il Do è…', ['a sinistra dei due tasti neri', 'a destra dei tre tasti neri', 'tra Mi e Fa'], 0), M('Una minima dura…', ['1 tempo', '2 tempi', '4 tempi'], 1), M('Nella chiave di violino, sulla seconda linea c\'è…', ['Mi', 'Sol', 'Si'], 1), M('Nella chiave di basso, sulla quarta linea c\'è…', ['Fa', 'Do', 'Re'], 0), M('Moto contrario dai Do: dita…', ['uguali nelle due mani', 'opposte', 'qualsiasi'], 0)],
           drill: { clef: 'mix', pool: ['C4', 'D4', 'E4', 'F4', 'G4', 'C3', 'D3', 'E3', 'F3', 'G3'], n: 10, min: 8 },
-          practical: ['Postura corretta e dita curve per tutta la prova', 'Pentacordo di Do a mani insieme (moto parallelo), su e giù, 3 volte a 60 bpm senza errori', 'Inno alla gioia, prima frase, a mani insieme con il basso, a 60 bpm senza fermarti', 'Fra Martino dall\'inizio alla fine senza fermarti', 'Batti un ritmo con semiminime, minime e semibrevi a tempo col metronomo'] } },
+          listen: [LS(['C4', 'D4', 'E4', 'F4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Pentacordo, mano destra', 'A tempo, dopo il conto.', 60, 85), LS(['E4', 'E4', 'F4', 'G4', 'G4', 'F4', 'E4', 'D4', 'C4', 'C4', 'D4', 'E4', 'E4', 'D4', 'D4'], 'Inno alla gioia, prima frase', 'A tempo, dopo il conto.', 60, 85), LP(['C4', 'D4', 'E4', 'F4', 'G4', 'C3', 'D3', 'E3', 'F3', 'G3'], 10, 'Leggi e suona: 10 note.', 80)],
+          practical: ['Postura corretta e dita curve per tutta la prova', 'Pentacordo a mani insieme (moto parallelo), su e giù, 3 volte a 60 bpm senza errori', 'Inno alla gioia, prima frase, a mani insieme con il basso, senza fermarti', 'Fra Martino dall\'inizio alla fine senza fermarti'] } },
       { t: 'Scala di Do e primi accordi', g: 'Passaggio del pollice, scala di Do, accordi Do-Fa-Sol, primo minuetto.' },
       { t: 'Mani indipendenti e crome', g: 'Ritmi diversi tra le mani, crome e punto, brani a due voci.' },
       { t: 'Tonalità di Sol e Fa', g: 'Diesis e bemolle, scale di Sol e Fa, brani in nuove tonalità.' },
@@ -150,6 +158,8 @@ window.COURSES = (() => {
         { id: 'g1', t: 'Leggere gli accordi e suonarli puliti', min: 50,
           intro: 'Prima di andare veloci, facciamo un controllo: ogni accordo deve suonare pulito, corda per corda. È la cosa che distingue chi "strimpella" da chi suona.',
           blocks: [
+            P('Prima di tutto: una chitarra scordata fa suonare male anche gli accordi giusti. Ogni lezione inizia accordando.', 'Accordatura'),
+            TUN,
             P('Un diagramma è la tastiera vista di fronte, con la chitarra in piedi: le **linee verticali sono le corde** (a sinistra il Mi basso, la 6ª, a destra il Mi cantino, la 1ª), le **orizzontali i tasti**. La linea spessa in alto è il capotasto.', 'Come si legge un diagramma'),
             P('I **pallini** dicono dove premere e il numero dentro dice **quale dito**: 1 indice, 2 medio, 3 anulare, 4 mignolo. Il **cerchio vuoto** sopra una corda = suonala a vuoto. La **×** = non suonarla.'),
             C('Sol', 'Sol: medio al 3° tasto del Mi basso, indice al 2° della corda di La, anulare al 3° del Mi cantino. Le tre corde centrali a vuoto.'),
@@ -157,6 +167,7 @@ window.COURSES = (() => {
             CS(['Mi', 'La', 'Re', 'Sol', 'Do', 'Mi-', 'La-', 'Re-']),
             P('Perché un accordo suoni pulito: **punta delle dita**, dita **vicine al tasto** (non al centro), **pollice dietro il manico** all\'altezza del medio, polso morbido. Se una corda "frigge", di solito il dito è lontano dal tasto o un altro dito la tocca.', 'Le regole del suono pulito'),
             EX('Controllo corda per corda', 'Per ognuno degli 8 accordi: premi, poi suona una corda alla volta dalla più grave. Ogni corda deve suonare chiara. Se una non suona, aggiusta quel dito e riprova. Segna gli accordi "difficili".', { min: 15 }),
+            LC(['Mi', 'La', 'Re', 'Sol', 'Do', 'Mi-', 'La-', 'Re-'], 'Gli 8 accordi', 'Una pennata decisa per accordo, nell\'ordine, lasciando suonare. Atlas riconosce l\'accordo dalle note che sente.', 85),
             EX('Premi e rilascia', 'Forma l\'accordo, suonalo, poi rilascia le dita sollevandole di 1 cm e riformalo. 10 volte per accordo, su quelli difficili. Allena la memoria delle dita.', { min: 10 }),
             TIP('Il dolore ai polpastrelli nelle prime settimane è normale e passa con i calli. Il dolore al polso no: rilassa il pollice e non stringere.')
           ],
@@ -167,6 +178,7 @@ window.COURSES = (() => {
             P('Tre trucchi che usano tutti i chitarristi: **1) dita àncora**, se un dito sta nello stesso posto in due accordi, non alzarlo; **2) movimento minimo**, le dita restano vicine alle corde; **3) guarda avanti**, pensa al prossimo accordo mentre suoni quello attuale.', 'Come si cambia accordo'),
             P('Il **metodo del minuto**: avvii un timer di 60 secondi e passi da un accordo all\'altro il più velocemente possibile, suonando ogni volta tutte le corde. Conti i cambi. È noioso, ma è l\'esercizio che fa progredire di più in assoluto, e i numeri ti mostrano i progressi.', 'Il metodo del minuto'),
             OM('Mi', 'La', 40), OM('La', 'Re', 40),
+            LC(['Mi', 'La', 'Mi', 'La', 'Re', 'La', 'Re', 'La'], 'Cambi riconosciuti', 'Una pennata per accordo, senza fretta: conta che ogni accordo sia giusto prima di cambiare.', 85),
             EX('Lentissimo e pulito', 'Prima del minuto: cambia tra Mi e La 10 volte lentamente, controllando che tutte le corde suonino. La velocità arriva da sola.', { min: 5 }),
             TIP('Annota sempre il risultato: tra qualche settimana guarderai i numeri e non crederai a quanto sei migliorato.')
           ],
@@ -179,6 +191,8 @@ window.COURSES = (() => {
             P('Lo schema della tabella (**giù, giù-su, su-giù-su**) è il ritmo più usato nel pop acustico. Contalo ad alta voce: "UNO, DUE-e, e-QUATTRO-e".'),
             EX('Solo giù', 'Accordo di Sol, solo pennate giù, una per clic. 2 minuti senza fermarti.', { bpm: 70, min: 3 }),
             EX('Il pendolo', 'Giù e su continui (otto pennate per battuta), sempre sul Sol. Il braccio non si ferma mai.', { bpm: 70, min: 4 }),
+            LR(70, 16, 1, 'Pennate giù a tempo', 'Dopo il conto di quattro, una pennata giù per lampeggio, 16 volte. Atlas misura quanto sei preciso sul battito.', 85),
+            LR(70, 16, 2, 'Il pendolo a tempo', 'Giù e su continui: due pennate per battito, 16 in tutto.', 80),
             EX('Lo schema base', 'Giù, giù-su, su-giù-su su un solo accordo. Quando è stabile, cambia accordo ogni 2 battute: Sol, Do.', { bpm: 70, min: 10 }),
             TIP('Se perdi il tempo, rallenta il metronomo di 10. Meglio lento e regolare che veloce e traballante.')
           ],
@@ -190,6 +204,7 @@ window.COURSES = (() => {
             CS(['Sol', 'Re', 'Mi-', 'Do']),
             P('Le coppie difficili sono **Sol → Re** e **Mi- → Do**. Tra Mi- e Do c\'è un trucco: le dita si spostano "in blocco" di una corda verso il basso.'),
             OM('Sol', 'Re', 40), OM('Mi-', 'Do', 40),
+            LC(['Sol', 'Re', 'Mi-', 'Do', 'Sol', 'Re', 'Mi-', 'Do'], 'Il giro, due volte', 'Una pennata per accordo: Atlas verifica che ogni accordo del giro sia quello giusto.', 85),
             EX('Il giro a 4 tempi', 'Sol (4 pennate giù), Re (4), Mi- (4), Do (4). Ripeti il giro 8 volte senza fermarti.', { bpm: 70, min: 6 }),
             EX('Il giro con lo schema', 'Lo stesso giro con lo schema giù-giù-su-su-giù-su, un accordo per battuta.', { bpm: 70, min: 10 }),
             TIP('Cerca "canzoni con Sol Re Mi- Do" in internet: suonane una sopra la registrazione. Ascoltare l\'originale ti aiuta a sentire il ritmo.')
@@ -202,6 +217,7 @@ window.COURSES = (() => {
             TB([['Conta', '1', '2', 'e', '3', 'e'], ['Valzer', 'basso', '↓', '', '↓', ''], ['Ballata', '↓', '↓', '↑', '↓', '↑']]),
             EX('Basso e accordo', 'Sul Sol: suona solo la 6ª corda sull\'uno, poi due pennate giù sul due e sul tre. Poi fai lo stesso sul Do (basso sulla 5ª corda).', { bpm: 80, min: 6 }),
             EX('Valzer sul giro', 'Sol - Re - Mi- - Do, una battuta in tre per accordo, schema "ballata".', { bpm: 80, min: 8 }),
+            LR(80, 12, 1, 'In tre, a tempo', '12 pennate giù sul battito: pensa "UNO-due-tre" con l\'accento sull\'uno.', 85),
             TIP('Il basso giusto è la nota che dà il nome all\'accordo: per il Sol la 6ª corda, per il Do la 5ª, per il Re la 4ª.')
           ],
           check: [M('Una battuta in 3/4 ha…', ['due battiti', 'tre battiti', 'quattro battiti'], 1), M('Nel valzer il basso si suona…', ['sull\'uno', 'sul tre', 'mai'], 0), M('Per il Do il basso è sulla…', ['6ª corda', '5ª corda', '1ª corda'], 1)] },
@@ -222,6 +238,7 @@ window.COURSES = (() => {
             C('Fa', 'Fa semplificato: l\'indice "sdraiato" sulle prime due corde.'),
             P('Il segreto del barré non è la forza: è **ruotare leggermente l\'indice** sul lato osseo e usare il peso del braccio, non la stretta del pollice.'),
             OM('Do', 'Fa', 25),
+            LC(['Do', 'Fa', 'Do', 'Fa', 'La-', 'Fa', 'Do', 'Sol'], 'Il Fa riconosciuto', 'Una pennata per accordo. Se il Fa non viene riconosciuto, controlla che l\'indice prema bene le prime due corde.', 75),
             EX('Il giro con il Fa', 'La- - Fa - Do - Sol, 4 pennate per accordo. È un altro giro famosissimo.', { bpm: 65, min: 10 }),
             TIP('Se dopo 5 minuti l\'indice fa male, fermati: tornaci domani. Il barré si costruisce in settimane, non in un pomeriggio.')
           ],
@@ -239,7 +256,8 @@ window.COURSES = (() => {
           check: [M('Se sbagli un accordo durante una canzone…', ['ti fermi e ricominci', 'continui il ritmo e rientri al cambio successivo', 'cambi canzone'], 1), M('Per non fermarti conviene…', ['suonare più veloce', 'scegliere un tempo lento', 'saltare i cambi difficili'], 1), M('Il giro La- - Fa - Do - Sol usa…', ['il Fa semplificato', 'il Fa barré completo', 'nessun Fa'], 0)] }
       ],
         test: { quiz: [M('Nel diagramma, il cerchio vuoto significa…', ['corda a vuoto', 'non suonare', 'dito 0 sul 1° tasto'], 0), M('Il giro pop in Sol è…', ['Sol - Re - Mi- - Do', 'Re - La - Sol - Do', 'Do - Mi - Fa - Sol'], 0), M('Le pennate su cadono…', ['sui battiti', 'tra un battito e l\'altro', 'solo alla fine'], 1), M('In 3/4 i battiti per battuta sono…', ['2', '3', '4'], 1), M('Nel pop gli accenti cadono…', ['sul 2 e sul 4', 'sull\'1', 'sul 3'], 0)],
-          practical: ['Gli 8 accordi aperti suonano puliti: ogni corda si sente', 'Almeno 40 cambi al minuto Sol ↔ Do e Sol ↔ Re', 'Schema giù-giù-su-su-giù-su a 80 bpm per 2 minuti senza perdere il tempo', 'Il giro Sol - Re - Mi- - Do con lo schema, 8 volte di fila', 'Una canzone completa dall\'inizio alla fine senza fermarti'] } },
+          listen: [LC(['Mi', 'La', 'Re', 'Sol', 'Do', 'Mi-', 'La-', 'Re-'], 'Gli 8 accordi', 'Una pennata per accordo, nell\'ordine.', 85), LR(80, 16, 2, 'Il pendolo a 80 bpm', 'Giù e su continui, 16 pennate.', 75), LC(['Sol', 'Re', 'Mi-', 'Do', 'Sol', 'Re', 'Mi-', 'Do'], 'Il giro pop', 'Due giri, una pennata per accordo.', 85)],
+          practical: ['Ogni corda degli 8 accordi si sente (controllo corda per corda)', 'Almeno 40 cambi al minuto Sol ↔ Do e Sol ↔ Re', 'Schema giù-giù-su-su-giù-su a 80 bpm per 2 minuti senza perdere il tempo', 'Una canzone completa dall\'inizio alla fine senza fermarti'] } },
       { t: 'Barré e pentatonica', g: 'Il Fa barré completo, la scala pentatonica, i primi assoli e il fingerpicking.' },
       { t: 'Ritmi e generi', g: 'Pop, rock, ballad, reggae: ritmi tipici e cambi in velocità.' },
       { t: 'Barré mobili', g: 'Forme Mi e La: ogni accordo in ogni tonalità.' },
@@ -365,7 +383,7 @@ window.COURSES = (() => {
           intro: 'Mettiamo insieme tutto il modulo. Se qualcosa non ti torna, torna alla lezione corrispondente prima della verifica.',
           blocks: [
             TB([['Argomento', 'Regola in una riga'], ['Present simple', 'he/she/it + -s: she works'], ['Negativa', 'don\'t / doesn\'t + verbo base: he doesn\'t work'], ['Domande', 'Do / Does + soggetto + verbo base: Does he work?'], ['Frequenza', 'prima del verbo, dopo be: I usually…, I\'m never…'], ['Tempo', 'at ore · on giorni · in periodi'], ['Wh-', 'Where / What time / How often + do/does…']]),
-            SAY('My name is Federico. I live in Italy and I have two part-time jobs.', 'Mi chiamo Federico. Vivo in Italia e ho due lavori part-time.'), SAY('I usually get up at seven and I go to the gym three times a week.', 'Di solito mi alzo alle sette e vado in palestra tre volte a settimana.'), SAY('In the evening I practise the piano or the guitar.', 'La sera mi esercito al pianoforte o alla chitarra.'),
+            SAY('My name is {name}. I live in Italy and I have two part-time jobs.', 'Mi chiamo {name}. Vivo in Italia e ho due lavori part-time.'), SAY('I usually get up at seven and I go to the gym three times a week.', 'Di solito mi alzo alle sette e vado in palestra tre volte a settimana.'), SAY('In the evening I practise the piano or the guitar.', 'La sera mi esercito al pianoforte o alla chitarra.'),
             EX('Correggi gli errori', 'Trova e correggi: "She work in a shop. She don\'t like it. Do she want a new job? She go always to work at 8."', { min: 5 }),
             EX('Ripeti le lezioni deboli', 'Riguarda i controlli delle lezioni dove hai sbagliato di più e rifai gli esercizi.', { min: 8 })
           ],
@@ -374,12 +392,12 @@ window.COURSES = (() => {
           intro: 'Ultima lezione del modulo: prepari una presentazione di te di un minuto. È la prova che sai usare quello che hai imparato.',
           blocks: [
             P('Una buona presentazione ha 4 parti: **chi sei** (name, where you live), **lavoro** (what you do), **giornata tipo** (when, how often), **passioni** (what you like, what you study).', 'La struttura'),
-            SAY('Hi, I\'m Federico. I live in Italy.', 'Ciao, sono Federico. Vivo in Italia.'), SAY('I work in sales and marketing. I\'m in charge of customers.', 'Lavoro nelle vendite e nel marketing. Mi occupo dei clienti.'), SAY('On weekdays I get up at seven. I usually go to the gym in the evening.', 'Nei giorni feriali mi alzo alle sette. Di solito vado in palestra la sera.'), SAY('I love music: I play the guitar and I\'m learning the piano. I study English three times a week.', 'Amo la musica: suono la chitarra e sto imparando il pianoforte. Studio inglese tre volte a settimana.'),
+            SAY('Hi, I\'m {name}. I live in Italy.', 'Ciao, sono {name}. Vivo in Italia.'), SAY('I work in sales and marketing. I\'m in charge of customers.', 'Lavoro nelle vendite e nel marketing. Mi occupo dei clienti.'), SAY('On weekdays I get up at seven. I usually go to the gym in the evening.', 'Nei giorni feriali mi alzo alle sette. Di solito vado in palestra la sera.'), SAY('I love music: I play the guitar and I\'m learning the piano. I study English three times a week.', 'Amo la musica: suono la chitarra e sto imparando il pianoforte. Studio inglese tre volte a settimana.'),
             TIP('"I\'m learning" è il present continuous: lo studiamo nel prossimo modulo. Per ora usalo come frase fatta.'),
             EX('Scrivi la tua presentazione', 'Scrivi la tua versione, 8-10 frasi, con le 4 parti.', { min: 8 }),
             EX('Un minuto, ad alta voce', 'Dilla ad alta voce cronometrandoti: un minuto senza leggere. Registrati e riascoltati.', { min: 5 })
           ],
-          check: [M('Per dire che lavoro fai usi…', ['I work in… / I\'m a…', 'I am working usually…', 'My work is do…'], 0), M('Quale è corretta?', ['I go to the gym usually in the evening.', 'I usually go to the gym in the evening.', 'I usually am go to the gym.'], 1), F('I study English three ___ a week.', 'times'), M('"Hi, I\'m Federico" è…', ['una presentazione informale', 'una domanda', 'una frase negativa'], 0)] }
+          check: [M('Per dire che lavoro fai usi…', ['I work in… / I\'m a…', 'I am working usually…', 'My work is do…'], 0), M('Quale è corretta?', ['I go to the gym usually in the evening.', 'I usually go to the gym in the evening.', 'I usually am go to the gym.'], 1), F('I study English three ___ a week.', 'times'), M('"Hi, I\'m {name}" è…', ['una presentazione informale', 'una domanda', 'una frase negativa'], 0)] }
       ],
         test: { quiz: [M('She ___ to work by bus.', ['go', 'goes', 'going'], 1), M('___ you like coffee?', ['Do', 'Does', 'Are'], 0), M('He ___ work on Sundays.', ['don\'t', 'doesn\'t', 'isn\'t'], 1), M('Quale è corretta?', ['I never am late.', 'I am never late.', 'Never I am late.'], 1), M('The meeting is ___ Monday.', ['at', 'on', 'in'], 1), M('We have dinner ___ 8 o\'clock.', ['in', 'on', 'at'], 2), M('My birthday is ___ June.', ['at', 'on', 'in'], 2), M('"How often do you go to the gym?"', ['Twice a week.', 'Yes, I go.', 'In the gym.'], 0), M('My brother ___ TV every evening.', ['watchs', 'watches', 'watching'], 1), M('Where ___ your sister live?', ['do', 'does', 'is'], 1), M('Does he like jazz? — No, he ___.', ['don\'t', 'doesn\'t', 'not'], 1), M('"A quarter past nine" è…', ['8:45', '9:15', '9:45'], 1), F('She ___ (study) Spanish.', 'studies'), F('I ___ (non) live in Rome. (contratta)', 'don\'t|do not|dont'), F('What ___ do you start work? — At nine.', 'time')] } },
       { t: 'Present continuous, can, there is', g: 'Descrivere cosa succede ora, la casa, i negozi, le tue abilità.' },
@@ -389,5 +407,22 @@ window.COURSES = (() => {
       { t: 'Verso il B1', g: 'Conversazioni pratiche, email, ascolti autentici.' }
     ]
   };
+
+  /* Percorso stile Duolingo: una tappa per lezione di Emma. Frasi [inglese, italiano] e parole [inglese, italiano].
+     Gli esercizi (tessere, ascolto, coppie, scelta, scrittura, pronuncia) li genera Atlas da qui. */
+  inglese.duo = { skills: [
+    { id: 's1', t: 'Present simple', lesson: 'e1', sents: [['I work in an office.', 'Lavoro in un ufficio.'], ['She lives in Milan.', 'Lei vive a Milano.'], ['He drinks coffee every morning.', 'Lui beve caffè ogni mattina.'], ['We live in Italy.', 'Viviamo in Italia.'], ['My brother watches TV.', 'Mio fratello guarda la TV.'], ['He has two cats.', 'Lui ha due gatti.'], ['They work from home.', 'Loro lavorano da casa.'], ['She studies English.', 'Lei studia inglese.']], words: [['work', 'lavorare'], ['live', 'vivere'], ['drink', 'bere'], ['watch', 'guardare'], ['study', 'studiare'], ['have', 'avere']] },
+    { id: 's2', t: 'La routine', lesson: 'e2', sents: [['I get up at seven.', 'Mi alzo alle sette.'], ['I have breakfast at home.', 'Faccio colazione a casa.'], ['She has a shower in the morning.', 'Lei fa la doccia la mattina.'], ['I go to work by car.', 'Vado al lavoro in macchina.'], ['We have lunch at one.', 'Pranziamo all\'una.'], ['He gets home at six.', 'Lui arriva a casa alle sei.'], ['I go to bed at eleven.', 'Vado a letto alle undici.']], words: [['wake up', 'svegliarsi'], ['get up', 'alzarsi'], ['have breakfast', 'fare colazione'], ['have lunch', 'pranzare'], ['go to bed', 'andare a letto'], ['get home', 'arrivare a casa'], ['cook dinner', 'preparare la cena'], ['relax', 'rilassarsi']] },
+    { id: 's3', t: 'La giornata di Tom', lesson: 'e3', sents: [['Tom works in a bank.', 'Tom lavora in una banca.'], ['He goes to work by train.', 'Va al lavoro in treno.'], ['Work starts at nine.', 'Il lavoro inizia alle nove.'], ['He cooks dinner in the evening.', 'Prepara la cena la sera.'], ['He plays the guitar.', 'Suona la chitarra.'], ['He has a quick breakfast.', 'Fa una colazione veloce.']], words: [['bank', 'banca'], ['train', 'treno'], ['evening', 'sera'], ['quick', 'veloce'], ['guitar', 'chitarra']] },
+    { id: 's4', t: 'Don\'t e doesn\'t', lesson: 'e4', sents: [['I don\'t drink coffee.', 'Non bevo caffè.'], ['She doesn\'t work on Saturdays.', 'Lei non lavora il sabato.'], ['We don\'t live in the city centre.', 'Non viviamo in centro.'], ['They don\'t speak German.', 'Loro non parlano tedesco.'], ['My father doesn\'t drive.', 'Mio padre non guida.'], ['He doesn\'t like fish.', 'A lui non piace il pesce.']], words: [['speak', 'parlare'], ['drive', 'guidare'], ['like', 'piacere'], ['German', 'tedesco'], ['fish', 'pesce']] },
+    { id: 's5', t: 'Le domande', lesson: 'e5', sents: [['Do you like jazz?', 'Ti piace il jazz?'], ['Does she speak French?', 'Lei parla francese?'], ['Do they live near you?', 'Abitano vicino a te?'], ['Does your wife work?', 'Tua moglie lavora?'], ['Do you work at the weekend?', 'Lavori nel fine settimana?'], ['Does he play the piano?', 'Lui suona il pianoforte?']], words: [['near', 'vicino'], ['weekend', 'fine settimana'], ['French', 'francese'], ['wife', 'moglie'], ['piano', 'pianoforte']] },
+    { id: 's6', t: 'Il lavoro', lesson: 'e6', sents: [['What do you do?', 'Che lavoro fai?'], ['I work in sales.', 'Lavoro nelle vendite.'], ['I have two part-time jobs.', 'Ho due lavori part-time.'], ['I have a meeting with a client.', 'Ho una riunione con un cliente.'], ['The deadline is on Friday.', 'La scadenza è venerdì.'], ['My colleague is very nice.', 'Il mio collega è molto simpatico.']], words: [['colleague', 'collega'], ['meeting', 'riunione'], ['client', 'cliente'], ['deadline', 'scadenza'], ['company', 'azienda'], ['office', 'ufficio']] },
+    { id: 's7', t: 'Quanto spesso', lesson: 'e7', sents: [['I always have breakfast at home.', 'Faccio sempre colazione a casa.'], ['She is usually tired on Fridays.', 'Il venerdì di solito è stanca.'], ['We sometimes go out for dinner.', 'A volte usciamo a cena.'], ['He never drinks coffee after six.', 'Non beve mai caffè dopo le sei.'], ['I often go to the gym.', 'Vado spesso in palestra.'], ['I am never late.', 'Non sono mai in ritardo.']], words: [['always', 'sempre'], ['usually', 'di solito'], ['often', 'spesso'], ['sometimes', 'a volte'], ['never', 'mai'], ['rarely', 'raramente']] },
+    { id: 's8', t: 'At, on, in', lesson: 'e8', sents: [['The meeting is on Monday.', 'La riunione è lunedì.'], ['I start work at nine.', 'Inizio a lavorare alle nove.'], ['My birthday is in June.', 'Il mio compleanno è a giugno.'], ['I read in the evening.', 'Leggo la sera.'], ['I don\'t work at the weekend.', 'Non lavoro nel fine settimana.'], ['We go on holiday in August.', 'Andiamo in vacanza ad agosto.']], words: [['Monday', 'lunedì'], ['June', 'giugno'], ['birthday', 'compleanno'], ['holiday', 'vacanza'], ['August', 'agosto']] },
+    { id: 's9', t: 'Che ore sono?', lesson: 'e9', sents: [['What time is it?', 'Che ore sono?'], ['It\'s half past seven.', 'Sono le sette e mezza.'], ['It\'s a quarter to nine.', 'Sono le nove meno un quarto.'], ['What time do you finish work?', 'A che ora finisci di lavorare?'], ['I finish work at six.', 'Finisco di lavorare alle sei.'], ['The train leaves at ten.', 'Il treno parte alle dieci.']], words: [['half', 'mezzo'], ['quarter', 'quarto'], ['o\'clock', 'in punto'], ['leave', 'partire'], ['finish', 'finire']] },
+    { id: 's10', t: 'Dove, quando, perché', lesson: 'e10', sents: [['Where do you live?', 'Dove vivi?'], ['Where does your brother work?', 'Dove lavora tuo fratello?'], ['How often do you play the guitar?', 'Quanto spesso suoni la chitarra?'], ['Why do you study English?', 'Perché studi inglese?'], ['When does the shop open?', 'Quando apre il negozio?'], ['I play twice a week.', 'Suono due volte a settimana.']], words: [['where', 'dove'], ['when', 'quando'], ['why', 'perché'], ['how often', 'quanto spesso'], ['twice', 'due volte'], ['shop', 'negozio']] },
+    { id: 's11', t: 'Ripasso', lesson: 'e11', sents: [['She works in a shop.', 'Lei lavora in un negozio.'], ['She doesn\'t like it.', 'Non le piace.'], ['Does she want a new job?', 'Lei vuole un nuovo lavoro?'], ['She always goes to work at eight.', 'Lei va sempre al lavoro alle otto.'], ['I don\'t like it.', 'Non mi piace.']], words: [['want', 'volere'], ['new', 'nuovo'], ['job', 'lavoro']] },
+    { id: 's12', t: 'Presentati', lesson: 'e12', sents: [['Hi, I\'m {name}.', 'Ciao, sono {name}.'], ['I live in Italy.', 'Vivo in Italia.'], ['I work in sales and marketing.', 'Lavoro nelle vendite e nel marketing.'], ['I usually go to the gym in the evening.', 'Di solito vado in palestra la sera.'], ['I play the guitar.', 'Suono la chitarra.'], ['I study English three times a week.', 'Studio inglese tre volte a settimana.']], words: [['learn', 'imparare'], ['music', 'musica'], ['love', 'amare']] }
+  ] };
   return { piano, chitarra, inglese, CHORDS };
 })();
