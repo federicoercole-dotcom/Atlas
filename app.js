@@ -543,13 +543,13 @@ function authErr(e){const m=(e&&e.message)||'';
 /* ================= viste ================= */
 function draw(){
   const app=S.phase==='app';
-  document.getElementById('nav').hidden=!app;document.getElementById('fab').hidden=!app;
+  document.getElementById('nav').hidden=!app;
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
-  let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=html;
+  let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   document.getElementById('nav').innerHTML=navHtml();
   if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}
@@ -591,8 +591,8 @@ const backNav=(kick,title)=>`<header class="top"><button class="ib" data-go="alt
 
 /* ================= V4.1 · Atlas: macroaree ================= */
 const AREAS={
-  fin:{name:'Finanze',tabs:[['oggi','Oggi','sun'],['movimenti','Movimenti','list'],['piano','Piano','gauge'],['consulente','Consulente','bars']]},
-  ag:{name:'Agenda',tabs:[['agenda','Oggi','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
+  fin:{name:'Finanze',tabs:[['oggi','Riepilogo','sun'],['movimenti','Movimenti','list'],['piano','Piano','gauge'],['consulente','Consulente','bars']]},
+  ag:{name:'Agenda',tabs:[['agenda','Giornata','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
   casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]}};
 const HOME_TABS=[['home','Home','orbit'],['oggi','Finanze','coin'],['agenda','Agenda','cal'],['casa','Casa','house'],['altro','Altro','dots']];
 const NI={vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
@@ -610,9 +610,13 @@ const NI={vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 
   play:'<path d="M7 4.5v15l13-7.5z"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
 const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NI[k]||''}</svg>`;
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
-function navHtml(){const ar=areaOf(S.view),tabs=ar==='home'?HOME_TABS:[['home','Home','orbit'],...AREAS[ar].tabs];
-  const sec=['xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom','xvoce'].includes(S.view)?'altro':S.view==='cinv'?'casa':S.view;
-  return tabs.map(([v,l,ic])=>`<button data-go="${v}" class="${v===sec?'on':''}${v==='home'&&ar!=='home'?' homebtn':''}"${v===sec?' aria-current="page"':''}>${ico(ic)}${l}</button>`).join('')}
+const SET_VIEWS=['altro','xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom','xvoce'];
+function navHtml(){const ar=areaOf(S.view),cur=SET_VIEWS.includes(S.view)?'set':S.view==='home'?'home':ar;S.lastTab=S.lastTab||{};if(AREAS[ar]&&S.view!=='home')S.lastTab[ar]=S.view;
+  const it=[['home','home','Home','orbit'],['fin',S.lastTab.fin||'oggi','Finanze','coin'],null,['ag',S.lastTab.ag||'agenda','Agenda','cal'],['casa',S.lastTab.casa||'casa','Casa','house']];
+  return it.map(x=>x?`<button data-go="${x[1]}" class="${x[0]===cur?'on':''}"${x[0]===cur?' aria-current="page"':''}>${ico(x[3])}${x[2]}</button>`:`<button class="navplus" id="fab" data-plus="1" aria-label="${plusLabel()}"><span>+</span></button>`).join('')}
+function plusLabel(){const ar=areaOf(S.view);return ar==='ag'?(S.view==='agtodo'?'Nuova attività':'Nuovo impegno'):ar==='casa'?'Aggiungi alla casa':ar==='fin'?'Nuovo movimento':'Aggiungi'}
+/* linguette dell'area, in alto */
+function subtabsHtml(){const ar=areaOf(S.view);if(!AREAS[ar]||S.view==='cinv')return '';const nm=userName();return `<div class="subtabs" role="navigation" aria-label="${AREAS[ar].name}"><span class="st-in">${AREAS[ar].tabs.map(([v,l])=>`<button data-go="${v}" class="${v===S.view?'on':''}"${v===S.view?' aria-current="page"':''}>${l}</button>`).join('')}</span><button class="st-av" data-go="altro" aria-label="Altro e impostazioni">${esc((nm||'A')[0].toUpperCase())}</button></div>`}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
 const inDays=n=>n<0?(n===-1?'da ieri':'da '+(-n)+' giorni'):n===0?'oggi':n===1?'domani':'tra '+n+' giorni';
 const itemsOf=k=>[...S.items.values()].filter(i=>i._k===k);
@@ -687,7 +691,7 @@ function homeBrief(){const out=[],t=todayStr(),hm=nowHM();
   for(const i of itemsOf('inv')){const w=warrantyEnd(i);if(!w)continue;const n=daysTo(w);if(n>=0&&n<=30)out.push({area:'casa',p:5,tone:'info',ic:'alert',t:`Garanzia in scadenza: ${esc(i.name)}`,s:`Finisce ${inDays(n)}: se qualcosa non va, fallo controllare ora.`,go:'cinv'})}
   for(const u of itemsOf('util')){if(!UTIL_KINDS[u.kind]?.[2])continue;const l=(u.readings||[]).slice().sort((a,b)=>b.d.localeCompare(a.d))[0];if(!l||daysTo(l.d)<-35)out.push({area:'casa',p:6,tone:'info',ic:'bolt',t:`Lettura ${esc(u.name)}`,s:l?`L'ultima è del ${shortDate(l.d)}: bastano 10 secondi.`:'Registra la prima lettura del contatore.',btn:['reading',u.id,'Registra']})}
   return out.sort((a,b)=>a.p-b.p)}
-const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa'};
+const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa',set:'Sicurezza'};
 function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} rise" style="--i:${i}"${x.go?` data-go="${x.go}" role="link" tabindex="0"`:''}><span class="bic a-${x.area}" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]||NI[x.ic]||''}</svg></span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')}
 
 /* ---------- Home ---------- */
@@ -742,6 +746,10 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 8. scadenza con importo entro 5 giorni: quanto hai sui conti */
   {const TA=trueAvailable();for(const x of S.settings.deadlines||[]){if(!x.amount)continue;const n=daysTo(x.date);if(n<0||n>5)continue;
     const ok=TA&&!TA.incomplete?TA.value>=x.amount:null;out.push({key:'dlm:'+x.id+':'+x.date,area:'fin',ic:'coin',tone:ok===false?'bad':'info',p:ok===false?0:3,t:`${x.name}: ${eur0(x.amount)} ${dayName(x.date)}`,s:ok===null?'Controlla che sul conto ci siano i soldi.':ok?'Ci sono abbastanza soldi liberi sui conti.':'Non hai abbastanza soldi liberi: sposta qualcosa o rimanda spese.',acts:[['Ok',{do:'mute',days:30}]]})}}
+  /* 9. backup mensile: la difesa contro cancellazioni o perdita del telefono */
+  {const lb=ls.get('lastBackup'),n=lb?-daysTo(lb):null;if(S.items.size+S.tx.size>0&&(n===null||n>=30))
+    out.push({key:'backup:'+(lb||'mai')+':'+t.slice(0,7),area:'set',ic:'box',tone:n===null||n>=45?'warn':'info',p:n===null||n>=45?1:3,t:n===null?'Non hai ancora un backup':`L'ultimo backup è di ${n} giorni fa`,
+      s:'Un file cifrato con tutti i tuoi dati: ti protegge se qualcuno cancella i dati o perdi il telefono. Salvalo in File o iCloud.',acts:[['Scarica il backup ora',{do:'backup'}],['Tra una settimana',{do:'mute',days:7}]]})}
   return out}
 function brainList(){const d=brainRec().d||{},t=todayStr();return brainRules().filter(x=>!(d[x.key]&&d[x.key]>=t)).sort((a,b)=>a.p-b.p)}
 async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)return;const a=x.acts[i][1];
@@ -753,7 +761,8 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
   if(a.do==='openev'){openForm('ev',a.id);return}
   if(a.do==='agday'){S.agDay=a.date;go('agenda');return}
-  if(a.do==='go'){go(a.view);return}}
+  if(a.do==='go'){go(a.view);return}
+  if(a.do==='backup'){await backupExport();return}}
 function brainCards(list){return list.map((x,i)=>`<div class="bcard br ${x.tone} rise" style="--i:${i}"><span class="bic a-${x.area}" aria-hidden="true">${ico(x.ic)}</span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${esc(x.t)}</b><span>${esc(x.s)}</span></div>
   <div class="bbtn">${x.acts.map((a,j)=>`<button class="btn sm${j===0?' pri':''}" data-act="brain" data-v="${esc(x.key)}" data-n="${j}">${esc(a[0])}</button>`).join('')}</div></div>`).join('')}
 
@@ -1042,7 +1051,7 @@ casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
    ${utils.length?`<section class="panel rise" style="--i:3"><h2>Consumi <button class="lnk" data-go="cute">Utenze</button></h2>${utils.map(u=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro;return `<button class="tx" data-go="cute"><span class="ic a-casa">${ico(k[1])}</span><span><span class="t1">${esc(u.name)}</span><span class="t2">${s2.avg!==undefined?fmtQ(s2.avg,2)+' '+(u.unit||k[2])+'/giorno':s2.last?'1 lettura':'nessuna lettura'}</span></span><span class="am">${s2.trend!==null&&s2.trend!==undefined?`<span class="tag ${s2.trend>10?'bad':s2.trend<-5?'good':''}">${s2.trend>0?'+':''}${s2.trend}%</span>`:''}</span></button>`}).join('')}</section>`:''}
    <section class="panel rise" style="--i:4"><h2>Inventario e garanzie <button class="lnk" data-go="cinv">Apri</button></h2><p style="margin:0;font-size:15px">${inv.length?`${inv.length} ${inv.length===1?'oggetto':'oggetti'} registrati${wsoon.length?` · <b>${wsoon.length}</b> con garanzia in scadenza entro 90 giorni`:''}.`:'Registra elettrodomestici e dispositivi: ti avviso prima che scada la garanzia (in Italia di norma 24 mesi).'}</p></section>`},
 cman(){const cm=itemsOf('maint').map(m=>({m,st:maintState(m)})).sort((a,b)=>(a.m.last?0:1)-(b.m.last?0:1)||a.st.n-b.st.n);
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Manutenzioni</h1><button class="ib" data-act="form" data-k="maint" aria-label="Nuova">+</button></header>
+  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa · manutenzioni</span>Interventi</h1><button class="ib" data-act="form" data-k="maint" aria-label="Nuova">+</button></header>
    ${cm.length?`<section class="panel rise" style="--i:0">${cm.map(x=>maintRow(x.m,true)).join('')}</section>`:'<p class="empty">Nessuna manutenzione. Usa "Configura" in Panoramica per partire dai suggerimenti.</p>'}
    <p class="note">Tocca "Fatto" quando la completi: la prossima data si calcola da sola. Tocca il nome per modificare frequenza e note.</p>`},
 cute(){const us=itemsOf('util');
@@ -1285,17 +1294,17 @@ piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
     <tr class="tot"><td>Non assegnato</td><td class="num" style="${free<0?'color:var(--bad)':''}">${eur(free)}</td></tr></table>
     <p class="note">${free<0?'Stai pianificando più di quanto entra: abbassa qualche tetto o allunga un obiettivo.':incP?'Ogni euro non assegnato tende a sparire: destinalo a un obiettivo o al fondo emergenza.':'Aggiungi lo stipendio tra le voci ricorrenti (Altro → Voci ricorrenti).'}${st.extraInc?` Questo mese hai ricevuto ${eur(st.extraInc)} di mensilità aggiuntiva: il consulente ti suggerisce dove metterla.`:''}</p></section>
    ${fold('ptetti','Tetti per categoria <small>al mese</small>',rows+'<p class="note">Lascia vuoto per nessun tetto. Accantonamenti e rate dei debiti sono gestiti a parte.</p>',true)}
-   ${fold('pfondi','Accantonamenti <small>spese annuali</small>',(funds||'<p class="empty">Assicurazione auto, bollo, regali di Natale, manutenzioni: dividi la spesa annuale in quote mensili e non arriva più come una sorpresa.</p>')+'<button class="btn sm" data-act="form" data-k="fund" style="margin-top:8px">+ Nuovo accantonamento</button>',true)}
+   ${fold('pfondi','Accantonamenti <small>spese annuali</small>',(funds||'<p class="empty">Assicurazione auto, bollo, regali di Natale, manutenzioni: dividi la spesa annuale in quote mensili e non arriva più come una sorpresa.</p>')+'<button class="btn sm" data-act="form" data-k="fund" style="margin-top:8px">+ Nuovo accantonamento</button>',false)}
    ${fold('pemer','Fondo emergenza',`<p style="margin:0;font:600 26px Fraunces,Georgia,serif" class="num">${eur(emerValue())}</p><p class="note">${s.emergencyAcc?'Collegato al conto <b>'+esc(accName(s.emergencyAcc))+'</b>: si aggiorna da solo.'+dupNote(s.emergencyAcc):'Inserito a mano. Collegalo a un conto risparmio per non aggiornarlo più.'}</p><button class="btn sm" data-act="form" data-k="emer" style="margin-top:8px">Modifica</button>`,false)}
    ${fold('pobi','Obiettivi',(g.length?g.map(x=>{const sv=goalSaved(x),p=x.target?Math.min(1,sv/x.target):0,q=goalQuota(x),n=monthsTo(x.deadline);
      return `<div class="goal"><div class="gh"><span>${esc(x.name)}</span><span class="num">${eur0(sv)} / ${eur0(x.target)}</span></div>
      <p>${sv>=x.target?'Obiettivo raggiunto.':n?`Metti da parte <b class="num">${eur(q)}</b> al mese per ${n} ${n===1?'mese':'mesi'}.`:'Nessuna scadenza.'}${x.acc?' · sul conto '+esc(accName(x.acc))+dupNote(x.acc):''}</p>
      <div class="bar" style="margin-bottom:10px"><div style="width:${(p*100).toFixed(1)}%;background:var(--good)"></div></div>
-     <div class="btns"><button class="btn sm pri" data-act="${x.acc?'goalgiro':'form'}" data-k="contrib" data-id="${x.id}">+ Versa</button><button class="btn sm" data-act="form" data-k="goal" data-id="${x.id}">Modifica</button></div></div>`}).join(''):'<p class="empty">Dai un nome e una cifra a quello per cui risparmi: l\'app calcola la quota mensile.</p>')+'<button class="btn sm" data-act="form" data-k="goal" style="margin-top:8px">+ Nuovo obiettivo</button>',true)}
+     <div class="btns"><button class="btn sm pri" data-act="${x.acc?'goalgiro':'form'}" data-k="contrib" data-id="${x.id}">+ Versa</button><button class="btn sm" data-act="form" data-k="goal" data-id="${x.id}">Modifica</button></div></div>`}).join(''):'<p class="empty">Dai un nome e una cifra a quello per cui risparmi: l\'app calcola la quota mensile.</p>')+'<button class="btn sm" data-act="form" data-k="goal" style="margin-top:8px">+ Nuovo obiettivo</button>',false)}
    ${fold('pscad','Scadenze <small>bollo, tasse, rinnovi</small>',deadlinesBody(),(s.deadlines||[]).length>0)}
    ${fold('pdebiti','Debiti e finanziamenti',(debtsH||'<p class="empty">Nessun debito registrato. Se hai un finanziamento, rate o una carta revolving, inseriscili: l\'app calcola quando finiscono e quanto costano.</p>')+'<button class="btn sm" data-act="form" data-k="debt" style="margin-top:8px">+ Nuovo debito</button>',debts.length>0)}`},
 
-consulente(){return monthNav('Consulente')+advisorView()},
+consulente(){return monthNav('Consulente')+advisorCompact()},
 
 opportunita(){return oppView()},
 
@@ -1602,6 +1611,21 @@ function analyze(){
   const proj12=saving*12;
   return {score:Math.round(score),comp,I,income,exp,need,want,saving,rate,partial,cm6,emMonths,proj12,avoidM,hidden}}
 
+
+/* Consulente compatto: "In breve" in cima (punteggio + 3 azioni), tutto il resto a scomparsa */
+function advisorCompact(){const A=analyze(),sc=A.score,lbl={alta:'Priorità',media:'Attenzione',info:'Spunto',ok:'Bene'};
+  const verdict=sc>=75?'Situazione solida':sc>=50?'Buona base, margini di miglioramento':sc>=30?'Da sistemare':'Situazione fragile';
+  const top=A.I.filter(x=>x.sev!=='ok').slice(0,3);
+  const tpl=document.createElement('template');tpl.innerHTML=advisorView();
+  tpl.content.querySelectorAll('.comp > div').forEach(r=>{const v=r.querySelector('.num');if(v&&/^-?\d+%$/.test(v.textContent.trim())&&Math.abs(parseInt(v.textContent))>100){v.textContent='n.d.';v.title='Dati insufficienti: registra le entrate del mese'}});
+  let i=0;for(const sec of [...tpl.content.children].filter(e=>e.matches('section.panel'))){const h=[...sec.children].find(e=>e.tagName==='H2');if(!h)continue;const key='adv'+(i++);
+    const d=document.createElement('details');d.className='panel fold';d.dataset.fold=key;if(ls.get('fold.'+key)==='1')d.open=true;
+    const sm=document.createElement('summary');sm.appendChild(h);const fb=document.createElement('div');fb.className='fb';while(sec.firstChild)fb.appendChild(sec.firstChild);d.append(sm,fb);sec.replaceWith(d)}
+  const box=document.createElement('div');box.appendChild(tpl.content.cloneNode(true));
+  const col=sc>=75?'var(--good)':sc>=50?'var(--warn)':'var(--bad)';
+  return `<section class="panel adv-top"><div class="adv-h"><span class="adv-sc num" style="border-color:${col};color:${col}">${sc}</span><div><em>Salute finanziaria</em><b>${verdict}</b></div></div>
+    ${top.length?`<p class="adv-k">Le ${top.length===1?'cosa':top.length+' cose'} da fare questo mese</p>`+top.map((x,j)=>`<div class="ins adv-i"><div class="h"><span class="pill ${x.sev}">${j+1}</span><span>${x.title}</span></div><div class="act">${x.action}</div></div>`).join(''):'<p class="adv-k">Niente di urgente: continua così.</p>'}
+    <p class="note" style="margin:6px 0 0">I dettagli e il perché di ogni consiglio sono qui sotto, a scomparsa.</p></section>`+box.innerHTML}
 function advisorView(){const A=analyze();const sc=A.score;const R=54,C=2*Math.PI*R;const col=sc>=75?'var(--good)':sc>=50?'var(--warn)':'var(--bad)';
   const verdict=sc>=75?'Situazione solida':sc>=50?'Buona base, margini di miglioramento':sc>=30?'Da sistemare':'Situazione fragile';
   const ms=[];for(let i=5;i>=0;i--)ms.push(stats(addM(S.ym,-i)));const mx=Math.max(1,...ms.map(d=>Math.max(d.inc,d.exp)));
@@ -1617,8 +1641,8 @@ function advisorView(){const A=analyze();const sc=A.score;const R=54,C=2*Math.PI
   <section class="panel"><h2>Entrate e uscite <small>6 mesi</small></h2><div class="chart">${ms.map(d=>`<div class="col ${d.ym===S.ym?'cur':''}"><div class="bars"><div class="bi" style="height:${(d.inc/mx*100).toFixed(1)}%"></div><div class="be" style="height:${(d.exp/mx*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(d.ym,true)}</div></div>`).join('')}</div>
    <div class="legend"><span><i style="background:var(--blush)"></i>Entrate</span><span><i style="background:var(--sage)"></i>Uscite</span></div>
    <table class="sumtable" style="margin-top:12px">${ms.slice().reverse().map(d=>{const s=d.inc-d.exp;return `<tr><td>${mLabel(d.ym,true)} ${d.ym.slice(0,4)}</td><td class="num">${d.tx.length?`<span style="${s<0?'color:var(--bad)':''}">${eur(s)}</span> <small style="color:var(--muted)">${d.inc?pct(s,d.inc)+'%':''}</small>`:'<span style="color:var(--muted)">nessun dato</span>'}</td></tr>`}).join('')}</table></section>
-  <section class="panel"><h2>Categorie vs mese prima</h2>${(()=>{const a=ms[5],b=ms[4];const r=cats('exp').map(c=>({c,x:a.byCat[c.id]||0,y:b.byCat[c.id]||0})).filter(o=>o.x||o.y).sort((p,q)=>(q.x-q.y)-(p.x-p.y));
-    return r.length?r.map(({c,x,y})=>{const d=x-y;return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num">${eur(x)} <span class="delta ${d>0?'up':d<0?'dn':''}">${d>0?'▲':d<0?'▼':'='} ${d?eur(Math.abs(d)):''}</span></div></div>`}).join(''):'<p class="empty">Nessun dato da confrontare.</p>'})()}</section>
+  <section class="panel"><h2>Categorie: questo mese e il precedente</h2>${(()=>{const a=ms[5],b=ms[4];const r=cats('exp').map(c=>({c,x:a.byCat[c.id]||0,y:b.byCat[c.id]||0})).filter(o=>o.x||o.y).sort((p,q)=>(q.x-q.y)-(p.x-p.y));
+    return r.length?r.map(({c,x,y})=>{const d=x-y;return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num"><b>${eur0(x)}</b> <small class="mut">prima ${eur0(y)}</small> <span class="delta ${d>0?'up':d<0?'dn':''}">${d>0?'▲':d<0?'▼':'='}${d?' '+eur0(Math.abs(d)):''}</span></div></div>`}).join(''):'<p class="empty">Nessun dato da confrontare.</p>'})()}</section>
   ${yearPanel()}${netWorthPanel()}${detrPanel()}
   <p class="note" style="padding:0 6px">Indicazioni automatiche basate su regole di pianificazione diffuse (risparmio ≥20%, fondo emergenza 3–6 mesi di spese essenziali, 50/30/20). Non sono consulenza finanziaria regolamentata né consigli di investimento.</p>`}
 
@@ -1978,7 +2002,7 @@ document.addEventListener('click',e=>{
 });
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
 sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}if(F&&F.k==='acc'&&e.target.id==='f2'){const b=document.getElementById('ccbox');if(b)b.hidden=e.target.value!=='credito'}});
-document.getElementById('fab').addEventListener('click',()=>{const ar=areaOf(S.view);
+document.getElementById('nav').addEventListener('click',e=>{if(!e.target.closest('[data-plus]'))return;e.stopPropagation();const ar=areaOf(S.view);
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
   else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
   else if(ar==='home')quickSheet();else openEntry()});
@@ -2018,7 +2042,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.14-1';
+const APP_V='2026.12.14-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
