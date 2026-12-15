@@ -29,7 +29,7 @@ window.COURSES = (() => {
           blocks: [
             P('I tasti neri sono divisi in **gruppi di due e di tre**, che si ripetono per tutta la tastiera. È la tua mappa: grazie a loro trovi qualunque nota senza contare.', 'Come leggere la tastiera'),
             P('Il **Do** è sempre il tasto bianco **subito a sinistra del gruppo di due tasti neri**. Da un Do al successivo ci sono 7 tasti bianchi: Do, Re, Mi, Fa, Sol, La, Si. Questa distanza si chiama **ottava**.'),
-            KB('C3', 'C5', { C3: 'Do', C4: 'Do', C5: 'Do' }, 'I Do evidenziati. Quello al centro della tastiera si chiama Do centrale (Do4).'),
+            KB('C3', 'C5', { C3: 'Do', C4: 'Do', C5: 'Do' }, 'I Do evidenziati. Quello al centro della tastiera è il Do centrale: qui lo chiamiamo Do4, come nella notazione internazionale (alcuni metodi italiani lo chiamano Do3).'),
             P('Siediti al centro della tastiera, all\'altezza del Do centrale. Gli **avambracci sono paralleli al pavimento**, i gomiti leggermente davanti al busto, le spalle rilassate. Le **dita sono curve**, come se tenessi una pallina da tennis nel palmo: suoni con il polpastrello, non con il piatto del dito.', 'La postura'),
             P('Ogni dito ha un numero, uguale per le due mani: **pollice 1, indice 2, medio 3, anulare 4, mignolo 5**. Sugli spartiti per principianti i numeri sopra le note ti dicono quale dito usare.', 'I numeri delle dita'),
             TB([['Dito', 'Numero'], ['Pollice', '1'], ['Indice', '2'], ['Medio', '3'], ['Anulare', '4'], ['Mignolo', '5']]),
@@ -315,7 +315,7 @@ window.COURSES = (() => {
             EX('Trasforma', 'Prendi le frasi che hai scritto su di te e trasformane 5 in negativa (I live in Rome → I don\'t live in Rome).', { min: 6 }),
             EX('Vero per te?', 'Di\' ad alta voce 5 cose che NON fai mai (I don\'t eat meat, I don\'t watch football…).', { min: 4 })
           ],
-          check: [M('He ___ like fish.', ['don\'t', 'doesn\'t', 'isn\'t'], 1), M('Quale è corretta?', ['She doesn\'t works here.', 'She doesn\'t work here.', 'She don\'t work here.'], 1), F('I ___ (non) speak German. Scrivi la forma contratta.', 'don\'t|do not|dont'), F('My father ___ (non) drive. Forma contratta.', 'doesn\'t|does not|doesnt')] },
+          check: [M('He ___ like fish.', ['don\'t', 'doesn\'t', 'isn\'t'], 1), M('Qual è corretta?', ['She doesn\'t works here.', 'She doesn\'t work here.', 'She don\'t work here.'], 1), F('I ___ (non) speak German. Scrivi la forma contratta.', 'don\'t|do not|dont'), F('My father ___ (non) drive. Forma contratta.', 'doesn\'t|does not|doesnt')] },
         { id: 'e5', t: 'Le domande e le risposte brevi', min: 20,
           intro: 'Fare domande è metà di una conversazione. Lo stesso aiutante di prima, do, va all\'inizio.',
           blocks: [
@@ -347,7 +347,7 @@ window.COURSES = (() => {
             EX('Le tue abitudini', 'Scrivi una frase con ogni avverbio della tabella, sulle tue abitudini reali (I always…, I never…).', { min: 7 }),
             EX('Leggi e ascoltati', 'Leggi le tue 6 frasi ad alta voce. Attenzione alla posizione dell\'avverbio con il verbo be.', { min: 3 })
           ],
-          check: [M('Quale è corretta?', ['I go usually to work by car.', 'I usually go to work by car.', 'Usually I go usually to work.'], 1), M('Quale è corretta?', ['She is always late.', 'She always is late.', 'Always she late.'], 0), M('"A volte" si dice…', ['often', 'sometimes', 'usually'], 1), M('Quale è corretta?', ['I don\'t never smoke.', 'I never smoke.', 'I smoke never.'], 1)] },
+          check: [M('Qual è corretta?', ['I go usually to work by car.', 'I usually go to work by car.', 'Usually I go usually to work.'], 1), M('Qual è corretta?', ['She is always late.', 'She always is late.', 'Always she late.'], 0), M('"A volte" si dice…', ['often', 'sometimes', 'usually'], 1), M('Qual è corretta?', ['I don\'t never smoke.', 'I never smoke.', 'I smoke never.'], 1)] },
         { id: 'e8', t: 'Preposizioni di tempo: at, on, in', min: 20,
           intro: 'In italiano diciamo "alle otto", "lunedì", "a dicembre". In inglese servono tre preposizioni diverse, ma la logica è semplice.',
           blocks: [
@@ -365,7 +365,7 @@ window.COURSES = (() => {
             TB([['Ora', 'Digitale', 'Tradizionale'], ['7:00', 'seven o\'clock', 'seven o\'clock'], ['7:15', 'seven fifteen', 'a quarter past seven'], ['7:30', 'seven thirty', 'half past seven'], ['7:45', 'seven forty-five', 'a quarter to eight']]),
             SAY('What time is it? It\'s half past seven.', 'Che ore sono? Sono le sette e mezza.'), SAY('What time do you start work? At nine o\'clock.', 'A che ora inizi a lavorare? Alle nove.'),
             TIP('Attenzione: "half past seven" sono le 7:30, non le 6:30 come il tedesco "halb acht".'),
-            EX('Dì l\'ora', 'Guarda l\'ora del telefono 5 volte oggi e dilla ad alta voce in inglese, in entrambi i sistemi.', { min: 3 }),
+            EX('Di\' l\'ora', 'Guarda l\'ora del telefono 5 volte oggi e dilla ad alta voce in inglese, in entrambi i sistemi.', { min: 3 }),
             EX('I tuoi orari', 'Rispondi scrivendo: What time do you get up / start work / have lunch / go to bed?', { min: 5 })
           ],
           check: [M('"Half past seven" è…', ['6:30', '7:30', '7:50'], 1), M('"A quarter to nine" è…', ['8:45', '9:15', '9:45'], 0), F('Scrivi 9:30 in inglese (sistema digitale, in lettere): nine ___', 'thirty'), M('Come si chiede l\'ora?', ['What hour is it?', 'What time is it?', 'How time is it?'], 1)] },
@@ -397,9 +397,9 @@ window.COURSES = (() => {
             EX('Scrivi la tua presentazione', 'Scrivi la tua versione, 8-10 frasi, con le 4 parti.', { min: 8 }),
             EX('Un minuto, ad alta voce', 'Dilla ad alta voce cronometrandoti: un minuto senza leggere. Registrati e riascoltati.', { min: 5 })
           ],
-          check: [M('Per dire che lavoro fai usi…', ['I work in… / I\'m a…', 'I am working usually…', 'My work is do…'], 0), M('Quale è corretta?', ['I go to the gym usually in the evening.', 'I usually go to the gym in the evening.', 'I usually am go to the gym.'], 1), F('I study English three ___ a week.', 'times'), M('"Hi, I\'m {name}" è…', ['una presentazione informale', 'una domanda', 'una frase negativa'], 0)] }
+          check: [M('Per dire che lavoro fai usi…', ['I work in… / I\'m a…', 'I am working usually…', 'My work is do…'], 0), M('Qual è corretta?', ['I go to the gym usually in the evening.', 'I usually go to the gym in the evening.', 'I usually am go to the gym.'], 1), F('I study English three ___ a week.', 'times'), M('"Hi, I\'m {name}" è…', ['una presentazione informale', 'una domanda', 'una frase negativa'], 0)] }
       ],
-        test: { quiz: [M('She ___ to work by bus.', ['go', 'goes', 'going'], 1), M('___ you like coffee?', ['Do', 'Does', 'Are'], 0), M('He ___ work on Sundays.', ['don\'t', 'doesn\'t', 'isn\'t'], 1), M('Quale è corretta?', ['I never am late.', 'I am never late.', 'Never I am late.'], 1), M('The meeting is ___ Monday.', ['at', 'on', 'in'], 1), M('We have dinner ___ 8 o\'clock.', ['in', 'on', 'at'], 2), M('My birthday is ___ June.', ['at', 'on', 'in'], 2), M('"How often do you go to the gym?"', ['Twice a week.', 'Yes, I go.', 'In the gym.'], 0), M('My brother ___ TV every evening.', ['watchs', 'watches', 'watching'], 1), M('Where ___ your sister live?', ['do', 'does', 'is'], 1), M('Does he like jazz? — No, he ___.', ['don\'t', 'doesn\'t', 'not'], 1), M('"A quarter past nine" è…', ['8:45', '9:15', '9:45'], 1), F('She ___ (study) Spanish.', 'studies'), F('I ___ (non) live in Rome. (contratta)', 'don\'t|do not|dont'), F('What ___ do you start work? — At nine.', 'time')] } },
+        test: { quiz: [M('She ___ to work by bus.', ['go', 'goes', 'going'], 1), M('___ you like coffee?', ['Do', 'Does', 'Are'], 0), M('He ___ work on Sundays.', ['don\'t', 'doesn\'t', 'isn\'t'], 1), M('Qual è corretta?', ['I never am late.', 'I am never late.', 'Never I am late.'], 1), M('The meeting is ___ Monday.', ['at', 'on', 'in'], 1), M('We have dinner ___ 8 o\'clock.', ['in', 'on', 'at'], 2), M('My birthday is ___ June.', ['at', 'on', 'in'], 2), M('"How often do you go to the gym?"', ['Twice a week.', 'Yes, I go.', 'In the gym.'], 0), M('My brother ___ TV every evening.', ['watchs', 'watches', 'watching'], 1), M('Where ___ your sister live?', ['do', 'does', 'is'], 1), M('Does he like jazz? — No, he ___.', ['don\'t', 'doesn\'t', 'not'], 1), M('"A quarter past nine" è…', ['8:45', '9:15', '9:45'], 1), F('She ___ (study) Spanish.', 'studies'), F('I ___ (non) live in Rome. (contratta)', 'don\'t|do not|dont'), F('What ___ do you start work? — At nine.', 'time')] } },
       { t: 'Present continuous, can, there is', g: 'Descrivere cosa succede ora, la casa, i negozi, le tue abilità.' },
       { t: 'Past simple', g: 'Raccontare il passato: verbi regolari e irregolari più comuni.' },
       { t: 'Il futuro', g: 'going to, will e present continuous per i programmi.' },
