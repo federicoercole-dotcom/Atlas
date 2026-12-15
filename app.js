@@ -365,7 +365,8 @@ function trueAvailable(){const B=balances();if(!B.any)return null;const ym=curYm
   const outside=Math.max(0,fundsReserved()-sav);
   const pend=S.settings.recurring.filter(r=>(r.start||'0000-00')<=ym&&Math.min(r.day,D)>day);
   const nextInc=pend.filter(r=>r.type==='inc').sort((a,b)=>a.day-b.day)[0],until=nextInc?Math.min(nextInc.day,D)-1:D;
-  const pendExp=pend.filter(r=>r.type!=='inc'&&Math.min(r.day,D)<=until).reduce((s,r)=>s+r.amount,0);
+  const lim=ym+'-'+pad(Math.max(day,until)),billPend=billsOpen().filter(b=>b.due<=lim).reduce((s,b)=>s+b.amount,0)+(S.settings.deadlines||[]).filter(x=>x.amount&&x.date>=todayStr()&&x.date<=lim).reduce((s,x)=>s+x.amount,0);
+  const pendExp=pend.filter(r=>r.type!=='inc'&&Math.min(r.day,D)<=until).reduce((s,r)=>s+r.amount,0)+billPend;
   let goalPend=0;for(const g of S.settings.goals){if(!g.acc)continue;const q=goalQuota(g);if(!q)continue;const inM=(S.byM[ym]||[]).filter(t=>t.acc===g.acc&&t.type==='inc'&&isGiro(t)).reduce((s,t)=>s+t.amount,0);goalPend+=Math.max(0,q-inM)}
   const value=spend-outside-pendExp-goalPend,days=Math.max(1,until-day+1);
   return {value,spend,outside,pendExp,goalPend,days,nextInc,until}}
@@ -651,6 +652,7 @@ function agDayNav(d){return `<header class="top"><button class="ib" data-act="ag
 function upcomingDue(days){const out=[],t=todayStr();
   for(const x of S.settings.deadlines||[]){const n=daysTo(x.date);if(n<=days)out.push({d:x.date,t:x.name+(x.amount?' · '+eur0(x.amount):''),a:x.area==='casa'?'casa':'fin',go:x.area==='casa'?'casa':'piano'})}
   for(const m of itemsOf('maint')){const nd=maintNext(m),n=daysTo(nd);if(n<=days)out.push({d:nd,t:m.name,a:'casa',go:'cman'})}
+  for(const b of itemsOf('bill')){if(b.paid||daysTo(b.due)>days)continue;out.push({d:b.due,t:'Bolletta '+billName(b)+' · '+eur(b.amount),a:'casa',go:'cute'})}
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
 
 /* ---------- Casa ---------- */
@@ -683,6 +685,83 @@ function utilStats(u){const r=(u.readings||[]).slice().sort((a,b)=>a.d.localeCom
 const fmtQ=(n,dec)=>n===null||n===undefined||!isFinite(n)?'—':n.toLocaleString('it-IT',{maximumFractionDigits:dec===undefined?1:dec});
 function catSpend12(cat){if(!cat)return null;const from=addM(curYm(),-11);let s=0,months=new Set();for(const t of S.tx.values()){if(t.cat!==cat||t.type!=='exp'||t.date.slice(0,7)<from)continue;s+=t.amount;months.add(t.date.slice(0,7))}return {tot:s,avg:months.size?Math.round(s/Math.max(1,Math.min(12,ymDiff(from,curYm())+1))):0,n:months.size}}
 
+/* ---------- casa: bollette, pagamenti e costi ----------
+   Una bolletta è un pagamento con importo, scadenza, periodo e consumo fatturato.
+   Pagata → diventa un movimento in Finanze (stessa categoria e conto): i numeri di Casa e Finanze coincidono.
+   Non pagata → è già impegnata: «puoi spendere» la toglie finché non la paghi. */
+const UTIL_CYCLE={luce:2,gas:2,acqua:3,internet:1,altro:1};
+const utilCycle=u=>Number(u&&u.cycle)||UTIL_CYCLE[(u&&u.kind)||'altro']||1;
+const billsOf=uid=>itemsOf('bill').filter(b=>b.uid===uid).sort((a,b)=>a.due.localeCompare(b.due));
+const billsOpen=()=>itemsOf('bill').filter(b=>!b.paid).sort((a,b)=>a.due.localeCompare(b.due));
+const billName=b=>{const u=b.uid&&getItem(b.uid);return u?u.name:(b.name||'Bolletta')};
+const casaDl=()=>(S.settings.deadlines||[]).filter(x=>x.area==='casa').sort((a,b)=>a.date.localeCompare(b.date));
+const defAcc=()=>{const a=(S.settings.accounts||[]).find(a=>kindOf(a)!=='risparmio'&&a.incl!==false)||(S.settings.accounts||[])[0];return a?a.id:null};
+/* costo di un'utenza: media mensile su 12 mesi, costo effettivo per unità, stima della prossima */
+function utilCost(u){const t=todayStr(),from=addDays(t,-365),bl=billsOf(u.id),yr=bl.filter(b=>b.due>=from&&b.due<=addDays(t,60)),cyc=utilCycle(u);
+  const last=bl.filter(b=>b.due<=addDays(t,60)).pop()||null;if(!yr.length)return {n:0,last,cyc};
+  const sum=yr.reduce((s,b)=>s+b.amount,0),withP=yr.filter(b=>b.from&&b.to&&b.to>b.from);
+  let monthly;if(withP.length===yr.length){const days=withP.reduce((s,b)=>s+(daysTo(b.to)-daysTo(b.from)+1),0);monthly=sum/days*30.44}else monthly=sum/(yr.length*cyc);
+  const q=yr.filter(b=>b.qty>0),unit=q.length?q.reduce((s,b)=>s+b.amount,0)/q.reduce((s,b)=>s+b.qty,0):null;
+  const st=utilStats(u),trend=st.trend!=null&&Math.abs(st.trend)<=50?st.trend:0;
+  const next=Math.round(monthly*cyc*(1+trend/100)),nextDue=last?addMonths(last.due,cyc):null;
+  return {n:yr.length,sum,monthly:Math.round(monthly),unit,last,cyc,next,nextDue,trend}}
+/* quanto costa la casa al mese, voce per voce */
+function casaCosts(){const t=todayStr(),out=[];
+  for(const u of itemsOf('util')){const c=utilCost(u);if(c.n)out.push({k:'u',n:u.name,m:c.monthly,src:`media di ${c.n} ${plur(c.n,'bolletta','bollette')} in 12 mesi`})}
+  const other={};for(const b of itemsOf('bill')){if(b.uid||b.due<addDays(t,-365)||b.due>t)continue;(other[b.name||'Altro']=other[b.name||'Altro']||[]).push(b)}
+  for(const [n,l] of Object.entries(other))out.push({k:'b',n,m:Math.round(l.reduce((s,b)=>s+b.amount,0)/12),src:'pagamenti degli ultimi 12 mesi'});
+  for(const x of casaDl()){if(!x.amount)continue;const m=x.repeat==='monthly'?x.amount:x.repeat==='yearly'?x.amount/12:(Math.abs(daysTo(x.date))<=365?x.amount/12:0);if(m)out.push({k:'d',n:x.name,m:Math.round(m),src:x.repeat==='monthly'?'ogni mese':x.repeat==='yearly'?'una volta l\'anno, diviso per 12':'una tantum, diviso per 12'})}
+  let mc=0;for(const m of itemsOf('maint'))for(const h of m.hist||[])if(h.c&&h.d>=addDays(t,-365))mc+=h.c;if(mc)out.push({k:'m',n:'Manutenzioni',m:Math.round(mc/12),src:'costi segnati negli ultimi 12 mesi'});
+  out.sort((a,b)=>b.m-a.m);return {list:out,tot:out.reduce((s,x)=>s+x.m,0)}}
+/* tutto quello che la casa chiede nei prossimi giorni, in un solo elenco */
+function casaAgenda(days){const t=todayStr(),lim=addDays(t,days),out=[];
+  for(const b of billsOpen()){if(b.due>lim)continue;const n=daysTo(b.due);out.push({d:b.due,n,k:'bill',tone:n<0?'bad':n<=3?'warn':'info',t:`${billName(b)}: ${eur(b.amount)}`,s:b.pay==='rid'?(n<=0?'Addebito previsto: confermi?':'Addebito automatico '+inDays(n)):(n<0?'Da pagare: scaduta '+inDays(n):'Da pagare '+inDays(n)),btn:[b.pay==='rid'&&n>0?'':'billpay',b.id,b.pay==='rid'?'Addebitata':'Pagata']})}
+  for(const x of casaDl()){if(x.date>lim)continue;const n=daysTo(x.date);out.push({d:x.date,n,k:'dl',tone:n<0?'bad':n<=3?'warn':'info',t:x.name+(x.amount?': '+eur(x.amount):''),s:(n<0?'Scaduta ':'Scade ')+inDays(n),btn:[x.amount?'dlpaid':'dldone',x.id,x.amount?'Pagata':'Fatto']})}
+  for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>lim)continue;const n=daysTo(nd);out.push({d:nd,n,k:'maint',tone:n<0?'bad':n<=7?'warn':'info',t:m.name,s:n<0?'In ritardo di '+(-n)+' '+plur(-n,'giorno','giorni'):'Da fare '+inDays(n),btn:['mfatto',m.id,'Fatto']})}
+  for(const u of itemsOf('util')){if(!u.unit||u.kind==='internet')continue;const st=utilStats(u),l=st.last;const nd=l?addDays(l.d,30):t;if(nd>lim)continue;const n=Math.max(0,daysTo(nd));out.push({d:l?nd:t,n,k:'read',tone:'info',t:`Lettura ${u.name.toLowerCase()}`,s:l?`Ultima ${shortDate(l.d)}: una al mese tiene precisi consumi e stime`:'Prima lettura: con due letture calcolo i consumi',btn:['reading',u.id,'+ Lettura']})}
+  for(const k of openTasks().filter(x=>x.area==='casa')){if(k.due&&k.due>lim)continue;const n=k.due?daysTo(k.due):null;out.push({d:k.due||t,n:n??0,k:'task',tone:n!=null&&n<0?'bad':'info',t:k.title,s:k.due?(n<0?'In ritardo '+inDays(n):'Entro '+shortDate(k.due)):'Senza data',btn:['tdone',k.id,'Fatta']})}
+  for(const d of itemsOf('dev')){const b=devBatNext(d);if(!b||b>lim)continue;const n=daysTo(b);out.push({d:b,n,k:'bat',tone:n<0?'bad':'warn',t:'Batterie: '+d.name,s:n<0?'Da cambiare da '+(-n)+' '+plur(-n,'giorno','giorni'):'Da cambiare '+inDays(n),btn:['batdone',d.id,'Cambiate']})}
+  for(const i of itemsOf('inv')){const w=warrantyEnd(i);if(!w||w>lim||w<t)continue;const n=daysTo(w);out.push({d:w,n,k:'war',tone:'info',t:'Garanzia: '+i.name,s:'Finisce '+inDays(n)+': se qualcosa non va, fallo controllare ora',btn:['',i.id,'']})}
+  return out.sort((a,b)=>a.d.localeCompare(b.d)||(a.tone==='bad'?-1:1))}
+/* letture di una bolletta incollata (email o PDF copiato): importo, scadenza, periodo, consumo, domiciliazione */
+function parseBill(txt){const s=String(txt||'').replace(/\s+/g,' '),o={};
+  const num=x=>{x=x.replace(/\s/g,'');if(/,\d{1,2}$/.test(x))x=x.replace(/\./g,'').replace(',','.');else if(/\.\d{3}$/.test(x))x=x.replace(/\./g,'');return parseFloat(x)};
+  const dt=x=>{const m=x.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);if(!m)return null;const y=m[3].length===2?'20'+m[3]:m[3];const d=`${y}-${pad(+m[2])}-${pad(+m[1])}`;return /^\d{4}-\d\d-\d\d$/.test(d)&&+m[2]<=12&&+m[1]<=31?d:null};
+  let m=s.match(/(?:totale (?:da pagare|bolletta|fattura)|importo (?:da pagare|totale|bolletta)|da pagare)[^\d€]{0,40}(?:€|eur)?\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2})/i)||s.match(/(?:€|eur)\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+[.,]\d{2})/i)||s.match(/(\d{1,3}(?:\.\d{3})*,\d{2})\s*(?:€|euro)/i);
+  if(m){const v=num(m[1]);if(v>0&&v<100000)o.amount=Math.round(v*100)}
+  m=s.match(/(?:scadenza|scade il|entro il|da pagare entro|data di scadenza|pagare entro)[^\d]{0,25}(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);if(m)o.due=dt(m[1]);
+  m=s.match(/(?:periodo|dal)\D{0,25}(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})\s*(?:al|-|–)\s*(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4})/i);if(m){o.from=dt(m[1]);o.to=dt(m[2])}
+  m=s.match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?\s*(kwh|smc|m3|m³|mc)\b/i);if(m){const v=num(m[1]+(m[2]?','+m[2]:''));if(v>0)o.qty=v}
+  if(/domiciliat|addebito (?:diretto|su conto|in conto)|\bsdd\b|\brid\b/i.test(s))o.pay='rid';
+  if(/stimat[oaei]/i.test(s)&&/lettur|consum/i.test(s))o.est=true;
+  return o}
+/* registra in Finanze il pagamento di una bolletta o di una scadenza della casa */
+async function casaPay(kind,id,date){const t=date||todayStr();
+  if(kind==='bill'){const b=getItem(id);if(!b||b.paid)return false;const u=b.uid&&getItem(b.uid),cat=(u&&u.cat)||b.cat||'casa',acc=(u&&u.acc)||defAcc();
+    const same=(S.byM[t.slice(0,7)]||[]).concat(S.byM[addM(t.slice(0,7),-1)]||[]).find(x=>x.type==='exp'&&x.cat===cat&&Math.abs(x.amount-b.amount)<=100&&Math.abs(daysTo(x.date)-daysTo(t))<=10&&!itemsOf('bill').some(y=>y.txId===x.id));
+    const tx=same||{id:nid(),date:t,amount:b.amount,type:'exp',cat,acc,note:'Bolletta '+billName(b)+(b.from&&b.to?' '+shortDate(b.from)+'–'+shortDate(b.to):''),avoid:false,rec:null,ts:Date.now()};
+    if(!same&&!(await saveRows([tx],[])))return false;await saveItems([{...b,paid:t,txId:tx.id,txOwn:!same}]);
+    toast(same?`Pagata: collegata al movimento già registrato del ${shortDate(same.date)}`:`Pagata: ${eur(b.amount)} registrati in Finanze`);return true}
+  if(kind==='dl'){const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return false;const nx=nextDate(x.date,x.repeat);
+    if(x.amount){const tx={id:nid(),date:t,amount:x.amount,type:'exp',cat:x.cat||'casa',acc:defAcc(),note:x.name,avoid:false,rec:null,ts:Date.now()};if(!(await saveRows([tx],[])))return false}
+    mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});
+    toast((x.amount?`Pagata: ${eur(x.amount)} in Finanze`:'Fatto')+(nx?' · prossima '+shortDate(nx):''));return true}}
+/* voci ricorrenti di Finanze che duplicano le bollette seguite qui */
+function casaDupRec(){const out=[];for(const u of itemsOf('util')){if(!billsOf(u.id).length)continue;const re=new RegExp('\\b('+[u.name,UTIL_KINDS[u.kind]?.[0]].filter(Boolean).map(x=>x.toLowerCase().replace(/[^a-zà-ù ]/g,'')).join('|')+'|bollett)','i');
+  for(const r of S.settings.recurring||[])if(r.type!=='inc'&&re.test(r.desc||'')&&!out.some(x=>x.r.id===r.id))out.push({u,r})}return out}
+const eur3=c=>(c/100).toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:3})+'\u00a0€';
+function pagParts(){const t=todayStr(),open=billsOpen(),dl=casaDl().filter(x=>x.amount),items=[...open.map(b=>({d:b.due,b})),...dl.map(x=>({d:x.date,x}))].sort((a,b)=>a.d.localeCompare(b.d));
+  const grp=[['Scaduti',items.filter(i=>i.d<t)],['Entro 7 giorni',items.filter(i=>i.d>=t&&i.d<=addDays(t,7))],['Più avanti',items.filter(i=>i.d>addDays(t,7))]];
+  const paid=itemsOf('bill').filter(b=>b.paid&&b.paid>=addDays(t,-365)).sort((a,b)=>b.paid.localeCompare(a.paid)),byM={};for(const b of paid)(byM[b.paid.slice(0,7)]=byM[b.paid.slice(0,7)]||[]).push(b);
+  const tot=paid.reduce((s,b)=>s+b.amount,0),toPay=open.reduce((s,b)=>s+b.amount,0)+dl.filter(x=>daysTo(x.date)<=30).reduce((s,x)=>s+x.amount,0);
+  return {top:`<section class="panel rise" style="--i:0"><h2>Pagamenti <button class="btn sm" data-act="form" data-k="bill">+ Bolletta</button></h2><div class="paytop"><div><em>Da pagare</em><b class="num">${eur(toPay)}</b><span>bollette aperte e scadenze entro 30 giorni</span></div><div><em>Pagato in 12 mesi</em><b class="num">${eur0(tot)}</b><span>${paid.length} ${plur(paid.length,'bolletta','bollette')}</span></div></div>
+    <button class="btn pri" data-act="billpaste">Incolla una bolletta</button><p class="note" style="margin:8px 0 0">Copia il testo dell'email o del PDF della bolletta: leggo importo, scadenza, periodo, consumi e se è domiciliata.</p></section>`,open:`${items.length?grp.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i+1}"><h2>${n} <small>${eur(l.reduce((s,x)=>s+(x.b?x.b.amount:x.x.amount),0))}</small></h2>${l.map(x=>x.b?billRow(x.b):dlPayRow(x.x)).join('')}</section>`).join(''):`<section class="panel rise" style="--i:1"><p class="empty-s" style="margin:0">Nessun pagamento in sospeso.</p></section>`}`,paid:`${paid.length?`<section class="panel rise" style="--i:6"><h2>Pagati negli ultimi mesi</h2>${Object.entries(byM).slice(0,6).map(([ym,l])=>`<div class="pm"><span>${cap(mLabel(ym))}</span><b class="num">${eur(l.reduce((s,b)=>s+b.amount,0))}</b></div>${l.map(b=>`<button class="tx" data-act="form" data-k="bill" data-id="${b.id}"><span class="ic a-casa">${ico('check')}</span><span><span class="t1">${esc(billName(b))}</span><span class="t2">pagata ${esc(shortDate(b.paid))}${b.from&&b.to?' · '+esc(shortDate(b.from))+'–'+esc(shortDate(b.to)):''}</span></span><span class="am num">${eur(b.amount)}</span></button>`).join('')}`).join('')}</section>`:''}`}}
+function casaRow(x){const b=x.btn||[];return `<div class="crw ${x.tone}"><span class="crd"><b>${x.n<0?'!':x.n===0?'oggi':x.n===1?'dom':esc(shortDate(x.d).replace(/ \d{4}$/,''))}</b></span><span class="crt"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span>${b[0]?`<button class="btn sm${x.tone==='bad'||x.k==='bill'?' pri':''}" data-act="${b[0]}" data-v="${b[1]}">${b[2]}</button>`:''}</div>`}
+function billRow(b){const n=daysTo(b.due),tone=b.paid?'ok':n<0?'bad':n<=3?'warn':'info',rid=b.pay==='rid';
+  return `<div class="crw ${tone} bill"><button class="crt" data-act="form" data-k="bill" data-id="${b.id}"><b>${esc(billName(b))} · ${eur(b.amount)}</b><em>${rid?(n>0?'Addebito automatico '+inDays(n):'Addebito previsto '+(n===0?'oggi':inDays(n))+': confermi?'):(n<0?'Scaduta '+inDays(n):'Scade '+inDays(n))}${b.from&&b.to?' · '+esc(shortDate(b.from))+'–'+esc(shortDate(b.to)):''}${b.est?' · consumi stimati':''}</em></button>${rid&&n>0?'':`<button class="btn sm pri" data-act="billpay" data-v="${b.id}">${rid?'Addebitata':'Pagata'}</button>`}</div>`}
+function dlPayRow(x){const n=daysTo(x.date),tone=n<0?'bad':n<=3?'warn':'info';
+  return `<div class="crw ${tone}"><button class="crt" data-act="form" data-k="dl" data-id="${x.id}"><b>${esc(x.name)} · ${eur(x.amount)}</b><em>${n<0?'Scaduta '+inDays(n):'Scade '+inDays(n)}${x.repeat==='monthly'?' · ogni mese':x.repeat==='yearly'?' · ogni anno':''}</em></button><button class="btn sm pri" data-act="dlpaid" data-v="${x.id}">Pagata</button></div>`}
+
 /* ---------- briefing generale ---------- */
 function homeBrief(){return memo('hb',homeBrief_)}
 function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
@@ -696,6 +775,9 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   {const np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;if(np)out.push({area:'fin',p:3,tone:'info',ic:'alert',t:np===1?'1 proposta dalla squadra AI':np+' proposte dalla squadra AI',s:'Approva o scarta in Opportunità.',go:'opportunita'})}
   for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7)continue;
     out.push({area:'casa',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
+  for(const b of billsOpen()){const n=daysTo(b.due);if(n>5)continue;const rid=b.pay==='rid';
+    out.push({area:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${rid?'Addebito':'Bolletta'} ${esc(billName(b))}: ${eur(b.amount)}`,s:rid?(n>0?`Addebito automatico ${inDays(n)}: tieni i soldi sul conto.`:`Addebito previsto ${n===0?'oggi':inDays(n)}: confermi che è passato?`):(n<0?`Scaduta ${inDays(n)}: pagala per evitare more.`:`Da pagare ${inDays(n)}.`),...(rid&&n>0?{go:'cute'}:{btn:['billpay',b.id,rid?'Addebitata':'Pagata']})})}
+  for(const x of S.settings.deadlines||[]){if(x.area!=='casa'||!x.amount)continue;const n=daysTo(x.date);if(n>5)continue;out.push({area:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${esc(x.name)}: ${eur(x.amount)}`,s:n<0?`Scaduta ${inDays(n)}.`:`Da pagare ${inDays(n)}.`,btn:['dlpaid',x.id,'Pagata']})}
   for(const d of itemsOf('dev')){const b=devBatNext(d);if(b&&daysTo(b)<=7)out.push({area:'casa',p:4,tone:'warn',ic:'alert',t:`Batterie: ${esc(d.name)}`,s:`Da cambiare ${inDays(daysTo(b))}.`,btn:['batdone',d.id,'Cambiate']})}
   for(const i of itemsOf('inv')){const w=warrantyEnd(i);if(!w)continue;const n=daysTo(w);if(n>=0&&n<=30)out.push({area:'casa',p:5,tone:'info',ic:'alert',t:`Garanzia in scadenza: ${esc(i.name)}`,s:`Finisce ${inDays(n)}: se qualcosa non va, fallo controllare ora.`,go:'cinv'})}
   for(const u of itemsOf('util')){if(!UTIL_KINDS[u.kind]?.[2])continue;const l=(u.readings||[]).slice().sort((a,b)=>b.d.localeCompare(a.d))[0];if(!l||daysTo(l.d)<-35)out.push({area:'casa',p:6,tone:'info',ic:'bolt',t:`Lettura ${esc(u.name)}`,s:l?`L'ultima è del ${shortDate(l.d)}: bastano 10 secondi.`:'Registra la prima lettura del contatore.',btn:['reading',u.id,'Registra']})}
@@ -880,9 +962,12 @@ const AREA_SAY={
  oggi(){const TA=trueAvailable(),st=stats(curYm()),tb=totBudget();let s='';
   if(spendToday()!==null)s+=`Oggi puoi spendere ${eur0(spendToday())}.`;else s+='Imposta tetti o saldi dei conti per sapere quanto puoi spendere.';
   if(tb)s+=` Budget del mese al ${pct(st.budExp,tb)}%.`;const b=briefing().filter(x=>x.p<=2);s+=b.length?` Da guardare: ${deEnt(b[0].t).replace(/\.$/,'')}${b.length>1?' (e altre '+(b.length-1)+')':''}.`:' Conti in ordine.';return s},
- casa(){const cm=itemsOf('maint');if(!cm.length)return 'Configura la casa: ti dirò io quando fare ogni manutenzione.';
+ casa(){const cm=itemsOf('maint');if(!cm.length&&!itemsOf('util').length)return 'Configura la casa: ti dirò io quando pagare, leggere i contatori e fare ogni manutenzione.';
+  const ob=billsOpen(),late0=ob.filter(b=>daysTo(b.due)<0),soon0=ob.filter(b=>daysTo(b.due)>=0&&daysTo(b.due)<=7);let pre='';
+  if(late0.length)pre+=`${plur(late0.length,'Una bolletta è scaduta','Ci sono '+late0.length+' bollette scadute')}: ${late0.map(b=>billName(b)).join(', ')}. `;
+  if(soon0.length)pre+=`Da pagare entro 7 giorni: ${soon0.map(b=>billName(b)+' '+eur(b.amount)).join(', ')}. `;
   const late=cm.filter(m=>m.last&&maintState(m).n<0).length,soon=cm.filter(m=>m.last&&maintState(m).n>=0&&maintState(m).n<=30).length,nod=cm.filter(m=>!m.last).length;
-  let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return s}};
+  let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return pre+s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
 const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
@@ -1057,37 +1142,49 @@ agtodo(){const all=itemsOf('task'),done=S.agDone;const list=all.filter(x=>!!x.do
 const CASAV={
 casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
   if(!setup&&!cm.length)return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>La tua casa</h1><span style="width:44px"></span></header>
-   <section class="hero casa-hero rise" style="--i:0"><p class="lbl">Configura in un minuto</p><h2 style="margin:4px 0 8px;color:#fff">Scegli cosa c'è in casa: penso io a ricordarti il resto</h2><p class="sub">Manutenzioni con le frequenze giuste, letture dei contatori, scadenze (assicurazione, TARI, condominio), garanzie degli elettrodomestici e domotica con Alexa.</p><button class="btn pri light" data-act="form" data-k="casasetup">Inizia</button></section>`;
-  const due=cm.map(m=>({m,st:maintState(m)})).sort((a,b)=>a.st.n-b.st.n),late=due.filter(x=>x.m.last&&x.st.n<0).length,soon=due.filter(x=>x.m.last&&x.st.n>=0&&x.st.n<=30).length,never=due.filter(x=>!x.m.last).length;
-  const dl=(S.settings.deadlines||[]).filter(x=>x.area==='casa').sort((a,b)=>a.date.localeCompare(b.date));
-  const inv=itemsOf('inv'),wsoon=inv.filter(i=>{const w=warrantyEnd(i);return w&&daysTo(w)>=0&&daysTo(w)<=90});
-  const sp=catSpend12('casa'),utils=itemsOf('util');
-  const have=new Set(dl.map(x=>x.name.toLowerCase().split(' ')[0]));
-  const sugg=[['Assicurazione casa','yearly'],['TARI','none'],['Condominio','monthly'],['IMU','yearly']].filter(([n])=>!have.has(n.toLowerCase().split(' ')[0]));
+   <section class="hero casa-hero rise" style="--i:0"><p class="lbl">Configura in un minuto</p><h2 style="margin:4px 0 8px;color:#fff">Scegli cosa c'è in casa: penso io a ricordarti il resto</h2><p class="sub">Bollette e pagamenti, manutenzioni con le frequenze giuste, letture dei contatori, scadenze come TARI e assicurazione, garanzie degli elettrodomestici.</p><button class="btn pri light" data-act="form" data-k="casasetup">Inizia</button></section>`;
+  const ag=casaAgenda(14),urgent=ag.filter(x=>!['read','war'].includes(x.k)&&(x.n<=3||x.tone==='bad')),open=billsOpen(),due30=open.filter(b=>daysTo(b.due)<=30).reduce((s,b)=>s+b.amount,0)+casaDl().filter(x=>x.amount&&daysTo(x.date)<=30&&daysTo(x.date)>=-30).reduce((s,x)=>s+x.amount,0);
+  const C=casaCosts(),late=cm.filter(m=>m.last&&maintState(m).n<0).length,never=cm.filter(m=>!m.last).length,inv=itemsOf('inv'),wsoon=inv.filter(i=>{const w=warrantyEnd(i);return w&&daysTo(w)>=0&&daysTo(w)<=90}),fin=catSpend12('casa'),dup=casaDupRec();
+  const have=new Set(casaDl().map(x=>x.name.toLowerCase().split(' ')[0]));const sugg=[['Assicurazione casa','yearly'],['TARI','none'],['Condominio','monthly'],['IMU','yearly']].filter(([n])=>!have.has(n.toLowerCase().split(' ')[0]));
   return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Stato</h1><button class="ib" data-act="form" data-k="casasetup" aria-label="Configura">${ico('wrench')}</button></header>
-   <section class="hero casa-hero rise" style="--i:0"><p class="lbl">Stato della casa</p><div class="big num">${late?late:soon}</div><p class="sub" style="margin-top:2px">${late?(late===1?'manutenzione in ritardo':'manutenzioni in ritardo'):(soon===1?'manutenzione nei prossimi 30 giorni':'manutenzioni nei prossimi 30 giorni')}</p>
-    <div class="minis"><div class="mini"><span>Manutenzioni</span><b class="num">${cm.length}</b></div><div class="mini"><span>Spesa casa/mese</span><b class="num">${sp&&sp.n?eur0(sp.avg):'—'}</b></div></div>
-    ${never?`<p class="sub" style="margin:10px 0 0">${never} ${never===1?'voce':'voci'} senza data dell'ultima volta: <button class="lnk light" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
-   <section class="panel rise" style="--i:1"><h2>Prossime cose da fare <button class="lnk" data-go="cman">Tutte</button></h2>${due.filter(x=>x.m.last).slice(0,4).map(x=>maintRow(x.m)).join('')||'<p class="empty-s">Segna l\'ultima volta di ogni manutenzione per avere le date.</p>'}</section>
-   <section class="panel rise" style="--i:2"><h2>Scadenze della casa <button class="btn sm" data-act="form" data-k="dl" data-v="casa">+ Nuova</button></h2>
-    ${dl.map(x=>`<button class="tx" data-act="form" data-k="dl" data-id="${x.id}"><span class="ic a-casa">${ico('cal')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${x.repeat==='yearly'?'ogni anno':x.repeat==='monthly'?'ogni mese':'una volta'}${x.amount?' · '+eur0(x.amount):''}</span></span><span class="am">${daysTo(x.date)<0?'<span class="tag bad">scaduta</span>':esc(shortDate(x.date))}</span></button>`).join('')||'<p class="empty-s">Nessuna scadenza.</p>'}
-    ${sugg.length?`<p class="note" style="margin:12px 0 6px">Aggiungi in un tocco:</p><div class="chips">${sugg.map(([n,r])=>`<button class="chip" data-act="casadl" data-v="${n}|${r}">+ ${n}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">IMU: sulla prima casa non di lusso non si paga. TARI e IMU arrivano dal Comune con le date di pagamento.</p>`:''}</section>
-   ${utils.length?`<section class="panel rise" style="--i:3"><h2>Consumi <button class="lnk" data-go="cute">Utenze</button></h2>${utils.map(u=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro;return `<button class="tx" data-go="cute"><span class="ic a-casa">${ico(k[1])}</span><span><span class="t1">${esc(u.name)}</span><span class="t2">${s2.avg!==undefined?fmtQ(s2.avg,2)+' '+(u.unit||k[2])+'/giorno':s2.last?'1 lettura':'nessuna lettura'}</span></span><span class="am">${s2.trend!==null&&s2.trend!==undefined?`<span class="tag ${s2.trend>10?'bad':s2.trend<-5?'good':''}">${s2.trend>0?'+':''}${s2.trend}%</span>`:''}</span></button>`}).join('')}</section>`:''}
-   <section class="panel rise" style="--i:4"><h2>Inventario e garanzie <button class="lnk" data-go="cinv">Apri</button></h2><p style="margin:0;font-size:15px">${inv.length?`${inv.length} ${inv.length===1?'oggetto registrato':'oggetti registrati'}${wsoon.length?` · <b>${wsoon.length}</b> con garanzia in scadenza entro 90 giorni`:''}.`:'Registra elettrodomestici e dispositivi: ti avviso prima che scada la garanzia (in Italia di norma 24 mesi).'}</p></section>`},
-cman(){const cm=itemsOf('maint').map(m=>({m,st:maintState(m)})).sort((a,b)=>(a.m.last?0:1)-(b.m.last?0:1)||a.st.n-b.st.n);
+   <section class="hero casa-hero rise" style="--i:0"><p class="lbl">${urgent.length?'Da fare nei prossimi 3 giorni':'Casa in ordine'}</p><div class="big num">${urgent.length||ag.length}</div><p class="sub" style="margin-top:2px">${urgent.length?plur(urgent.length,'cosa richiede attenzione','cose richiedono attenzione'):ag.length?plur(ag.length,'cosa nelle prossime due settimane','cose nelle prossime due settimane'):'niente in programma per due settimane'}</p>
+    <div class="minis"><div class="mini"><span>Da pagare</span><b class="num">${due30?eur0(due30):'—'}</b></div><div class="mini"><span>Costo al mese</span><b class="num">${C.tot?eur0(C.tot):'—'}</b></div><div class="mini"><span>Interventi in ritardo</span><b class="num">${late}</b></div></div>
+    ${never?`<p class="sub" style="margin:10px 0 0">${never} ${plur(never,'manutenzione','manutenzioni')} senza data dell'ultima volta: <button class="lnk light" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
+   ${dup.length?`<section class="panel rise" style="--i:1"><div class="cnote warn"><b>Stessa spesa contata due volte?</b><span>In Finanze hai ${dup.length===1?'la voce ricorrente':'le voci ricorrenti'} ${dup.map(x=>'«'+esc(x.r.desc)+'»').join(', ')}, ma le bollette ora le segue Casa con gli importi veri. Toglila dalle ricorrenti, altrimenti «puoi spendere» la sottrae due volte.</span></div><button class="btn sm" data-go="piano">Apri le ricorrenti</button></section>`:''}
+   <section class="panel rise" style="--i:2"><h2>Prossimi 14 giorni <button class="lnk" data-go="cute">Pagamenti</button></h2>${ag.length?ag.map(casaRow).join(''):'<p class="empty-s">Niente da fare: la casa è in ordine.</p>'}</section>
+   <section class="panel rise" style="--i:3"><h2>Quanto costa la casa <small>${C.tot?eur0(C.tot*12)+' l\'anno':''}</small></h2>
+    ${C.list.length?`<div class="costl">${C.list.map(x=>`<div class="cl"><span><b>${esc(x.n)}</b><em>${esc(x.src)}</em></span><b class="num">${eur0(x.m)}<small>/mese</small></b><i style="width:${Math.round(x.m/C.list[0].m*100)}%"></i></div>`).join('')}</div>
+     <div class="cltot"><span>Totale</span><b class="num">${eur0(C.tot)}/mese</b></div>
+     ${fin&&fin.n?`<p class="note" style="margin:8px 0 0">In Finanze, categoria «${esc(catById('casa')?.name||'Casa')}»: ${eur0(fin.avg)}/mese. ${Math.abs(fin.avg-C.tot)>Math.max(3000,C.tot*0.2)?'La differenza di solito sono spese registrate in Finanze ma non qui (o il contrario): segna le bollette come pagate da Casa e i numeri si allineano.':'I due conti tornano.'}</p>`:''}`
+     :'<p class="empty-s">Aggiungi le bollette in Utenze e le scadenze qui sotto: calcolo io il costo mensile della casa.</p>'}</section>
+   <section class="panel rise" style="--i:4"><h2>Scadenze della casa <button class="btn sm" data-act="form" data-k="dl" data-v="casa">+ Nuova</button></h2>
+    ${casaDl().map(x=>`<button class="tx" data-act="form" data-k="dl" data-id="${x.id}"><span class="ic a-casa">${ico('cal')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${x.repeat==='yearly'?'ogni anno':x.repeat==='monthly'?'ogni mese':'una volta'}${x.amount?' · '+eur(x.amount):''}</span></span><span class="am">${daysTo(x.date)<0?'<span class="tag bad">scaduta</span>':esc(shortDate(x.date))}</span></button>`).join('')||'<p class="empty-s">Nessuna scadenza.</p>'}
+    ${sugg.length?`<p class="note" style="margin:12px 0 6px">Aggiungi in un tocco:</p><div class="chips">${sugg.map(([n,r])=>`<button class="chip" data-act="casadl" data-v="${n}|${r}">+ ${n}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">IMU: sulla prima casa non di lusso non si paga. TARI e IMU arrivano dal Comune con le date delle rate: inserisci ogni rata come scadenza.</p>`:''}</section>
+   <section class="panel rise" style="--i:5"><h2>Inventario e garanzie <button class="lnk" data-go="cinv">Apri</button></h2><p style="margin:0;font-size:15px">${inv.length?`${inv.length} ${inv.length===1?'oggetto registrato':'oggetti registrati'}${wsoon.length?` · <b>${wsoon.length}</b> con garanzia in scadenza entro 90 giorni`:''}.`:'Registra elettrodomestici e dispositivi: ti avviso prima che scada la garanzia (in Italia di norma 24 mesi).'}</p></section>`},
+cman(){const cm=itemsOf('maint').map(m=>({m,st:maintState(m)})),t=todayStr();
+  const G=[['In ritardo',cm.filter(x=>x.m.last&&x.st.n<0)],['Questo mese',cm.filter(x=>x.m.last&&x.st.n>=0&&x.st.n<=30)],['Prossimi 3 mesi',cm.filter(x=>x.m.last&&x.st.n>30&&x.st.n<=92)],['Più avanti',cm.filter(x=>x.m.last&&x.st.n>92)],['Senza data dell\'ultima volta',cm.filter(x=>!x.m.last)]];
+  let spent=0;for(const x of cm)for(const h of x.m.hist||[])if(h.c&&h.d>=addDays(t,-365))spent+=h.c;
   return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa · manutenzioni</span>Interventi</h1><button class="ib" data-act="form" data-k="maint" aria-label="Nuova">+</button></header>
-   ${cm.length?`<section class="panel rise" style="--i:0">${cm.map(x=>maintRow(x.m,true)).join('')}</section>`:'<p class="empty">Nessuna manutenzione. Usa "Configura" in Panoramica per partire dai suggerimenti.</p>'}
-   <p class="note">Tocca "Fatto" quando la completi: la prossima data si calcola da sola. Tocca il nome per modificare frequenza e note.</p>`},
-cute(){const us=itemsOf('util');
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Utenze</h1><button class="ib" data-act="form" data-k="util" aria-label="Nuova utenza">+</button></header>
-   ${us.map((u,i)=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro,unit=u.unit||k[2],sp=catSpend12(u.cat),mx=Math.max(...(s2.per||[]).map(p=>p.day),0)||1,ce=u.contractEnd?daysTo(u.contractEnd):null;
+   ${cm.length?G.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i}"><h2>${n} <small>${l.length}</small></h2>${l.sort((a,b)=>a.st.n-b.st.n).map(x=>maintRow(x.m,true)).join('')}</section>`).join('')
+     +(spent?`<p class="note">Spesi in manutenzioni negli ultimi 12 mesi: <b>${eur0(spent)}</b>.</p>`:''):'<p class="empty">Nessuna manutenzione. Usa la chiave inglese in Stato per partire dai suggerimenti.</p>'}
+   <p class="note">«Fatto» registra la data, e se vuoi costo e ditta: il costo va anche in Finanze. Tocca il nome per frequenza, note e storico.</p>`},
+cute(){const us=itemsOf('util'),P=pagParts();
+  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Utenze e pagamenti</h1><button class="ib" data-act="form" data-k="util" aria-label="Nuova utenza">+</button></header>
+   ${P.top}${P.open}
+   ${us.map((u,i)=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro,unit=u.unit||k[2],C=utilCost(u),ob=billsOf(u.id).filter(b=>!b.paid),mx=Math.max(...(s2.per||[]).map(p=>p.day),0)||1,ce=u.contractEnd?daysTo(u.contractEnd):null,tb=billsOf(u.id).slice(-6),bmx=Math.max(...tb.map(b=>b.amount),1);
      return `<section class="panel util rise" style="--i:${i}"><h2><span class="uh">${ico(k[1])}${esc(u.name)}${u.provider?`<small>${esc(u.provider)}</small>`:''}</span><button class="ib sm" data-act="form" data-k="util" data-id="${u.id}" aria-label="Modifica">${ico('wrench')}</button></h2>
-      ${unit?`<div class="ustats"><div><span>Media al giorno</span><b class="num">${s2.avg!==undefined?fmtQ(s2.avg,2)+' '+unit:'—'}</b></div><div><span>Stima al mese</span><b class="num">${s2.month!==undefined?fmtQ(s2.month,0)+' '+unit:'—'}</b></div><div><span>Rispetto a prima</span><b class="num">${s2.trend!==null&&s2.trend!==undefined?(s2.trend>0?'+':'')+s2.trend+'%':'—'}</b></div></div>
-       ${(s2.per||[]).length>1?`<div class="ubars" aria-label="Consumo medio giornaliero per periodo">${s2.per.map(p=>`<span title="${fmtQ(p.day,2)} ${unit}/giorno"><i style="height:${Math.max(6,Math.round(p.day/mx*100))}%"></i><em>${esc(shortDate(p.d))}</em></span>`).join('')}</div>`:''}
-       <p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${unit}</b> · ${esc(shortDate(s2.last.d))}`:'Registra la lettura del contatore: con due letture calcolo i consumi.'}</p>
-       <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="reading" data-v="${u.id}">+ Lettura</button>${(u.readings||[]).length?`<button class="btn sm" data-act="form" data-k="readings" data-id="${u.id}">Storico</button>`:''}</div>`:''}
-      ${sp&&sp.n?`<p class="note" style="margin:10px 0 0">Bollette (categoria «${esc(catById(u.cat).name)}»): media <b>${eur0(sp.avg)}</b>/mese negli ultimi 12 mesi.</p>`:''}
-      ${ce!==null?`<p class="note" style="margin:6px 0 0">${ce<0?'<b>Offerta scaduta</b>: confronta le tariffe sul Portale Offerte di ARERA.':ce<=60?`<b>L'offerta scade ${inDays(ce)}</b>: è il momento di confrontare le tariffe.`:'Offerta valida fino al '+esc(shortDate(u.contractEnd))+'.'}</p>`:''}</section>`}).join('')||`<section class="panel"><p style="margin:0 0 12px">Aggiungi luce, gas, acqua e internet: con una lettura al mese vedi i consumi e quando l'offerta scade.</p><button class="btn pri" data-act="form" data-k="util">+ Utenza</button></section>`}`},
+      <p class="note" style="margin:0 0 10px">Bolletta ${({1:'ogni mese',2:'ogni 2 mesi',3:'ogni 3 mesi',6:'ogni 6 mesi',12:'una volta l\'anno'})[C.cyc]||'ogni '+C.cyc+' mesi'} · ${u.pay==='rid'?'addebito automatico sul conto':'pagamento manuale'}</p>
+      ${ob.map(b=>billRow(b)).join('')}
+      <div class="ustats"><div><span>Costo al mese</span><b class="num">${C.n?eur0(C.monthly):'—'}</b></div><div><span>Prossima stimata</span><b class="num">${C.n?'~'+eur0(C.next):'—'}</b>${C.nextDue&&!ob.length?`<em>verso ${esc(shortDate(C.nextDue))}</em>`:''}</div><div><span>${unit?'Costo per '+esc(unit):'Bollette in 12 mesi'}</span><b class="num">${unit?(C.unit?eur3(C.unit):'—'):C.n}</b></div></div>
+      ${tb.length>1?`<div class="ubars bills" aria-label="Ultime bollette">${tb.map(b=>`<span title="${eur(b.amount)}"><i style="height:${Math.max(6,Math.round(b.amount/bmx*100))}%"></i><em>${esc(shortDate(b.due).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:''}
+      ${unit?`<div class="ustats" style="margin-top:10px"><div><span>Consumo al giorno</span><b class="num">${s2.avg!==undefined?fmtQ(s2.avg,2)+' '+unit:'—'}</b></div><div><span>Al mese</span><b class="num">${s2.month!==undefined?fmtQ(s2.month,0)+' '+unit:'—'}</b></div><div><span>Rispetto a prima</span><b class="num">${s2.trend!==null&&s2.trend!==undefined?(s2.trend>0?'+':'')+s2.trend+'%':'—'}</b></div></div>
+       ${(s2.per||[]).length>1?`<div class="ubars" aria-label="Consumo medio giornaliero per periodo">${s2.per.map(p=>`<span title="${fmtQ(p.day,2)} ${unit}/giorno"><i style="height:${Math.max(6,Math.round(p.day/mx*100))}%"></i><em>${esc(shortDate(p.d).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:''}
+       <p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${unit}</b> · ${esc(shortDate(s2.last.d))}${daysTo(s2.last.d)<-30?' · <b>è ora di una nuova lettura</b>':''}`:'Registra la lettura del contatore: con due letture calcolo i consumi.'}</p>`:''}
+      <div class="btns" style="margin-top:10px"><button class="btn sm pri" data-act="form" data-k="bill" data-v="${u.id}">+ Bolletta</button>${unit?`<button class="btn sm" data-act="reading" data-v="${u.id}">+ Lettura</button>`:''}${(u.readings||[]).length?`<button class="btn sm" data-act="form" data-k="readings" data-id="${u.id}">Letture</button>`:''}</div>
+      ${ce!==null?`<p class="note" style="margin:10px 0 0">${ce<0?'<b>Offerta scaduta</b>: confronta le tariffe sul Portale Offerte di ARERA.':ce<=60?`<b>L'offerta scade ${inDays(ce)}</b>: è il momento di confrontare le tariffe.`:'Offerta valida fino al '+esc(shortDate(u.contractEnd))+'.'}${C.unit&&unit?` Ti costa in media ${eur3(C.unit)}/${esc(unit)} tutto compreso: usalo per confrontare le offerte.`:''}</p>`:''}</section>`}).join('')||`<section class="panel"><p style="margin:0 0 12px">Aggiungi luce, gas, acqua e internet: con le bollette vedi quanto spendi e quando pagare, con una lettura al mese anche i consumi.</p><button class="btn pri" data-act="form" data-k="util">+ Utenza</button></section>`}
+   ${P.paid}
+   <p class="note">Ogni pagamento segnato qui diventa un movimento in Finanze, con la categoria e il conto dell'utenza; le bollette non ancora pagate sono già tolte da «puoi spendere». Il costo al mese divide le bollette per i giorni che coprono; la stima della prossima tiene conto di come vanno i consumi.</p>`},
+
 cdom(){const rs=itemsOf('rout').sort((a,b)=>(a.order||0)-(b.order||0)),ds=itemsOf('dev'),rooms={};for(const d of ds)(rooms[d.room||'Senza stanza']=rooms[d.room||'Senza stanza']||[]).push(d);
   return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Domotica</h1><span style="width:44px"></span></header>
    <section class="panel rise" style="--i:0"><h2>Routine Alexa <button class="btn sm" data-act="form" data-k="rout">+ Routine</button></h2>
@@ -1105,7 +1202,7 @@ cinv(){const inv=itemsOf('inv').sort((a,b)=>(warrantyEnd(a)||'9').localeCompare(
    ${inv.length?Object.entries(rooms).map(([room,l],i)=>`<section class="panel rise" style="--i:${i}"><h2>${esc(room)}</h2>${l.map(x=>{const w=warrantyEnd(x),n=w?daysTo(w):null;return `<button class="tx" data-act="form" data-k="inv" data-id="${x.id}"><span class="ic a-casa">${ico('box')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${[x.brand?esc(x.brand):'',x.bought?'acquistato '+esc(shortDate(x.bought)):''].filter(Boolean).join(' · ')}</span></span><span class="am">${n===null?'':n<0?'<span class="tag">fuori garanzia</span>':`<span class="tag ${n<=90?'warn':'good'}">garanzia ${esc(shortDate(w))}</span>`}</span></button>`}).join('')}</section>`).join(''):'<section class="panel"><p style="margin:0 0 12px">Registra elettrodomestici e dispositivi con la data d\'acquisto: ti avviso prima che scada la garanzia.</p><button class="btn pri" data-act="form" data-k="inv">+ Oggetto</button></section>'}
    <p class="note">Garanzia legale in Italia: di norma 24 mesi dalla consegna per gli acquisti da consumatore. Conserva lo scontrino (anche in foto).</p>`}};
 function maintRow(m,full){const st=maintState(m),nd=maintNext(m),pr=m.last?Math.max(0,Math.min(1,(daysTo(m.last)*-1)/Math.max(1,daysTo(nd)-daysTo(m.last)))):0;
-  return `<div class="mrow ${st.tone}"><button class="mtx" data-act="form" data-k="maint" data-id="${m.id}"><b>${esc(m.name)}</b><span>${m.last?(st.n<0?'In ritardo di '+(-st.n)+' gg':'Prossima '+shortDate(nd)):'Quando l\'hai fatta l\'ultima volta?'} · ogni ${m.every} ${m.every===1?'mese':'mesi'}</span>${full&&m.last?`<span class="mbar"><i style="width:${Math.round(pr*100)}%"></i></span>`:''}</button><button class="btn sm" data-act="mdone" data-v="${m.id}">Fatto</button></div>`}
+  return `<div class="mrow ${st.tone}"><button class="mtx" data-act="form" data-k="maint" data-id="${m.id}"><b>${esc(m.name)}</b><span>${m.last?(st.n<0?'In ritardo di '+(-st.n)+' gg':'Prossima '+shortDate(nd)):'Quando l\'hai fatta l\'ultima volta?'} · ogni ${m.every} ${m.every===1?'mese':'mesi'}</span>${full&&m.last?`<span class="mbar"><i style="width:${Math.round(pr*100)}%"></i></span>`:''}</button><button class="btn sm" data-act="${full?'mfatto':'mdone'}" data-v="${m.id}">Fatto</button></div>`}
 
 /* ---------- moduli delle aree ---------- */
 const sel=(id,opts,val)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${esc(k)}" ${String(val)===String(k)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
@@ -1138,9 +1235,10 @@ const AF={
  util:{title:x=>x.id?'Utenza':'Nuova utenza',html:x=>`<label class="field">Tipo${sel('f1',Object.entries(UTIL_KINDS).map(([k,v2])=>[k,v2[0]]),x.kind||'luce')}</label>`
    +`<div class="grid2">${fld('f2','Nome',`value="${esc(x.name||'')}" maxlength="30" placeholder="es. Luce"`)}${fld('f3','Fornitore',`value="${esc(x.provider||'')}" maxlength="30"`)}</div>`
    +`<div class="grid2">${fld('f4','Unità del contatore',`value="${esc(x.unit||'')}" maxlength="8" placeholder="kWh, Smc, m³"`)}${fld('f5','Fine offerta (facoltativa)',`type="date" value="${x.contractEnd||''}"`)}</div>`
-   +`<label class="field">Categoria delle bollette${sel('f6',[['','Nessuna'],...cats('exp').filter(c=>!c.debt&&!c.fund).map(c=>[c.id,c.name])],x.cat||'casa')}</label><p class="note">Niente codici POD/PDR o numeri cliente: non servono.</p>`,
+   +`<div class="grid2"><label class="field">Bolletta ogni${sel('f7',[['1','mese'],['2','2 mesi'],['3','3 mesi'],['6','6 mesi'],['12','anno']],x.cycle||UTIL_CYCLE[x.kind||'luce']||1)}</label><label class="field">Pagamento${sel('f8',[['man','Da pagare io'],['rid','Addebito automatico']],x.pay||'man')}</label></div>`
+   +`<div class="grid2"><label class="field">Categoria in Finanze${sel('f6',[['','Nessuna'],...cats('exp').filter(c=>!c.debt&&!c.fund).map(c=>[c.id,c.name])],x.cat||'casa')}</label><label class="field">Conto di pagamento${sel('f9',(S.settings.accounts||[]).map(a=>[a.id,a.name]),x.acc||defAcc())}</label></div><p class="note">Niente codici POD/PDR o numeri cliente: non servono.</p>`,
    async save(F){const kind=v('f1'),k=UTIL_KINDS[kind]||UTIL_KINDS.altro,name=v('f2').trim()||k[0];
-     const o={...(getItem(F.id)||{_k:'util',id:nid(),readings:[]}),kind,name,provider:v('f3').trim(),unit:v('f4').trim()||k[2],contractEnd:v('f5'),cat:v('f6')};closeSheet();if(await saveItems([o]))toast('Utenza salvata')}},
+     const o={...(getItem(F.id)||{_k:'util',id:nid(),readings:[]}),kind,name,provider:v('f3').trim(),unit:v('f4').trim()||k[2],contractEnd:v('f5'),cat:v('f6'),cycle:Number(v('f7'))||UTIL_CYCLE[kind]||1,pay:v('f8'),acc:v('f9')||defAcc()};closeSheet();if(await saveItems([o]))toast('Utenza salvata')}},
  reading:{title:()=>'Nuova lettura',html:x=>{const u=getItem(x.uid),k=UTIL_KINDS[u?.kind]||UTIL_KINDS.altro,l=(u?.readings||[]).slice().sort((a,b)=>b.d.localeCompare(a.d))[0];
      return `<p style="margin:0 0 10px;font-size:15px"><b>${esc(u?.name||'')}</b>${l?` · ultima: ${fmtQ(l.v,1)} ${esc(u.unit||k[2])} (${esc(shortDate(l.d))})`:''}</p><div class="grid2">${fld('f1','Valore sul contatore',`inputmode="decimal" placeholder="${l?fmtQ(l.v,0):'es. 12345'}"`)}${fld('f2','Data',`type="date" value="${todayStr()}" max="${todayStr()}"`)}</div>`},
    pre:p=>({uid:p.uid}),noDel:true,
@@ -1148,6 +1246,30 @@ const AF={
      const prev=(u.readings||[]).filter(r=>r.d<d).sort((a,b)=>b.d.localeCompare(a.d))[0];if(prev&&val<prev.v){toast('Il valore è più basso della lettura precedente: controlla');return}
      const o={...u,readings:[...(u.readings||[]).filter(r=>r.d!==d),{d,v:val}].sort((a,b)=>a.d.localeCompare(b.d)).slice(-60)};closeSheet();if(await saveItems([o]))toast('Lettura registrata')}},
  readings:{title:()=>'Storico letture',html:x=>`<ul class="hist">${(x.readings||[]).slice().reverse().map(r=>`<li>${esc(shortDate(r.d))} · <b>${fmtQ(r.v,1)}</b> <button class="lnk" data-act="rdel" data-v="${x.id}|${r.d}">elimina</button></li>`).join('')}</ul>`,noDel:true,async save(){closeSheet()}},
+ bill:{title:x=>x.id?(x.paid?'Bolletta pagata':'Bolletta'):'Nuova bolletta',html:x=>{const us=itemsOf('util'),u=x.uid&&getItem(x.uid);
+     return `${x.id?'':`<details class="cue" ${x.paste?'open':''}><summary>Incolla il testo della bolletta</summary><textarea id="fbt" rows="4" class="qf" placeholder="Copia qui l'email o il testo del PDF: leggo io importo, scadenza, periodo e consumi"></textarea><button class="btn sm" data-act="billread" style="margin-top:6px">Leggi</button></details>`}
+     <div class="grid2"><label class="field">Utenza${sel('f1',[...us.map(u=>[u.id,u.name]),['','Altro (condominio, TARI…)']],x.uid||'')}</label>${fld('f2','Nome (se Altro)',`value="${esc(x.name||'')}" maxlength="30" placeholder="es. Condominio"`)}</div>
+     <div class="grid2">${fld('f3','Importo (€)',`inputmode="decimal" value="${x.amount?toIn(x.amount):''}" placeholder="0,00"`)}${fld('f4','Scadenza',`type="date" value="${x.due||''}"`)}</div>
+     <div class="grid2">${fld('f5','Periodo dal',`type="date" value="${x.from||''}"`)}${fld('f6','al',`type="date" value="${x.to||''}"`)}</div>
+     <div class="grid2">${fld('f7','Consumo fatturato'+(u&&u.unit?' ('+esc(u.unit)+')':''),`inputmode="decimal" value="${x.qty?String(x.qty).replace('.',','):''}" placeholder="facoltativo"`)}<label class="field">Pagamento${sel('f8',[['man','Da pagare io'],['rid','Addebito automatico']],x.pay||(u&&u.pay)||'man')}</label></div>
+     <label class="check"><input type="checkbox" id="f9" ${x.est?'checked':''}>Consumi stimati dal fornitore (non letture reali)</label>
+     ${x.paid?`<p class="note">Pagata il ${esc(shortDate(x.paid))}${x.txId?', registrata in Finanze':''}. <button class="lnk" data-act="billunpay" data-v="${x.id}">Segna come non pagata</button></p>`:''}
+     <p class="note">Il periodo serve per il costo al mese preciso; il consumo fatturato per il costo per ${u&&u.unit?esc(u.unit):'unità'}. Bollette con consumi stimati: fai una lettura e comunicala al fornitore.</p>`},
+   pre:p=>{const u=p.uid&&getItem(p.uid),lb=u?billsOf(u.id).pop():null,from=lb&&lb.to?addDays(lb.to,1):'';return {uid:p.uid||'',due:addDays(todayStr(),14),pay:(u&&u.pay)||'man',from,to:from&&u?addDays(addMonths(from,utilCycle(u)),-1):'',paste:p.paste,...(p.parsed||{})}},
+   async save(F){const uid=v('f1'),name=v('f2').trim(),amount=parseEur(v('f3')),due=v('f4'),from=v('f5'),to=v('f6'),qty=parseFloat(String(v('f7')).replace(/\./g,'').replace(',','.'))||null;
+     if(!amount||amount<=0){toast('Inserisci l\'importo');return}if(!/^\d{4}-\d\d-\d\d$/.test(due)){toast('Inserisci la scadenza');return}if(!uid&&!name){toast('Scegli l\'utenza o scrivi il nome');return}if(from&&to&&to<from){toast('Il periodo finisce prima di iniziare');return}
+     const old=getItem(F.id),o={...(old||{_k:'bill',id:nid(),created:Date.now()}),uid,name:uid?'':name,amount,due,from,to,qty,pay:v('f8'),est:!!document.getElementById('f9')?.checked,cat:uid?(getItem(uid)?.cat||'casa'):(old&&old.cat)||'casa'};
+     closeSheet();if(old&&old.paid&&old.txOwn&&old.amount!==amount){const tx=S.tx.get(old.txId);if(tx)await saveRows([{...tx,amount}],[tx])}
+     if(await saveItems([o])){const n=daysTo(due);if(!o.paid)calOffer('bill-'+o.id,`Bolletta salvata: ${eur(amount)} ${n<0?'scaduta':'entro '+shortDate(due)}`);else toast('Salvata')}}},
+ mfatto:{title:()=>'Manutenzione fatta',noDel:true,html:x=>{const m=getItem(x.mid);return `<p style="margin:0 0 10px;font-size:15px"><b>${esc(m?.name||'')}</b></p>
+     <div class="grid2">${fld('f1','Quando',`type="date" value="${todayStr()}" max="${todayStr()}"`)}${fld('f2','Costo (facoltativo)',`inputmode="decimal" placeholder="0,00"`)}</div>
+     ${fld('f3','Chi l\'ha fatta (facoltativo)',`maxlength="60" placeholder="es. Termoidraulica Rossi" value="${esc(((m?.hist||[]).filter(h=>h.n).pop()||{}).n||'')}"`)}
+     <p class="note">Se indichi il costo lo registro anche in Finanze, categoria Casa. La prossima data si calcola da questa.</p>`},
+   pre:p=>({mid:p.mid}),
+   async save(F){const m=getItem(F.pre.mid),d=v('f1'),c=parseEur(v('f2'))||0,n=v('f3').trim();if(!m||!/^\d{4}-\d\d-\d\d$/.test(d)){toast('Data non valida');return}
+     const o={...m,last:!m.last||d>=m.last?d:m.last,hist:[...(m.hist||[]).filter(h=>h.d!==d),{d,...(c?{c}:{}),...(n?{n}:{})}].sort((a,b)=>a.d.localeCompare(b.d)).slice(-30)};closeSheet();
+     if(c>0){const tx={id:nid(),date:d,amount:c,type:'exp',cat:'casa',acc:defAcc(),note:'Manutenzione: '+m.name+(n?' ('+n+')':''),avoid:false,rec:null,ts:Date.now()};if(!(await saveRows([tx],[])))return}
+     if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o))+(c?' · '+eur(c)+' in Finanze':''),()=>saveItems([m]))}},
  inv:{title:x=>x.id?'Oggetto':'Nuovo oggetto',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="50" placeholder="es. Lavatrice"`)
    +`<div class="grid2">${fld('f2','Stanza',`value="${esc(x.room||'')}" maxlength="24" list="rooms" placeholder="es. Cucina"`)}${fld('f3','Marca e modello',`value="${esc(x.brand||'')}" maxlength="50"`)}</div>`
    +`<div class="grid2">${fld('f4','Data d\'acquisto',`type="date" value="${x.bought||''}" max="${todayStr()}"`)}${fld('f5','Garanzia (mesi)',`inputmode="numeric" value="${x.warrantyM||24}"`)}</div>`
@@ -1178,7 +1300,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1190,6 +1312,17 @@ async function areaAct(act,val,el){
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
+  if(act==='billpay'){await casaPay('bill',val);return true}
+  if(act==='dlpaid'){await casaPay('dl',val);return true}
+  if(act==='mfatto'){openForm('mfatto',null,{mid:val});return true}
+  if(act==='billpaste'){let txt='';try{txt=await navigator.clipboard.readText()}catch(e){}const p=txt?parseBill(txt):{};
+    if(!p.amount&&!p.due){openForm('bill',null,{paste:true});if(txt)toast('Non ho trovato importo e scadenza: incolla il testo qui');return true}
+    const u=itemsOf('util').find(u=>new RegExp('\\b('+[u.name,UTIL_KINDS[u.kind]?.[0],u.provider].filter(Boolean).map(x=>x.replace(/[^\wà-ù ]/g,'')).join('|')+')\\b','i').test(txt));
+    openForm('bill',null,{uid:u?u.id:'',parsed:p});toast('Letta: controlla i campi e salva');return true}
+  if(act==='billread'){const p=parseBill(document.getElementById('fbt')?.value||'');if(!p.amount&&!p.due){toast('Non trovo importo e scadenza in questo testo');return true}
+    const set=(id,v2)=>{const el=document.getElementById(id);if(el&&v2!=null&&v2!=='')el.value=v2};set('f3',p.amount?toIn(p.amount):'');set('f4',p.due);set('f5',p.from);set('f6',p.to);set('f7',p.qty?String(p.qty).replace('.',','):'');if(p.pay)set('f8',p.pay);if(p.est){const c=document.getElementById('f9');if(c)c.checked=true}
+    toast('Ho compilato '+['importo','scadenza','periodo','consumo'].filter((k,i)=>[p.amount,p.due,p.from,p.qty][i]).join(', ')+': controlla e salva');return true}
+  if(act==='billunpay'){const b=getItem(val);if(!b)return true;closeSheet();const tx=b.txOwn&&S.tx.get(b.txId);if(tx&&!(await saveRows([],[tx])))return true;const o={...b,paid:'',txId:null,txOwn:false};if(await saveItems([o]))toast(tx?'Non pagata: tolto anche il movimento da Finanze':'Segnata come non pagata');return true}
   if(act==='rdel'){const [id,d]=val.split('|');const u=getItem(id);if(!u)return true;const o={...u,readings:(u.readings||[]).filter(r=>r.d!==d)};closeSheet();if(await saveItems([o]))toast('Lettura eliminata',()=>saveItems([u]));return true}
   if(act==='rrun'){const r=getItem(val);if(!r)return true;if(r.shortcut){location.href='shortcuts://run-shortcut?name='+encodeURIComponent(r.shortcut);return true}
     const p=r.phrase||('Alexa, '+r.name.toLowerCase());try{await navigator.clipboard.writeText(p)}catch(e){}toast('Di\' ad Alexa: «'+p+'»');return true}
@@ -1231,6 +1364,7 @@ function calEntries(){const t=todayStr(),out=[];
   for(const k of openTasks()){if(!k.due||k.due<t)continue;out.push({uid:'task-'+k.id,kind:'task',d:k.due,title:'Atlas · '+k.title,desc:'Attività da completare.',lines:['DTSTART:'+icsDate(k.due)+'T090000','DURATION:PT15M'],triggers:['-PT15H','PT0M'],sig:calSig([k.due,k.title])})}
   for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd<t)continue;out.push({uid:'maint-'+m.id+'-'+nd,kind:'maint',d:nd,title:'Casa · '+m.name,desc:'Manutenzione da Atlas. Segnala "Fatto" nell\'app.',lines:['DTSTART:'+icsDate(nd)+'T090000','DURATION:PT15M'],triggers:['-P2DT15H','PT0M'],sig:calSig([nd,m.name])})}
   for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
+  for(const b of billsOpen()){if(b.due<t)continue;const nm=billName(b);out.push({uid:'bill-'+b.id,kind:'bill',d:b.due,title:(b.pay==='rid'?'Addebito · ':'Bolletta · ')+nm+' · '+eur(b.amount),desc:b.pay==='rid'?'Addebito automatico: tieni i soldi sul conto. Confermalo in Atlas.':'Da pagare. Segnala «Pagata» in Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(b.due),'DTEND;VALUE=DATE:'+icsDate(addDays(b.due,1))],triggers:['-P2DT15H','PT9H'],sig:calSig([b.due,nm,b.amount,b.pay])})}
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
 function calPending(){return memo('cp',calPending_)}
 function calPending_(){const m=calRec().m||{};return calEntries().filter(e=>m[e.uid]!==e.sig).map(e=>({...e,changed:!!m[e.uid]}))}
@@ -1958,7 +2092,7 @@ document.addEventListener('click',e=>{
     else if(act==='next'&&S.ym<curYm()){S.ym=addM(S.ym,1);draw()}
     else if(act==='edit'){const t=S.tx.get(a.dataset.id);if(t)openEntry(t)}
     else if(act==='useavg'){const id=a.dataset.cat,val=Number(a.dataset.v);mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=Math.round(val/500)*500||val})}
-    else if(act==='form'){const k=a.dataset.k,vv=a.dataset.v;openForm(k,a.dataset.id,vv?(k==='ev'?{date:vv}:k==='task'?{due:vv}:k==='dl'?{area:vv}:{}):undefined)}
+    else if(act==='form'){const k=a.dataset.k,vv=a.dataset.v;openForm(k,a.dataset.id,vv?(k==='ev'?{date:vv}:k==='task'?{due:vv}:k==='dl'?{area:vv}:k==='bill'?{uid:vv}:{}):undefined)}
     else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){S.mview='acc';S.macc=ac.id;S.mtype='all';S.mday=null;S.q='';go('movimenti')}else openForm('acc',a.dataset.id)}
     else if(act==='export')exportCsv();
     else if(act==='factors')openFactors();
@@ -2066,7 +2200,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.16-1';
+const APP_V='2026.12.16-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
