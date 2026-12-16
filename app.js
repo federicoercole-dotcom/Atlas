@@ -50,12 +50,14 @@ const isGiro=t=>t.cat===GIRO;
 const gidOf=t=>isGiro(t)&&/^g-.+-[oi]$/.test(t.id)?t.id.slice(2,-2):null;
 function giroPair(t){const g=gidOf(t);if(!g)return [t];return [S.tx.get('g-'+g+'-o'),S.tx.get('g-'+g+'-i')].filter(Boolean)}
 const shown=t=>!(isGiro(t)&&gidOf(t)&&t.id.endsWith('-i'));
-/* saldo = saldo allineato + movimenti registrati dopo l'allineamento */
+/* saldo = saldo allineato + movimenti registrati dopo l'allineamento
+   + quelli che all'allineamento la banca aveva ancora «in attesa» (a.pend: contano anche se hanno data precedente) */
+const counts=(a,date,ts,id)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0))||(!!id&&!!a.pend&&a.pend.includes(id)));
 function balanceOf(a){if(!a||!a.since)return null;let b=a.initial||0;
-  for(const t of S.tx.values()){if(t.acc!==a.id)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+  for(const t of S.tx.values())if(t.acc===a.id&&counts(a,t.date,t.ts,t.id))b+=t.type==='inc'?t.amount:-t.amount;return b}
 /* ---------- carta di credito: spese del periodo addebitate il mese dopo sul conto collegato ---------- */
 function balanceAt(a,date){if(!a||!a.since||date<a.since)return null;let b=a.initial||0;
-  for(const t of S.tx.values()){if(t.acc!==a.id||t.date>date)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+  for(const t of S.tx.values())if(t.acc===a.id&&t.date<=date&&counts(a,t.date,t.ts,t.id))b+=t.type==='inc'?t.amount:-t.amount;return b}
 const ccClose=(a,ym)=>ym+'-'+pad(a.closeDay&&a.closeDay<=28?a.closeDay:dim(ym));
 const ccDebit=(a,ym)=>{const n=addM(ym,1);return n+'-'+pad(Math.min(a.payDay||15,dim(n)))};
 const ccId=(a,ym)=>'cc_'+String(a.id).replace(/[^\w]/g,'')+'_'+ym.replace('-','');
@@ -77,7 +79,6 @@ async function runCards(){if(S.offline||navigator.onLine===false)return;const t=
       try{await writeRecs(rows.map(recOf),[]);rows.forEach(r=>S.tx.set(r.id,r));n++}catch(e){console.warn('carta',e)}}}
   if(n){reindex();draw();toast(n===1?'Registrato l\'addebito della carta di credito':'Registrati '+n+' addebiti della carta di credito')}}
 const alDay=a=>{const l=dLabel(a.since);return l==='Oggi'?'di oggi':l==='Ieri'?'di ieri':'del '+l.toLowerCase()};
-const counts=(a,date,ts)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0)));
 function balances(){const list=(S.settings?.accounts||[]).map(a=>({a,b:balanceOf(a)}));const known=list.filter(x=>x.b!==null&&x.a.incl!==false);
   return {list,total:known.reduce((s,x)=>s+x.b,0),any:known.length>0,liquid:known.filter(x=>kindOf(x.a)!=='credito').reduce((s,x)=>s+x.b,0)}}
 function monthForecast(total){const ym=curYm(),D=dim(ym),day=Number(todayStr().slice(8)),st=stats(ym),tb=totBudget();
@@ -595,7 +596,7 @@ function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).fil
 const fold=(key,title,body,def)=>{const open=(ls.get('fold.'+key)??(def?'1':'0'))==='1';return `<details class="panel fold" data-fold="${key}" ${open?'open':''}><summary><h2>${title}</h2></summary><div class="fb">${body}</div></details>`};
 const linkUses=id=>{if(!id)return 0;let n=S.settings.emergencyAcc===id?1:0;for(const g of S.settings.goals)if(g.acc===id)n++;return n};
 const dupNote=id=>linkUses(id)>1?` <b style="color:var(--warn)">· conto usato anche altrove: i soldi sono contati due volte</b>`:'';
-const backNav=(kick,title)=>`<header class="top"><button class="ib" data-go="altro" aria-label="Torna ad Altro">‹</button><h1><span class="kick">${kick}</span>${title}</h1><span style="width:44px"></span></header>`;
+const backNav=(kick,title,to='altro')=>`<header class="top"><button class="ib" data-go="${to}" aria-label="${to==='altro'?'Torna ad Altro':'Indietro'}">‹</button><h1><span class="kick">${kick}</span>${title}</h1><span style="width:44px"></span></header>`;
 
 /* ================= V4.1 · Atlas: macroaree ================= */
 const AREAS={
@@ -618,7 +619,7 @@ const NI={heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5
   play:'<path d="M7 4.5v15l13-7.5z"/>',star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'};
 const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NI[k]||''}</svg>`;
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
-const SET_VIEWS=['altro','xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom','xvoce'];
+const SET_VIEWS=['altro','xauto','opportunita','xconti','xver','xric','xcat','xdati','xsic','xprom','xvoce'];
 function navHtml(){const ar=areaOf(S.view),cur=SET_VIEWS.includes(S.view)?'set':S.view==='home'?'home':ar;S.lastTab=S.lastTab||{};if(AREAS[ar]&&S.view!=='home')S.lastTab[ar]=S.view;
   const it=[['home','home','Home','orbit'],['fin',S.lastTab.fin||'oggi','Finanze','coin'],['ag',S.lastTab.ag||'agenda','Agenda','cal'],null,['casa',S.lastTab.casa||'casa','Casa','house'],['cre',S.lastTab.cre||'crescita','Crescita','fit'],['set','altro','Altro','dots']];
   return it.map(x=>x?`<button data-go="${x[1]}" class="${x[0]===cur?'on':''}"${x[0]===cur?' aria-current="page"':''}>${ico(x[3])}${x[2]}</button>`:`<button class="navplus" id="fab" data-plus="1" aria-label="${plusLabel()}"><span>+</span></button>`).join('')}
@@ -1138,7 +1139,10 @@ function parseAmt(x){let t=String(x||'').replace(/[^\d,.\-]/g,'');if(!t)return 0
 function parseAtlasClip(txt){const out=[];for(const line of String(txt||'').split(/\r?\n/)){const p=line.split('|').map(x=>x.trim());if((p[0]||'').toUpperCase()!=='ATLAS')continue;
     if(/^say$/i.test(p[1]||'')){const t=p.slice(2).join(' ').trim();if(t)out.push({say:t});continue}
     const amount=parseAmt(p[1]);if(!amount||amount>10000000)continue;out.push({amount,merchant:(p[2]||'').slice(0,60),card:(p[3]||'').slice(0,40)})}return out}
-function cardAcc(card){const c=String(card||'').toLowerCase(),A=S.settings.accounts;if(c){const a=A.find(a=>c.includes(a.name.toLowerCase())||a.name.toLowerCase().includes(c));if(a)return a.id}
+/* conto della carta usata con Apple Pay: nome identico, altrimenti il nome di conto più lungo contenuto nel nome della carta
+   (così «Carta Intesa» non finisce sul conto «Intesa» se esiste un conto chiamato proprio «Carta Intesa») */
+function cardAcc(card){const c=String(card||'').toLowerCase().trim(),A=S.settings.accounts;if(c){const n=a=>a.name.toLowerCase().trim();
+    const a=A.find(a=>n(a)===c)||A.filter(a=>n(a)&&c.includes(n(a))).sort((x,y)=>n(y).length-n(x).length)[0]||A.filter(a=>n(a).includes(c)).sort((x,y)=>n(x).length-n(y).length)[0];if(a)return a.id}
   return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
 function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
   const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));
@@ -1339,7 +1343,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1354,6 +1358,7 @@ async function areaAct(act,val,el){
   if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
   if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
+  if(act==='accver'){S.verAcc=val;go('xver');return true}
   if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}
   if(act==='hkrun'){await growthAct('hkrun');return true}
   if(act==='billpay'){await casaPay('bill',val);return true}
@@ -1523,7 +1528,7 @@ xvoce(){const vs='speechSynthesis' in window?itVoices():[],cur=itVoice&&itVoice.
    <button class="btn pri" data-act="vtest">Ascolta una prova</button></section>
   <section class="panel"><h2>Perché non trovi la voce scaricata</h2><p class="note" style="margin-top:0">Apple non concede alle web app le voci scaricate (Premium e Avanzate) né quella di Siri: Atlas può usare solo le voci di sistema elencate qui sopra. Scaricarne altre non cambia questa lista.</p>
    <p class="note">Atlas sceglie da solo la più naturale tra quelle disponibili. Se ne preferisci un'altra, toccala: la ricorda. Una velocità un po' sotto 1 la rende meno meccanica.</p></section>`},
-xconti(){const s=S.settings;return backNav('Altro','Conti e metodi')+`<section class="panel"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.since?' · allineato il '+esc(dLabel(a.since).toLowerCase()):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
+xconti(){const s=S.settings;return backNav('Altro','Conti e metodi')+`<section class="panel"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.since?' · allineato il '+esc(dLabel(a.since).toLowerCase()):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<button class="btn full" data-act="accver" data-v="${esc((s.accounts.find(a=>kindOf(a)==='conto')||s.accounts[0]||{}).id||'')}" style="margin-top:10px">Il saldo non torna? Verifica un conto</button><p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
 
 xric(){const r=S.settings.recurring,recExp=r.filter(x=>x.type!=='inc'),annual=recExp.reduce((a,x)=>a+x.amount*12,0);
   return backNav('Altro','Voci ricorrenti')+`<section class="panel"><h2>Ogni mese <button class="btn sm" data-act="form" data-k="rec">+ Nuova</button></h2>${r.length?[...r].sort((a,b)=>b.amount-a.amount).map(x=>`<button class="tx" data-act="form" data-k="rec" data-id="${x.id}"><span class="ic" style="background:${catById(x.cat).color}">${initials(x.desc)}</span><span><span class="t1">${esc(x.desc)}</span><span class="t2">Giorno ${x.day} · ${esc(catById(x.cat).name)} · ${esc(accName(x.acc))}</span></span><span class="am num ${x.type==='inc'?'inc':''}">${x.type==='inc'?'+':''}${eur(x.amount)}${x.type!=='inc'?`<span class="t2" style="font-weight:500">${eur0(x.amount*12)}/anno</span>`:''}</span></button>`).join('')+(recExp.length?`<p class="note">Le uscite ricorrenti costano <b class="num">${eur(annual)}</b> l'anno.</p>`:''):'<p class="empty">Affitto, bollette, abbonamenti, stipendio, rate: inseriti una volta, registrati da soli ogni mese.</p>'}</section>`},
@@ -1606,6 +1611,47 @@ function listHtml(){const mv=S.mview||'cat',all=mFilter();
   return `<section class="panel daylist">`+Object.keys(g).map(d=>{const net=g[d].reduce((s,t)=>s+(isGiro(t)?0:t.type==='inc'?t.amount:-t.amount),0);
     return `<div class="dh"><span>${dLabel(d)}</span><span class="num">${eurS(net)}</span></div>${g[d].map(t=>txRow(t)).join('')}`}).join('')+`</section>`}
 
+/* ---------- verifica di un conto: perché il saldo di Atlas non coincide con la banca ----------
+   Tutto calcolato sul telefono. Ogni sezione elenca i movimenti che possono spiegare uno scarto, con il totale. */
+const pendOf=a=>new Set(a&&a.pend||[]);
+function verifyAcc(a){const P=pendOf(a),t=todayStr(),mine=[...S.tx.values()].filter(x=>x.acc===a.id),cnt=x=>counts(a,x.date,x.ts,x.id),sg=x=>x.type==='inc'?x.amount:-x.amount;
+  const late=a.since?mine.filter(x=>x.date<a.since&&(x.ts||0)>(a.sinceTs||0)&&!P.has(x.id)):[];
+  const sameDay=a.since?mine.filter(x=>x.date===a.since&&(x.ts||0)<=(a.sinceTs||0)&&!P.has(x.id)):[];
+  const pend=mine.filter(x=>P.has(x.id));
+  const live=mine.filter(cnt),future=live.filter(x=>x.date>t);
+  const dup=[],seen=new Set();
+  for(const x of live)for(const y of live){if(x.id>=y.id||seen.has(y.id)||x.type!==y.type||x.amount!==y.amount||isGiro(x)!==isGiro(y))continue;
+    if(Math.abs((Date.parse(x.date)-Date.parse(y.date))/864e5)<=3){dup.push([x,y]);seen.add(y.id)}}
+  const recDup=[];for(const r of live.filter(x=>x.rec))for(const y of live){if(y.rec||y.id===r.id||y.type!==r.type||y.cat!==r.cat||y.date.slice(0,7)!==r.date.slice(0,7))continue;
+    if(Math.abs(y.amount-r.amount)<=Math.max(500,r.amount*0.25))recDup.push([r,y])}
+  const rec=live.filter(x=>x.rec),cards=live.filter(x=>String(x.id).startsWith('g-cc_'));
+  const giro=mine.filter(x=>gidOf(x)).filter(x=>{const o=x.id.endsWith('-o')?x.id.replace(/-o$/,'-i'):x.id.replace(/-i$/,'-o'),y=S.tx.get(o);return !y||!accById(y.acc)});
+  const sum=l=>l.reduce((s,x)=>s+sg(x),0);
+  return {late,sameDay,pend,future,dup,recDup,rec,cards,giro,sum,log:(a.log||[]).slice().reverse()}}
+function verRows(l){return l.slice(0,30).map(x=>txRow(x,true)).join('')+(l.length>30?`<p class="note">… e altri ${l.length-30}</p>`:'')}
+function verSec(title,why,l,tot){if(!l.length)return '';return `<section class="panel"><h2>${title} <span class="num" style="font-size:14px">${tot!==undefined?eurS(tot):l.length}</span></h2><p class="note" style="margin:0 0 8px">${why}</p>${verRows(l)}</section>`}
+function verHtml(){const A=S.settings.accounts,a=accById(S.verAcc)||A.find(x=>kindOf(x)==='conto')||A[0];if(!a)return backNav('Conti','Verifica conto','xconti')+'<p class="empty-s">Nessun conto.</p>';
+  const R=verifyAcc(a),b=balanceOf(a),flat=p=>p.flat();let n=0;const cnt=k=>{n+=k;return k};
+  const pick=A.length>1?`<div class="chips" style="margin:0 0 10px">${A.map(x=>`<button class="chip ${x.id===a.id?'on':''}" data-act="accver" data-v="${x.id}">${esc(x.name)}</button>`).join('')}</div>`:'';
+  const logH=R.log.length?`<section class="panel"><h2>Scarti agli allineamenti</h2><p class="note" style="margin:0 0 8px">Ogni volta che hai corretto il saldo, di quanto hai dovuto spostarlo: <b>−</b> vuol dire che Atlas segnava più della banca, <b>+</b> meno. Uno scarto che si ripete uguale indica una voce precisa.</p>${R.log.slice(0,12).map(l=>`<div class="vkv"><span>${esc(shortDate(l.d))}</span><b class="num">${l.from===null?'primo saldo':eurS(l.to-l.from)}</b></div>`).join('')}</section>`:'';
+  const body=verSec('Registrati in ritardo: non contano','Hanno una data precedente all\'allineamento ma li hai inseriti dopo: Atlas li considera già compresi nel saldo della banca. Se la banca non li aveva ancora contabilizzati, il saldo di Atlas è più alto del vero di questo importo.',R.late,cnt(R.late.length)&&R.sum(R.late))
+   +verSec('Inseriti prima dell\'allineamento, nello stesso giorno','Atlas li considera già compresi nel saldo che hai scritto. Se in banca erano ancora «in attesa», mancano dal saldo.',R.sameDay,cnt(R.sameDay.length)&&R.sum(R.sameDay))
+   +verSec('Possibili doppioni','Stesso importo e tipo, a meno di 3 giorni di distanza. Se è la stessa spesa registrata due volte, eliminane una.',flat(R.dup),cnt(R.dup.length)&&R.sum(R.dup.map(p=>p[1])))
+   +verSec('Ricorrente più movimento simile nello stesso mese','La voce automatica e un movimento a mano della stessa categoria e importo simile: spesso è la stessa uscita contata due volte (per esempio una bolletta pagata da Casa).',flat(R.recDup),cnt(R.recDup.length)&&R.sum(R.recDup.map(p=>p[0])))
+   +verSec('Giroconti con un lato mancante','Il movimento opposto sull\'altro conto non c\'è più: il denaro esce da una parte e non entra dall\'altra.',R.giro,cnt(R.giro.length)&&R.sum(R.giro))
+   +verSec('Con data futura','Contano già nel saldo di oggi, ma la banca li vedrà più avanti.',R.future,cnt(R.future.length)&&R.sum(R.future))
+   +verSec('Voci ricorrenti automatiche','Atlas le registra da solo con l\'importo e il giorno impostati. Se l\'importo reale cambia (bollette, rate variabili) o la banca addebita in un altro giorno, il saldo si sposta. Controllale con l\'estratto conto.',R.rec,R.sum(R.rec))
+   +verSec('Addebiti della carta di credito','Calcolati da Atlas sommando le spese della carta nel periodo. Confrontali con l\'addebito reale in banca.',R.cards,R.sum(R.cards))
+   +verSec('In attesa alla data dell\'allineamento','Movimenti che la banca non aveva ancora contabilizzato quando hai allineato: Atlas li conta lo stesso.',R.pend,R.sum(R.pend));
+  const head=`<section class="panel"><div class="vkv"><span>Saldo in Atlas</span><b class="num">${b===null?'—':eur(b)}</b></div>${a.since?`<div class="vkv"><span>Ultimo allineamento</span><b>${esc(dLabel(a.since))}${a.sinceTs?' · '+new Date(a.sinceTs).toTimeString().slice(0,5):''}</b></div><div class="vkv"><span>Saldo scritto allora</span><b class="num">${eur(a.initial||0)}</b></div>`:''}
+    <p class="note" style="margin:8px 0 0">${n?`<b>${n} ${n===1?'punto da controllare':'punti da controllare'}</b> qui sotto. Tocca un movimento per correggerlo.`:'Nessuna anomalia trovata nei movimenti. Se lo scarto si ripete, controlla le voci ricorrenti e gli addebiti della carta qui sotto con l\'estratto conto.'}</p></section>`;
+  return backNav('Conti','Verifica: '+esc(a.name),'xconti')+pick+head+logH+body+`<section class="panel"><h2>Quando allinei il saldo</h2><p class="note" style="margin:0">Copia il <b>saldo contabile</b> dall'app della banca. Poi, nella stessa scheda, togli la spunta ai movimenti che la banca mostra ancora «in attesa» o non mostra affatto: Atlas li conterà dopo l'allineamento, quando la banca li registra.</p></section>`}
+V.xver=verHtml;
+/* nel modulo del conto: gli ultimi movimenti, per dire quali la banca non ha ancora registrato */
+function accPendHtml(a){if(!a||!a.id)return '';const lim=addDays(todayStr(),-7),l=[...S.tx.values()].filter(x=>x.acc===a.id&&x.date>=lim&&x.date<=todayStr()).sort((x,y)=>y.date.localeCompare(x.date)||(y.ts||0)-(x.ts||0)).slice(0,20);
+  if(!l.length)return '';
+  return `<details class="fold pendbox"><summary>Se cambi il saldo: movimenti degli ultimi 7 giorni</summary><p class="note" style="margin:6px 0 8px">Copia il <b>saldo contabile</b> della banca e togli la spunta ai movimenti che lì sono ancora «in attesa» o non compaiono: Atlas li conterà dopo l'allineamento. <b>Spuntato = già nel saldo della banca.</b></p>
+   ${l.map(x=>`<label class="check"><input type="checkbox" data-pend="${esc(x.id)}" checked><span>${esc(shortDate(x.date))} · ${esc(x.note||catById(x.cat).name)} <b class="num">${x.type==='inc'?'+':'−'}${eur(x.amount)}</b></span></label>`).join('')}</details>`}
 /* ================= opportunità ================= */
 const OPP_ST={proposta:'Da valutare',attiva:'Attiva',pausa:'In pausa',archiviata:'Archiviata'};
 const oppById=id=>(S.settings?.opps||[]).find(o=>o.id===id);
@@ -1895,8 +1941,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
   for(const [id,sg] of legs){const a=accById(id);if(!a||!a.since)continue;
-    const prev=(E.prevRows||[]).filter(p=>p.acc===id&&counts(a,p.date,p.ts)).reduce((x,p)=>x+(p.type==='inc'?p.amount:-p.amount),0);
-    if(!counts(a,E.date,ts)){out.push(`<b>${esc(a.name)}</b>: il saldo non cambia${prev?' (e perde il movimento precedente)':''}. La data è precedente all'allineamento ${esc(alDay(a))}, che lo include già.`);continue}
+    const prev=(E.prevRows||[]).filter(p=>p.acc===id&&counts(a,p.date,p.ts,p.id)).reduce((x,p)=>x+(p.type==='inc'?p.amount:-p.amount),0);
+    if(!counts(a,E.date,ts,G?null:E.prev&&E.prev.id)){out.push(`<b>${esc(a.name)}</b>: il saldo non cambia${prev?' (e perde il movimento precedente)':''}. La data è precedente all'allineamento ${esc(alDay(a))}, che lo include già.`);continue}
     const b=balanceOf(a);if(b===null)continue;out.push(`<b>${esc(a.name)}</b>: ${eur(b)} → <b>${eur(b-prev+sg*amt)}</b>`)}
   return out.length?`<p class="note balhint" id="balhint" style="margin:0">${out.join('<br>')}</p>`:''}
 function key(k){let b=E.buf;if(k==='⌫')b=b.slice(0,-1);else if(k===','){if(!b.includes(','))b=(b||'0')+','}
@@ -1928,11 +1974,11 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   const E_detr=E.detr;ls.set('lastAcc',E.acc);closeSheet();
   const c=catById(t.cat),ym=t.date.slice(0,7);let msg=(mode==='edit'?'Modificata: ':'Registrata: ')+eur(amount)+' · '+c.name;
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
-  {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
+  {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts,t.id))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
   saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
-  const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts)}).map(t=>accName(t.acc));
+  const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts,t.id)}).map(t=>accName(t.acc));
   saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}
 
 /* ================= moduli ================= */
@@ -1980,6 +2026,7 @@ function openForm(k,id,pre){if(AF[k])return openAF(k,id,pre||{});const s=S.setti
      +`<label class="field">Tipo<select id="f2">${Object.entries(KINDS).map(([k2,l])=>`<option value="${k2}" ${kindOf(a)===k2?'selected':''}>${l}</option>`).join('')}</select></label>`
      +fld('f3','Saldo reale adesso (€)',`inputmode="text" autocomplete="off" placeholder="${b===null?'es. 1.250,40':toIn(Math.abs(b))}" value="${b===null?'':(b<0?'-':'')+toIn(Math.abs(b))}"`)
      +`<p class="note" style="margin:-4px 0 0">${b===null?'Copialo dall\'app della banca. Per la carta di credito usa un valore negativo (es. -320,00) se hai speso.':'Modificalo solo se non coincide con la banca: l\'app riparte da questo valore e conta solo i movimenti successivi.'}</p>`
+     +accPendHtml(a)
      +`<label class="check"><input type="checkbox" id="f4" ${a.incl!==false?'checked':''}>Includi nel totale dei saldi</label>`
      +`<div id="ccbox" ${kindOf(a)==='credito'?'':'hidden'}><p class="grp-l">Carta di credito</p>
         <label class="field">Addebitata sul conto<select id="f5"><option value="">Scegli…</option>${s.accounts.filter(x=>x.id!==a.id&&kindOf(x)!=='credito').map(x=>`<option value="${x.id}" ${a.payFrom===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
@@ -2046,13 +2093,13 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     runRecurring();return}
   else if(k==='acc'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const kind=v('f2')||'conto',incl=!!document.getElementById('f4')?.checked,raw=v('f3').trim();
     let val=null;if(raw!==''){val=parseSigned(raw);if(isNaN(val)){toast('Saldo non valido: usa es. 1.250,40 o -320,00');return}}
-    const cur=id?balanceOf(accById(id)):null;
+    const cur=id?balanceOf(accById(id)):null,pendIds=[...document.querySelectorAll('[data-pend]')].filter(x=>!x.checked).map(x=>x.dataset.pend);
     let cc=null;if(kind==='credito'){const pd=Math.round(Number(v('f6'))),cd=Math.round(Number(v('f7'))||0),lim=v('f8').trim()?parseEur(v('f8')):0;
       if(!(pd>=1&&pd<=28)){toast('Giorno di addebito tra 1 e 28');return}if(!(cd>=0&&cd<=28)){toast('Chiusura tra 0 (fine mese) e 28');return}if(cd>0&&pd>cd){toast('Con una chiusura il '+cd+', l\'addebito deve cadere entro il '+cd+' del mese dopo');return}if(isNaN(lim)){toast('Plafond non valido');return}
       cc={payFrom:v('f5')||null,payDay:pd,closeDay:cd,limit:lim||0}}
     mutateSettings(s=>{let a=id?s.accounts.find(x=>x.id===id):null;if(!a){a={id:nid()};s.accounts.push(a)}a.name=name;a.kind=kind;a.incl=incl;if(cc)Object.assign(a,cc);
-      if(val!==null&&val!==cur){a.initial=val;a.since=todayStr();a.sinceTs=Date.now()}});
-    if(val!==null&&val!==cur)toast('Saldo di '+name+' impostato a '+eur(val))}
+      if(val!==null&&val!==cur){a.log=(a.log||[]).concat({d:todayStr(),ts:Date.now(),from:cur,to:val}).slice(-24);a.initial=val;a.since=todayStr();a.sinceTs=Date.now();a.pend=pendIds}});
+    if(val!==null&&val!==cur){const after=balanceOf(accById(id)||{});toast('Saldo di '+name+' impostato a '+eur(val)+(pendIds.length&&after!==null?' · con '+pendIds.length+' in attesa: '+eur(after):''))}}
   else if(k==='cat'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const need=!!document.getElementById('f3')?.checked;
     mutateSettings(s=>{if(id){const c=s.cats.find(x=>x.id===id);c.name=name;if(c.type==='exp')c.need=need}else{const type=v('f2')||'exp';s.cats.push({id:nid(),name,type,budget:0,need:type==='exp'&&need,color:COLORS[s.cats.length%COLORS.length]})}})}
   closeSheet()}
@@ -2244,7 +2291,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.16-6';
+const APP_V='2026.12.16-7';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

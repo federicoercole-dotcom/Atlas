@@ -12,12 +12,14 @@ const isGiro=t=>t.cat===GIRO;
 const gidOf=t=>isGiro(t)&&/^g-.+-[oi]$/.test(t.id)?t.id.slice(2,-2):null;
 function giroPair(t){const g=gidOf(t);if(!g)return [t];return [S.tx.get('g-'+g+'-o'),S.tx.get('g-'+g+'-i')].filter(Boolean)}
 const shown=t=>!(isGiro(t)&&gidOf(t)&&t.id.endsWith('-i'));
-/* saldo = saldo allineato + movimenti registrati dopo l'allineamento */
+/* saldo = saldo allineato + movimenti registrati dopo l'allineamento
+   + quelli che all'allineamento la banca aveva ancora «in attesa» (a.pend: contano anche se hanno data precedente) */
+const counts=(a,date,ts,id)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0))||(!!id&&!!a.pend&&a.pend.includes(id)));
 function balanceOf(a){if(!a||!a.since)return null;let b=a.initial||0;
-  for(const t of S.tx.values()){if(t.acc!==a.id)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+  for(const t of S.tx.values())if(t.acc===a.id&&counts(a,t.date,t.ts,t.id))b+=t.type==='inc'?t.amount:-t.amount;return b}
 /* ---------- carta di credito: spese del periodo addebitate il mese dopo sul conto collegato ---------- */
 function balanceAt(a,date){if(!a||!a.since||date<a.since)return null;let b=a.initial||0;
-  for(const t of S.tx.values()){if(t.acc!==a.id||t.date>date)continue;if(t.date<a.since)continue;if(t.date===a.since&&(t.ts||0)<=(a.sinceTs||0))continue;b+=t.type==='inc'?t.amount:-t.amount}return b}
+  for(const t of S.tx.values())if(t.acc===a.id&&t.date<=date&&counts(a,t.date,t.ts,t.id))b+=t.type==='inc'?t.amount:-t.amount;return b}
 const ccClose=(a,ym)=>ym+'-'+pad(a.closeDay&&a.closeDay<=28?a.closeDay:dim(ym));
 const ccDebit=(a,ym)=>{const n=addM(ym,1);return n+'-'+pad(Math.min(a.payDay||15,dim(n)))};
 const ccId=(a,ym)=>'cc_'+String(a.id).replace(/[^\w]/g,'')+'_'+ym.replace('-','');
@@ -39,7 +41,6 @@ async function runCards(){if(S.offline||navigator.onLine===false)return;const t=
       try{await writeRecs(rows.map(recOf),[]);rows.forEach(r=>S.tx.set(r.id,r));n++}catch(e){console.warn('carta',e)}}}
   if(n){reindex();draw();toast(n===1?'Registrato l\'addebito della carta di credito':'Registrati '+n+' addebiti della carta di credito')}}
 const alDay=a=>{const l=dLabel(a.since);return l==='Oggi'?'di oggi':l==='Ieri'?'di ieri':'del '+l.toLowerCase()};
-const counts=(a,date,ts)=>!!(a&&a.since)&&(date>a.since||(date===a.since&&(ts||0)>(a.sinceTs||0)));
 function balances(){const list=(S.settings?.accounts||[]).map(a=>({a,b:balanceOf(a)}));const known=list.filter(x=>x.b!==null&&x.a.incl!==false);
   return {list,total:known.reduce((s,x)=>s+x.b,0),any:known.length>0,liquid:known.filter(x=>kindOf(x.a)!=='credito').reduce((s,x)=>s+x.b,0)}}
 function monthForecast(total){const ym=curYm(),D=dim(ym),day=Number(todayStr().slice(8)),st=stats(ym),tb=totBudget();

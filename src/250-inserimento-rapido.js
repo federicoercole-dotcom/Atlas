@@ -29,8 +29,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
   for(const [id,sg] of legs){const a=accById(id);if(!a||!a.since)continue;
-    const prev=(E.prevRows||[]).filter(p=>p.acc===id&&counts(a,p.date,p.ts)).reduce((x,p)=>x+(p.type==='inc'?p.amount:-p.amount),0);
-    if(!counts(a,E.date,ts)){out.push(`<b>${esc(a.name)}</b>: il saldo non cambia${prev?' (e perde il movimento precedente)':''}. La data è precedente all'allineamento ${esc(alDay(a))}, che lo include già.`);continue}
+    const prev=(E.prevRows||[]).filter(p=>p.acc===id&&counts(a,p.date,p.ts,p.id)).reduce((x,p)=>x+(p.type==='inc'?p.amount:-p.amount),0);
+    if(!counts(a,E.date,ts,G?null:E.prev&&E.prev.id)){out.push(`<b>${esc(a.name)}</b>: il saldo non cambia${prev?' (e perde il movimento precedente)':''}. La data è precedente all'allineamento ${esc(alDay(a))}, che lo include già.`);continue}
     const b=balanceOf(a);if(b===null)continue;out.push(`<b>${esc(a.name)}</b>: ${eur(b)} → <b>${eur(b-prev+sg*amt)}</b>`)}
   return out.length?`<p class="note balhint" id="balhint" style="margin:0">${out.join('<br>')}</p>`:''}
 function key(k){let b=E.buf;if(k==='⌫')b=b.slice(0,-1);else if(k===','){if(!b.includes(','))b=(b||'0')+','}
@@ -62,10 +62,10 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   const E_detr=E.detr;ls.set('lastAcc',E.acc);closeSheet();
   const c=catById(t.cat),ym=t.date.slice(0,7);let msg=(mode==='edit'?'Modificata: ':'Registrata: ')+eur(amount)+' · '+c.name;
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
-  {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
+  {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts,t.id))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
   saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
-  const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts)}).map(t=>accName(t.acc));
+  const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts,t.id)}).map(t=>accName(t.acc));
   saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}
 
