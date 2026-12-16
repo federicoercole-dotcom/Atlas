@@ -813,3 +813,22 @@ details.cue{margin:0 0 8px}details.cue summary{font:600 13.5px Manrope,sans-seri
 textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font:inherit;font-size:16px;padding:10px 12px}
 .wex .sets input{background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:12px;-webkit-appearance:none;appearance:none}
 .ngrid b{font-size:16px;white-space:nowrap}
+/* V10 · Casa: agenda della casa, pagamenti, costi */
+.crw{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.panel h2+.crw,.crw:first-of-type{border-top:0}
+.crw .crd{flex:none;width:46px;height:40px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;text-align:center}
+.crw .crd b{font:700 12px Manrope,sans-serif;line-height:1.1;color:var(--ink)}
+.crw.bad .crd{background:rgba(229,138,112,.16)}.crw.bad .crd b{color:var(--bad)}.crw.warn .crd{background:rgba(224,170,72,.14)}.crw.warn .crd b{color:var(--warn)}
+.crw .crt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit}
+.crw .crt b{font-weight:600;font-size:15px;overflow-wrap:anywhere}.crw .crt em{font-style:normal;font-size:13px;color:var(--muted)}
+.crw.bad .crt em{color:var(--bad)}.crw.warn .crt em{color:var(--warn)}.crw .btn{flex:none}
+.crw.bill{border-top:0;background:var(--soft);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.costl{display:flex;flex-direction:column;gap:10px}.cl{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:8px}
+.cl>span{min-width:0}.cl>span b{display:block;font-weight:600}.cl>span em{display:block;font-style:normal;font-size:12.5px;color:var(--muted)}
+.cl>b{flex:none;font:700 15px Manrope,sans-serif}.cl>b small{font-weight:500;color:var(--muted);font-size:12px}
+.cl>i{position:absolute;left:0;bottom:0;height:3px;border-radius:3px;background:var(--sage);opacity:.7}
+.cltot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-weight:700}
+.paytop{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.paytop>div{background:var(--soft);border-radius:14px;padding:10px 12px}
+.paytop em{display:block;font:600 12px Manrope,sans-serif;font-style:normal;color:var(--muted)}.paytop b{display:block;font:700 20px Manrope,sans-serif;margin:4px 0 2px}.paytop span{display:block;font-size:12px;color:var(--muted)}
+.pm{display:flex;justify-content:space-between;font:700 13px Manrope,sans-serif;color:var(--muted);margin:12px 0 2px;text-transform:uppercase;letter-spacing:.04em}
+.ustats em{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:2px}
+.util h2{flex-wrap:nowrap}.util h2 .uh{flex:1;min-width:0;display:flex;align-items:center;gap:8px}.util h2 .uh small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.util h2 .ib{flex:none}
