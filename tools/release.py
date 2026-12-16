@@ -5,8 +5,12 @@ import sys,re,json,hashlib,base64,os
 root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));os.chdir(root)
 V=sys.argv[1]
 def sri(p):return 'sha384-'+base64.b64encode(hashlib.sha384(open(p,'rb').read()).digest()).decode()
-# versione dentro app.js
-a=open('app.js').read();a=re.sub(r"const APP_V='[^']*'",f"const APP_V='{V}'",a);open('app.js','w').write(a)
+# versione nel modulo che la dichiara, poi app.js rigenerato da src/ (app.js non si tocca a mano)
+import glob,subprocess
+for m in glob.glob('src/*.js'):
+  a=open(m).read()
+  if "const APP_V='" in a:open(m,'w').write(re.sub(r"const APP_V='[^']*'",f"const APP_V='{V}'",a))
+subprocess.run([sys.executable,'tools/build.py'],check=True)
 h=open('index.html').read()
 for f in ['style.css','vendor/supabase.js','vault.js','config.js','growth.js','courses.js','listen.js','app.js']:
     pat=re.compile(r'(href|src)="'+re.escape(f)+r'(\?v=[^"]*)?"( integrity="[^"]*")?( crossorigin="[^"]*")?')
