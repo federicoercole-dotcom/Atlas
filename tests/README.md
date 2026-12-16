@@ -1,0 +1,33 @@
+# Test di Atlas
+
+Prove automatiche che aprono l'app vera in un browser (Chromium) e la usano come farebbe una persona.
+Il server Supabase è sostituito da un finto server in memoria (`mock-supabase.js`): **nessun dato reale, nessuna connessione esterna**.
+Tutti i dati nei test sono inventati.
+
+## Avvio
+
+```bash
+pip install -r tests/requirements.txt
+python -m playwright install chromium
+cd tests && python -m pytest
+```
+
+Circa 5 minuti. Un test rosso significa che una modifica ha rotto qualcosa che prima funzionava.
+
+## Cosa viene controllato
+
+| File | Cosa protegge |
+|---|---|
+| `test_core.py` | tutte le schermate si aprono; la barra capisce date e ore; **sul server arriva solo testo cifrato**; i dati tornano identici dopo blocco e sblocco; il backup è cifrato e ripristina; la carta di credito non duplica i movimenti |
+| `test_faceid.py` | sblocco con Face ID (autenticatore virtuale), import da Apple Pay tramite appunti |
+| `test_intents.py` | ogni domanda alla barra ha una risposta; le proposte del cervello sono valide e non duplicate |
+| `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo |
+| `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
+| `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
+| `test_layout.py` | a 320 e 390 px nessun elemento esce dallo schermo e nessun testo viene tagliato |
+
+## Come funziona l'aggancio
+
+`conftest.py` serve i file del repo da un indirizzo finto (`https://app.test`), toglie l'SRI solo per il test,
+blocca il service worker e aggiunge in coda ad `app.js` un oggetto `window.__t` con le funzioni interne da verificare.
+Se una funzione elencata in `HOOKS` viene rinominata, il test fallisce subito: è voluto.

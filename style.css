@@ -845,10 +845,10 @@ textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);backgr
 .cnode i{display:flex;width:28px;height:28px;border-radius:50%;align-items:center;justify-content:center;background:color-mix(in srgb,var(--cc) 22%,transparent);color:var(--cc)}
 .cnode i svg{width:16px;height:16px}.cnode em{font-style:normal;color:var(--cc);font-size:11px;font-weight:700}
 .cresay{margin:0 4px;font-size:15.5px;line-height:1.5;color:var(--ink);text-align:left;border-left:2px solid var(--sage);padding-left:12px}
-.cday{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.panel h2+.cday{border-top:0}
+.cday{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.panel h2+.cday{border-top:0}
 .cday .cdk{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--cc);display:flex;align-items:center;justify-content:center;font:800 13px Manrope,sans-serif;color:#07110C}
 .cday.ok .cdk{background:var(--cc)}.cday.no .cdk{border-style:dashed;color:var(--muted)}
-.cday .cdt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.cday .cdt b{font-weight:600;font-size:15px}.cday .cdt em{font-style:normal;font-size:13px;color:var(--muted)}
+.cday .cdt{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;gap:2px}.cday .cdt b{font-weight:600;font-size:15px}.cday .cdt em{font-style:normal;font-size:13px;color:var(--muted)}
 .cday.ok .cdt b{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(233,239,233,.3)}.cday .btn{flex:none}
 .ccard{border-left:3px solid var(--cc)}
 .cch{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0 0 8px;color:var(--ink);font:inherit;text-align:left}
