@@ -2,7 +2,7 @@ const V={
 oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=isCur?Number(todayStr().slice(8)):D;
   const left=tb-st.budExp,TA=isCur?trueAvailable():null,TAok=TA&&!TA.incomplete?TA:null;
   const SP=isCur?spendParts():null,perB=tb&&isCur?SP.perB:null,perA=TAok?SP.perA:null,tdAll=SP?Math.max(SP.td.a,SP.td.b):0;
-  const name=userName(),h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera';
+  const name=userName();
   const dateStr=cap(new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}));
   const head=`<header class="greet"><div><span class="kick">${esc(dateStr)}</span><h1>Finanze</h1></div><button class="avatar" data-go="altro" aria-label="Altro e impostazioni">${esc((name||'F').charAt(0))}</button></header>`;
   if(!isCur)return head+monthNav('Panoramica')+offlineBanner()+pastMonthHero(st,tb)+foldsBelow(st);

@@ -14,7 +14,7 @@ function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done;
   return `<div class="task${t.done?' done':''}${od?' late':''}"><button class="tchk" data-act="tdone" data-v="${t.id}" aria-label="${t.done?'Segna da fare':'Segna fatta'}" aria-pressed="${!!t.done}">${ico('check')}</button>
    <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${t.due||t.area&&t.area!=='ag'?`<span>${t.due?(od?'Scaduta '+shortDate(t.due):'Entro '+shortDate(t.due)):''}${t.area==='casa'?(t.due?' · ':'')+'Casa':t.area==='fin'?(t.due?' · ':'')+'Finanze':''}</span>`:''}</button></div>`}
 function agDayNav(d){return `<header class="top"><button class="ib" data-act="agday" data-v="${addDays(d,-1)}" aria-label="Giorno precedente">‹</button><h1><span class="kick">Agenda</span>${d===todayStr()?'Oggi':d===addDays(todayStr(),1)?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))}</h1><button class="ib" data-act="agday" data-v="${addDays(d,1)}" aria-label="Giorno successivo">›</button></header>`}
-function upcomingDue(days){const out=[],t=todayStr();
+function upcomingDue(days){const out=[];
   for(const x of S.settings.deadlines||[]){const n=daysTo(x.date);if(n<=days)out.push({d:x.date,t:x.name+(x.amount?' · '+eur0(x.amount):''),a:x.area==='casa'?'casa':'fin',go:x.area==='casa'?'casa':'piano'})}
   for(const m of itemsOf('maint')){const nd=maintNext(m),n=daysTo(nd);if(n<=days)out.push({d:nd,t:m.name,a:'casa',go:'cman'})}
   for(const b of itemsOf('bill')){if(b.paid||daysTo(b.due)>days)continue;out.push({d:b.due,t:'Bolletta '+billName(b)+' · '+eur(b.amount),a:'casa',go:'cute'})}

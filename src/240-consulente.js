@@ -91,7 +91,7 @@ function analyze(){
 
 
 /* Consulente compatto: "In breve" in cima (punteggio + 3 azioni), tutto il resto a scomparsa */
-function advisorCompact(){const A=analyze(),sc=A.score,lbl={alta:'Priorità',media:'Attenzione',info:'Spunto',ok:'Bene'};
+function advisorCompact(){const A=analyze(),sc=A.score;
   const verdict=sc>=75?'Situazione solida':sc>=50?'Buona base, margini di miglioramento':sc>=30?'Da sistemare':'Situazione fragile';
   const top=A.I.filter(x=>x.sev!=='ok').slice(0,3);
   const tpl=document.createElement('template');tpl.innerHTML=advisorView();

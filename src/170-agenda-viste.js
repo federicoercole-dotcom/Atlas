@@ -1,8 +1,7 @@
 /* ---------- viste Agenda ---------- */
 const AGV={
-agenda(){const d=S.agDay||todayStr(),ev=dayEvents(d),t=todayStr(),isT=d===t;
+agenda(){const d=S.agDay||todayStr(),t=todayStr(),isT=d===t;
   const ot=openTasks(),tl=ot.filter(x=>x.due&&x.due<=d&&(isT||x.due===d)).sort((a,b)=>taskRank(a)-taskRank(b)),free=isT?ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,4):[];
-  const hm=nowHM();let rows='',nowShown=!isT;for(const e of ev){if(!nowShown&&e.time&&e.time>hm){rows+=`<div class="nowline"><span>${hm}</span></div>`;nowShown=true}rows+=evRow(e,d)}if(!nowShown&&ev.length)rows+=`<div class="nowline"><span>${hm}</span></div>`;
   const up=[];for(let i=1;i<=7;i++){const dd=addDays(d,i);for(const e of dayEvents(dd))up.push({dd,e})}
   const dues=isT?upcomingDue(7):[];
   return agDayNav(d)+`<section class="panel rise ag-day" style="--i:0"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>

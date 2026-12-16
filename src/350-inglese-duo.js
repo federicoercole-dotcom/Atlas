@@ -14,7 +14,7 @@ function duoItems(sk){return [...sk.sents.map((x,i)=>({id:sk.id+':s'+i,kind:'s',
 function duoDue(r){const t=todayStr(),out=[];duoSkills().forEach((sk,i)=>{if(!duoUnlocked(i,r))return;for(const it of duoItems(sk)){const s=r.srs[it.id];if(s&&s.due<=t)out.push(it)}});return out}
 function duoDistract(lang,not,n){const pool=[];for(const sk of duoSkills())for(const x of sk.sents)pool.push(...(lang==='en'?tokEn(nmF(x[0])):tokIt(nmF(x[1]))));const bad=new Set(not.map(w=>nrm(w)));const out=[];for(let k=0;k<200&&out.length<n;k++){const w=pool[Math.floor(Math.random()*pool.length)];if(!bad.has(nrm(w))&&!out.some(o=>nrm(o)===nrm(w)))out.push(w)}return out}
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-function duoMake(item,r){const L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===item.sk.lesson),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function duoMake(item,r){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en)).slice(0,3);return Math.random()<.5?{type:'choice',q:`Come si dice «${item.it}»?`,o:shuffle([item.en,...others.map(o=>o[0])]),ans:item.en,say:item.en,item}:{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}}
   const seen=r.srs[item.id],roll=Math.random(),types=['tiles_en','tiles_en','tiles_it','listen'];if(SR&&seen)types.push('speak');if(seen&&tokEn(item.en).length<=6)types.push('type');
   const ty=seen?types[Math.floor(roll*types.length)]:(roll<.6?'tiles_en':'tiles_it');
