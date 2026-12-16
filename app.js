@@ -603,7 +603,7 @@ const AREAS={
   fin:{name:'Finanze',tabs:[['oggi','Riepilogo','sun'],['movimenti','Movimenti','list'],['piano','Piano','gauge'],['consulente','Consulente','bars']]},
   ag:{name:'Agenda',tabs:[['agenda','Giornata','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
   casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]},
-  cre:{name:'Crescita',tabs:[['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music'],['chitarra','Chitarra','music'],['inglese','Inglese','book']]}};
+  cre:{name:'Crescita',tabs:[['crescita','Oggi','orbit'],['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music'],['chitarra','Chitarra','music'],['inglese','Inglese','book']]}};
 const NI={heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',fit:'<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',book:'<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20v-3"/>',vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   check:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',house:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
@@ -621,11 +621,11 @@ const ico=(k,cls)=>`<svg class="${cls||''}" aria-hidden="true" viewBox="0 0 24 2
 function areaOf(v){for(const [k,a] of Object.entries(AREAS))if(a.tabs.some(t=>t[0]===v))return k;if(v==='cinv')return 'casa';return 'home'}
 const SET_VIEWS=['altro','xauto','opportunita','xconti','xric','xcat','xdati','xsic','xprom','xvoce'];
 function navHtml(){const ar=areaOf(S.view),cur=SET_VIEWS.includes(S.view)?'set':S.view==='home'?'home':ar;S.lastTab=S.lastTab||{};if(AREAS[ar]&&S.view!=='home')S.lastTab[ar]=S.view;
-  const it=[['home','home','Home','orbit'],['fin',S.lastTab.fin||'oggi','Finanze','coin'],['ag',S.lastTab.ag||'agenda','Agenda','cal'],null,['casa',S.lastTab.casa||'casa','Casa','house'],['cre',S.lastTab.cre||'coach','Crescita','fit'],['set','altro','Altro','dots']];
+  const it=[['home','home','Home','orbit'],['fin',S.lastTab.fin||'oggi','Finanze','coin'],['ag',S.lastTab.ag||'agenda','Agenda','cal'],null,['casa',S.lastTab.casa||'casa','Casa','house'],['cre',S.lastTab.cre||'crescita','Crescita','fit'],['set','altro','Altro','dots']];
   return it.map(x=>x?`<button data-go="${x[1]}" class="${x[0]===cur?'on':''}"${x[0]===cur?' aria-current="page"':''}>${ico(x[3])}${x[2]}</button>`:`<button class="navplus" id="fab" data-plus="1" aria-label="${plusLabel()}"><span>+</span></button>`).join('')}
-function plusLabel(){const ar=areaOf(S.view);if(ar==='cre')return S.view==='coach'?'Inizia allenamento':S.view==='salute'?'Aggiorna da Apple Watch':'Apri la prossima lezione';return ar==='ag'?(S.view==='agtodo'?'Nuova attività':'Nuovo impegno'):ar==='casa'?'Aggiungi alla casa':ar==='fin'?'Nuovo movimento':'Aggiungi'}
+function plusLabel(){const ar=areaOf(S.view);if(ar==='cre')return S.view==='coach'||S.view==='crescita'?'Inizia allenamento':S.view==='salute'?'Aggiorna da Apple Watch':'Apri la prossima lezione';return ar==='ag'?(S.view==='agtodo'?'Nuova attività':'Nuovo impegno'):ar==='casa'?'Aggiungi alla casa':ar==='fin'?'Nuovo movimento':'Aggiungi'}
 /* linguette dell'area, in alto */
-function subtabsHtml(){const ar=areaOf(S.view);if(!AREAS[ar]||S.view==='cinv')return '';const nm=userName();return `<div class="subtabs" role="navigation" aria-label="${AREAS[ar].name}"><span class="st-in">${AREAS[ar].tabs.map(([v,l])=>`<button data-go="${v}" class="${v===S.view?'on':''}"${v===S.view?' aria-current="page"':''}>${l}</button>`).join('')}</span><button class="st-av" data-go="altro" aria-label="Altro e impostazioni">${esc((nm||'A')[0].toUpperCase())}</button></div>`}
+function subtabsHtml(){const ar=areaOf(S.view);if(!AREAS[ar]||S.view==='cinv')return '';const nm=userName();return `<div class="subtabs" role="navigation" aria-label="${AREAS[ar].name}"><span class="st-in${AREAS[ar].tabs.length>5?' many':''}">${AREAS[ar].tabs.map(([v,l])=>`<button data-go="${v}" class="${v===S.view?'on':''}"${v===S.view?' aria-current="page"':''}>${l}</button>`).join('')}</span><button class="st-av" data-go="altro" aria-label="Altro e impostazioni">${esc((nm||'A')[0].toUpperCase())}</button></div>`}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
 const inDays=n=>n<0?(n===-1?'da ieri':'da '+(-n)+' giorni'):n===0?'oggi':n===1?'domani':'tra '+n+' giorni';
 const itemsOf=k=>[...S.items.values()].filter(i=>i._k===k);
@@ -904,6 +904,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
   const R=(text,chips)=>({text,chips:chips||[]});
   if(!t)return null;
   if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(crescita|giornata di crescita|come sto crescendo)/.test(t))return R(creBrief());
   if(/\b(mangi|calori|protein|alimentazion|dieta|cibo|abitudin)/.test(t)){const p=fitP(),T=p?nutTargets(p):null;if(!T)return R('Completa l\'anamnesi del coach per avere i numeri guida dell\'alimentazione.');const N=nutState(p);
     return R(`Stima indicativa: ${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')} calorie e ${T.prot[0]}–${T.prot[1]} grammi di proteine al giorno. Abitudine di adesso: ${N.cur.t.toLowerCase()}, rispettata ${N.yes} ${plur(N.yes,'giorno','giorni')} su 14.`)}
   if(/\b(battito|hrv|salute|pressione|recupero|prontezza|apple watch|orologio)/.test(t)){const rd=readiness(),r=AREA_SAY.salute();return R(rd?`${rd.label}: ${rd.why.join(', ')}. ${rd.tip}`:r)}
@@ -1300,7 +1301,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1312,6 +1313,10 @@ async function areaAct(act,val,el){
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
+  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
+  if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
+  if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
+  if(act==='hkrun'){await growthAct('hkrun');return true}
   if(act==='billpay'){await casaPay('bill',val);return true}
   if(act==='dlpaid'){await casaPay('dl',val);return true}
   if(act==='mfatto'){openForm('mfatto',null,{mid:val});return true}
@@ -2162,7 +2167,7 @@ sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();ref
 document.getElementById('nav').addEventListener('click',e=>{if(!e.target.closest('[data-plus]'))return;e.stopPropagation();const ar=areaOf(S.view);
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
   else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
-  else if(ar==='cre'){if(S.view==='coach'){fitP()&&anaOf(fitP())?growthAct('wkstart',fitNextLetter()):toast('Completa prima l\'anamnesi')}else if(S.view==='salute'){growthAct('hkrun')}else{const ek=EDU_VIEW[S.view],s=eduState(ek);if(s.next)growthAct('lesopen',ek+'|'+s.next.id);else if(s.testReady)growthAct('lesopen',ek+'|test');else toast('Niente da aprire')}}
+  else if(ar==='cre'){if(S.view==='coach'||S.view==='crescita'){if(fitP()&&anaOf(fitP())){growthAct('wkstart',fitNextLetter()).then(()=>{if(S.view!=='coach')go('coach')})}else{toast('Completa prima l\'anamnesi');go('coach')}}else if(S.view==='salute'){growthAct('hkrun')}else{const ek=EDU_VIEW[S.view],s=eduState(ek);if(s.next)growthAct('lesopen',ek+'|'+s.next.id);else if(s.testReady)growthAct('lesopen',ek+'|test');else toast('Niente da aprire')}}
   else if(ar==='home')quickSheet();else openEntry()});
 function quickSheet(){F=null;E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
   <div class="qgrid">${[['qexp','coin','Spesa','fin'],['qinc','coin','Entrata','fin'],['qev','cal','Impegno','ag'],['qtask','check','Attività','ag'],['qread','bolt','Lettura','casa'],['qmaint','wrench','Manutenzione','casa']].map(([k,ic,l,ar])=>`<button class="qbtn a-${ar}" data-e="${k}">${ico(ic)}<span>${l}</span></button>`).join('')}</div>`;
@@ -2200,7 +2205,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.16-2';
+const APP_V='2026.12.16-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2525,6 +2530,74 @@ V.salute=function(){const t=todayStr(),rd=readiness(),last=Number(ls.get('hkLast
    <p class="note">Misurala seduto, dopo 5 minuti di riposo, braccio all'altezza del cuore. Sopra 140/90 in più misurazioni parlane con il medico.</p></section>
   ${fold('hkday','Inserisci a mano, senza orologio',`<div class="grid3"><label class="field">Passi<input type="number" inputmode="numeric" id="gsteps" value="${d.steps??''}" placeholder="6500"></label><label class="field">Sonno (ore)<input type="text" inputmode="decimal" id="gsleep" value="${d.sleep!=null?String(d.sleep).replace('.',','):''}" placeholder="7"></label><label class="field">Riposo (bpm)<input type="number" inputmode="numeric" id="grhr" value="${d.rhr??''}" placeholder="60"></label></div><button class="btn" data-g="daysave">Salva oggi</button>`,false)}
   <p class="note" style="padding:0 6px">Atlas mostra andamenti e segnali generali, non fa diagnosi. Per sintomi o valori che ti preoccupano, il riferimento è il medico.</p>`};
+/* ---------- Crescita: panoramica di oggi ----------
+   Un nucleo stile Atlas con un arco per area (coach, salute, piano, chitarra, inglese),
+   la «giornata di crescita» (poche cose concrete, che si spuntano da sole quando le fai) e il brief parlato. */
+const CRE_COL={coach:'#E8A065',salute:'#E58A9A',piano:'#D9B77C',chitarra:'#7FBF95',inglese:'#8FADDE'};
+const EDU_VIEW_OF={piano:'pianoforte',chitarra:'chitarra',inglese:'inglese'};
+function eduToday(k){const r=eduRec(k),t=todayStr();return Object.values(r.done||{}).includes(t)||Object.values(r.checks||{}).some(v=>v&&(v.d===t||v===t))}
+function creData(){const t=todayStr(),p=fitP(),A=p&&anaOf(p),d=dayLog(t)||{},y=dayLog(addDays(t,-1))||{},rd=A?readiness():null,dr=duoRec(),xp=dr.days[t]||0,goal=dr.goal||20,streak=duoStreak(dr);
+  const trainToday=dayEvents(t).find(e=>/^Allenamento/i.test(e.title)),trained=wlogs().some(x=>x.date===t),N=A?nutState(p):null,lb=bodyLogs().filter(x=>x.weight).pop(),hk=itemsOf('daylog').filter(x=>x.src==='watch').sort((a,b)=>a.date.localeCompare(b.date)).pop();
+  const edu={};for(const k of EDU_KEYS){const s=eduState(k),a=eduNextAppt(k),r=eduRec(k),last=Object.values(r.done||{}).sort().pop();edu[k]={s,a,today:!!(a&&a.d===t),done:eduToday(k),gap:last?-daysTo(last):null}}
+  const day=[];
+  if(A){if(trainToday||trained)day.push({k:'coach',t:trained?'Allenamento fatto':`${FX().SES_N[fitNextLetter()]}${trainToday&&trainToday.time?' alle '+trainToday.time:''}`,s:trained?'Ottimo: registrato.':rd&&rd.lvl==='low'?'Recupero basso: il coach l\'ha già alleggerita.':'Fatica obiettivo '+fitSession(p,fitNextLetter()).rpe+' su 10.',done:trained,act:trained?null:['growth','wkstart|'+fitNextLetter(),'Inizia']});
+    else day.push({k:'coach',t:'Giorno senza allenamento',s:'Recupero attivo: una camminata di 20 minuti a passo svelto.',done:(d.steps||0)>=stepsGoal(),act:null});
+    if(N)day.push({k:'coach',t:N.cur.t,s:N.cur.q,done:N.today===true,no:N.today===false,act:N.today==null?['hab','1','Fatto']:null,act2:N.today==null?['hab','0','Non oggi']:null});
+    if(!lb||-daysTo(lb.date)>=7)day.push({k:'coach',t:'Check-in settimanale',s:'Peso al mattino a digiuno e vita: 30 secondi.',done:false,act:['crego','coach|prog','Registra']})}
+  day.push({k:'salute',t:'Dati dell\'Apple Watch',s:hk&&hk.date>=addDays(t,-1)?'Aggiornati: prontezza e andamenti sono precisi.':'Un tocco per importare sonno, battito e passi.',done:!!(hk&&hk.date===t),act:hk&&hk.date===t?null:['hkrun','','Aggiorna']});
+  for(const k of ['piano','chitarra']){const e=edu[k];if(!e||!(e.today||e.done))continue;day.push({k,t:`${GR.edu[k].n}${e.a&&e.a.d===t?' alle '+e.a.time:''}`,s:e.s.next?'Lezione: '+e.s.next.t:'Ripasso e verifica del modulo',done:e.done,act:e.done?null:['go',EDU_VIEW_OF[k],'Apri']})}
+  if(EDU_KEYS.includes('inglese'))day.push({k:'inglese',t:`Inglese: ${Math.min(xp,goal)} su ${goal} XP`,s:streak?`Serie di ${streak} ${plur(streak,'giorno','giorni')}: non interromperla.`:'Una sessione da 5 minuti basta per partire.',done:xp>=goal,act:xp>=goal?null:['go','inglese','Sessione']});
+  return {t,p,A,d,y,rd,dr,xp,goal,streak,trainToday,trained,N,lb,hk,edu,day}}
+function creBrief(D){D=D||creData();const out=[],h=new Date().getHours(),left=D.day.filter(x=>!x.done&&!x.no);
+  if(!D.A)out.push('Il coach aspetta la tua anamnesi: dieci minuti e il programma è su misura.');
+  else if(D.trained)out.push('Allenamento di oggi fatto.');else if(D.trainToday)out.push(`Oggi ti alleni${D.trainToday.time?' alle '+D.trainToday.time:''}: ${FX().SES_N[fitNextLetter()]}.`);
+  else{const c=fitCycle(D.p),done=fitWeekDone(),tg=fitFreq(D.p);out.push(`Settimana: ${done} ${plur(done,'allenamento','allenamenti')} su ${tg}.`)}
+  if(D.rd)out.push(D.rd.lvl==='ok'?'Recupero buono.':D.rd.label+': '+D.rd.why[0]+'.');
+  for(const k of ['piano','chitarra']){const e=D.edu[k];if(e&&e.today&&!e.done)out.push(`${h<18?'Stasera':'Adesso'} ${GR.edu[k].n.toLowerCase()} alle ${e.a.time}${e.s.next?': «'+e.s.next.t+'»':''}.`)}
+  if(EDU_KEYS.includes('inglese'))out.push(D.xp>=D.goal?`Inglese: obiettivo raggiunto${D.streak>1?', serie di '+D.streak+' giorni':''}.`:`Inglese: ${D.goal-Math.min(D.xp,D.goal)} XP all'obiettivo${D.streak?', serie di '+D.streak+' '+plur(D.streak,'giorno','giorni'):''}.`);
+  out.push(left.length?`Ti ${plur(left.length,'manca','mancano')} ${left.length} ${plur(left.length,'cosa','cose')} per chiudere la giornata.`:'Giornata di crescita completata.');
+  return out.join(' ')}
+const creArc=(r,frac,col,delay)=>{const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc" cx="110" cy="110" r="${r}" style="stroke:${col};--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms;filter:drop-shadow(0 0 3px ${col}88)" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`};
+V.crescita=function(){const D=creData(),t=D.t,doneN=D.day.filter(x=>x.done).length,tot=D.day.length,p=D.p,A=D.A;
+  const fr={coach:A?Math.min(1,fitWeekDone()/fitFreq(p)):0,salute:D.rd?({ok:1,mid:.6,low:.3})[D.rd.lvl]:(D.hk?.5:0),piano:D.edu.piano?D.edu.piano.s.modDone/Math.max(1,D.edu.piano.s.ls.length):0,chitarra:D.edu.chitarra?D.edu.chitarra.s.modDone/Math.max(1,D.edu.chitarra.s.ls.length):0,inglese:Math.min(1,D.xp/D.goal)};
+  const keys=['coach','salute',...EDU_KEYS],R={coach:98,salute:86,piano:74,chitarra:62,inglese:50},brief=creBrief(D);
+  const nodes=[['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music','piano'],['chitarra','Chitarra','music','chitarra'],['inglese','Inglese','book','inglese']];
+  const card=(k,go,ic,name,st,lines,pct,acts)=>`<section class="panel ccard rise" style="--i:${keys.indexOf(k)+3};--cc:${CRE_COL[k]}"><button class="cch" data-go="${go}"><span class="cci">${ico(ic)}</span><b>${name}</b>${st?`<span class="ccs">${st}</span>`:''}<span class="cca">›</span></button>
+    ${lines.filter(Boolean).map(l=>`<p class="ccl">${l}</p>`).join('')}${pct!=null?`<div class="ccbar"><i style="width:${Math.round(Math.max(0,Math.min(1,pct))*100)}%"></i></div>`:''}${acts?`<div class="btns" style="margin-top:10px">${acts}</div>`:''}</section>`;
+  let coachC;if(!A)coachC=card('coach','coach','fit','Coach','da configurare',['Anamnesi, test e programma su misura: è il primo passo.'],null,'<button class="btn sm pri" data-go="coach">Inizia l\'anamnesi</button>');
+  else{const c=fitCycle(p),d=fitWeekDone(),tg=fitFreq(p),pl=fitPlannedThisWeek().filter(x=>x.d>=t)[0],cs=cycleStats(p,c.n),notes=coachNotes().filter(x=>x[0]!=='ok'),reg=[];
+    if(!D.lb||-daysTo(D.lb.date)>=7)reg.push('peso e vita');if(D.N&&D.N.today==null)reg.push('l\'abitudine di oggi');if(c.over)reg.push('i test di fine ciclo');
+    coachC=card('coach','coach','fit','Coach',c.over?'ritest':c.deload?'scarico':`${d}/${tg}`,[
+      `<b>Prossimo:</b> ${esc(FX().SES_N[fitNextLetter()])}${pl?' · '+cap(dayName(pl.d))+(pl.e.time?' alle '+pl.e.time:''):' · da mettere in agenda'}`,
+      `<b>Avanzamento:</b> ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4 · ${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target}${cs.rpe?' · fatica media '+fmt1(cs.rpe):''}`,
+      notes.length?`<b>Stato:</b> ${esc(notes[0][1])}`:'<b>Stato:</b> tutto in linea con il programma',
+      reg.length?`<b>Da registrare:</b> ${reg.join(', ')}`:''],cs.done/Math.max(1,cs.target),`<button class="btn sm pri" data-act="growth" data-v="wkstart|${fitNextLetter()}">Inizia la seduta</button><button class="btn sm" data-act="crego" data-v="coach|prog">Progressi</button>`)}
+  const hs=hkSeries('steps',7),stAvg=hs.length?Math.round(hs.reduce((s,x)=>s+x.steps,0)/hs.length):null,sl=D.d.sleep??null,bp=itemsOf('bp').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).pop();
+  const salC=card('salute','salute','heart','Salute',D.rd?D.rd.label.toLowerCase():'',[
+    D.rd?`<b>Prontezza:</b> ${esc(cap(D.rd.why.join(', ')))}`:'<b>Prontezza:</b> servono qualche giorno di dati dell\'orologio',
+    `<b>Passi:</b> ${stAvg!=null?stAvg.toLocaleString('it-IT')+' al giorno (media 7 giorni) · obiettivo '+stepsGoal().toLocaleString('it-IT'):'nessun dato'}`,
+    `<b>Sonno:</b> ${sl!=null?fmt1(sl)+' ore stanotte':'—'}${D.d.rhr!=null?' · <b>battito a riposo</b> '+Math.round(D.d.rhr):''}${D.d.hrv!=null?' · <b>HRV</b> '+Math.round(D.d.hrv)+' ms':''}`,
+    bp?`<b>Pressione:</b> ${bp.sys}/${bp.dia} · ${esc(shortDate(bp.date))}`:'',
+    `<b>Tracciamento:</b> ${D.hk?'ultimo import '+esc(dayName(D.hk.date)):'non ancora collegato'}`],D.rd?fr.salute:null,`<button class="btn sm pri" data-act="hkrun">Aggiorna da Apple Watch</button>`);
+  const eduC=k=>{const e=D.edu[k];if(!e)return '';const s=e.s,T=s.C.teacher,go=EDU_VIEW_OF[k];
+    if(k==='inglese')return card(k,go,'book','Inglese',D.streak?D.streak+' 🔥':'',[
+      `<b>Oggi:</b> ${Math.min(D.xp,D.goal)} su ${D.goal} XP${D.streak?' · serie di '+D.streak+' '+plur(D.streak,'giorno','giorni'):''}`,
+      `<b>Corso con ${esc(T.name)}:</b> modulo ${s.m+1}, ${s.modDone} ${plur(s.modDone,'lezione','lezioni')} su ${s.ls.length||'—'}${s.next?' · prossima «'+esc(s.next.t)+'»':''}`,
+      e.a?`<b>Appuntamento:</b> ${esc(cap(dayName(e.a.d)))} alle ${e.a.time}`:''],D.xp/D.goal,`<button class="btn sm pri" data-act="crego" data-v="inglese">Sessione</button>`);
+    return card(k,go,'music',s.C.n,s.locked?'in arrivo':s.testReady?'verifica':`${s.modDone}/${s.ls.length}`,[
+      `<b>Prossima:</b> ${s.locked?'modulo in preparazione':s.testReady?'verifica del modulo '+(s.m+1):'«'+esc(s.next.t)+'»'}${e.a?' · '+esc(cap(dayName(e.a.d)))+' alle '+e.a.time:''}`,
+      `<b>Progressi:</b> modulo ${s.m+1} «${esc(s.mod.t)}» · corso al ${s.pct}%`,
+      e.gap!=null&&e.gap>=5?`<b>Stato:</b> ultima lezione ${e.gap} giorni fa: ${esc(T.name)} ti aspetta`:e.gap!=null?`<b>Stato:</b> ultima lezione ${e.gap===0?'oggi':e.gap===1?'ieri':e.gap+' giorni fa'}`:''],s.ls.length?s.modDone/s.ls.length:null,`<button class="btn sm pri" data-act="crego" data-v="${go}">${s.testReady?'Fai la verifica':'Apri la lezione'}</button>`)};
+  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Crescita</span>Oggi</h1><button class="ib" data-act="crespeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
+   <section class="crehero rise" style="--i:0"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
+     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="108"/>${keys.map((k,i)=>creArc(R[k],fr[k],CRE_COL[k],150+i*140)).join('')}</svg>
+     <div class="crec"><b class="num">${doneN}<small>/${tot}</small></b><span>${doneN>=tot?'giornata chiusa':'fatte oggi'}</span></div></div>
+    <div class="crenodes">${nodes.filter(n=>!n[3]||EDU_KEYS.includes(n[3])).map((n,i)=>{const k=n[3]||n[0];return `<button class="cnode" data-go="${n[0]}" style="--cc:${CRE_COL[k]};--d:${400+i*90}ms"><i>${ico(n[2])}</i><span>${n[1]}</span><em class="num">${Math.round(fr[k]*100)}%</em></button>`}).join('')}</div>
+    <p class="cresay">${esc(brief)}</p></section>
+   <section class="panel rise" style="--i:1"><h2>La giornata di crescita <small>${doneN} su ${tot}</small></h2>${D.day.map(x=>`<div class="cday${x.done?' ok':''}${x.no?' no':''}" style="--cc:${CRE_COL[x.k]}"><span class="cdk">${x.done?'✓':x.no?'–':''}</span><span class="cdt"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span>${x.act2?`<button class="btn sm" data-act="${x.act2[0]==='hab'?'growth':x.act2[0]}" data-v="${x.act2[0]==='hab'?'hab|'+x.act2[1]:x.act2[1]}">${x.act2[2]}</button>`:''}${x.act?`<button class="btn sm pri" data-act="${x.act[0]==='hab'?'growth':x.act[0]==='growth'?'growth':x.act[0]}" data-v="${x.act[0]==='hab'?'hab|'+x.act[1]:x.act[1]}">${x.act[2]}</button>`:''}</div>`).join('')}
+    <p class="note" style="margin:8px 0 0">Le voci si spuntano da sole quando registri quello che hai fatto.</p></section>
+   ${coachC}${salC}${EDU_KEYS.map(eduC).join('')}`};
+
 /* ---------- studio: i corsi con i maestri ---------- */
 const EDU_DEF={piano:[[1,'21:15'],[4,'21:15']],chitarra:[[2,'21:15'],[0,'10:30']],inglese:[[3,'21:15'],[5,'21:15'],[0,'17:00']]};
 const NOTE_IT={C:'Do',D:'Re',E:'Mi',F:'Fa',G:'Sol',A:'La',B:'Si'};
