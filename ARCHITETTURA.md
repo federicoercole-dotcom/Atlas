@@ -14,7 +14,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 3. Nessun dato personale verso servizi AI. L'assistente gira in locale (regole), l'AI esterna è in stand-by.
 4. Gli SQL su Supabase li esegue il proprietario; Claude non ha accesso al database.
 5. Ogni rilascio passa da `python3 tools/release.py VERSIONE` (aggiorna SRI, `?v=`, service worker, `version.json`).
-6. Prima di aprire una PR: `cd tests && python -m pytest` tutto verde.
+6. Prima di aprire una PR: `cd tests && python -m pytest` tutto verde. GitHub li rifà da solo su ogni PR: si approva solo con la spunta verde "Test".
 
 ## File
 
@@ -55,8 +55,8 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 
 | PR | Contenuto | Stato |
 |---|---|---|
-| 1 | test nel repo + questo documento | questa |
-| 2 | GitHub Actions: i test girano da soli su ogni PR | da fare (il proprietario deve attivare Actions) |
+| 1 | test nel repo + questo documento | fatta (#33) |
+| 2 | GitHub Actions: i test girano da soli su ogni PR (`.github/workflows/test.yml`) | questa |
 | 3 | `app.js` diviso in ~15 moduli in `src/`; il telefono continua a scaricare un unico file, generato da esbuild in `release.py` (stesso SRI, aggiornamenti coerenti, avvio veloce). Comportamento identico, verificato da test e confronto immagini | da fare |
 | 4 | controlli automatici: variabili non dichiarate/inutilizzate, tipi graduali (JSDoc) | da fare |
 
