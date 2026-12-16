@@ -13,7 +13,8 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 2. Nessun dato personale nei file statici (sono pubblici): niente nomi reali, importi reali, IBAN, carte. Nei testi si usa `{name}`.
 3. Nessun dato personale verso servizi AI. L'assistente gira in locale (regole), l'AI esterna è in stand-by.
 4. Gli SQL su Supabase li esegue il proprietario; Claude non ha accesso al database.
-5. Ogni rilascio passa da `python3 tools/release.py VERSIONE` (aggiorna SRI, `?v=`, service worker, `version.json`).
+5. Il codice si scrive in `src/`; `app.js` è generato (`python3 tools/build.py`) e non si tocca a mano.
+   Ogni rilascio passa da `python3 tools/release.py VERSIONE` (rigenera `app.js`, aggiorna SRI, `?v=`, service worker, `version.json`).
 6. Prima di aprire una PR: `cd tests && python -m pytest` tutto verde. GitHub li rifà da solo su ogni PR: si approva solo con la spunta verde "Test".
 
 ## File
@@ -23,7 +24,9 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `index.html` | guscio, CSP, caricamento script con SRI |
 | `config.js` | URL e chiave pubblica Supabase (pubblica per natura) |
 | `vault.js` | cifratura: AES-GCM 256, PBKDF2 600k, HKDF, codice di recupero, Face ID con WebAuthn PRF |
-| `app.js` | tutta l'app: stato, dati, viste, assistente, moduli |
+| `src/` | **sorgente dell'app** in 38 moduli (mappa in `src/README.md`) |
+| `app.js` | generato da `src/`: è il file unico che scarica il telefono |
+| `tools/build.py` | unisce i moduli; `--check` verifica che `app.js` sia allineato |
 | `growth.js` | dati del coach: esercizi, progressioni, alimentazione, salute |
 | `courses.js` | lezioni di pianoforte, chitarra, inglese |
 | `listen.js` | ascolto dal microfono: altezza note (autocorrelazione), cromagramma, accordi |
@@ -40,9 +43,9 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 - `S.settings` (cifrato): conti, categorie, ricorrenze, scadenze, preferenze.
 - Copia locale cifrata per l'uso offline; sincronizzazione incrementale (`syncDelta`).
 
-## Come è fatto `app.js` (oggi)
+## Come è fatto il codice
 
-Un solo file, diviso in sezioni marcate da `/* ===== nome ===== */`:
+38 moduli in `src/`, uniti in ordine in un solo `app.js`. Le aree, nell'ordine:
 utilità · stato · dati · offline · backup · finanze (accantonamenti, debiti, disponibile vero, fondo emergenza, patrimonio) ·
 accesso e 2FA · cassaforte · viste · macroaree e briefing · opportunità · assistente locale · consulente · inserimento rapido ·
 moduli · CSV · eventi · blocco automatico · aggiornamenti · avvio.
@@ -56,9 +59,9 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 | PR | Contenuto | Stato |
 |---|---|---|
 | 1 | test nel repo + questo documento | fatta (#33) |
-| 2 | GitHub Actions: i test girano da soli su ogni PR (`.github/workflows/test.yml`) | questa |
-| 3 | `app.js` diviso in ~15 moduli in `src/`; il telefono continua a scaricare un unico file, generato da esbuild in `release.py` (stesso SRI, aggiornamenti coerenti, avvio veloce). Comportamento identico, verificato da test e confronto immagini | da fare |
-| 4 | controlli automatici: variabili non dichiarate/inutilizzate, tipi graduali (JSDoc) | da fare |
+| 2 | GitHub Actions: i test girano da soli su ogni PR (`.github/workflows/test.yml`) | fatta (#34) |
+| 3 | `app.js` diviso in 38 moduli in `src/`, riuniti da `tools/build.py`. Il file generato è identico byte per byte al precedente | questa |
+| 4 | controlli automatici per modulo: variabili non dichiarate/inutilizzate, tipi graduali (JSDoc); azioni GitHub fissate all'impronta | da fare |
 
 Perché un file unico per il telefono ma sorgente diviso: il sorgente diviso serve a chi scrive il codice;
 il pacchetto unico serve al telefono (un solo controllo d'integrità, nessun rischio di versioni miste dopo un aggiornamento, meno richieste).

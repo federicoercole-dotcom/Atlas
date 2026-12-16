@@ -1,0 +1,24 @@
+# Codice sorgente di Atlas
+
+`app.js` (quello che scarica il telefono) è **generato** da questi moduli con `python3 tools/build.py`.
+Non si modifica mai a mano: i test e GitHub lo bloccano.
+
+I moduli vengono uniti **nell'ordine del numero iniziale**: l'ordine conta, perché una costante va dichiarata
+prima del codice che la usa all'avvio. Per un modulo nuovo si sceglie un numero libero nel punto giusto (es. `185-...`).
+Tutti i moduli condividono lo stesso spazio di nomi (stato `S`, `draw()`, `esc()`...): nessun `import`/`export`.
+
+| Moduli | Area |
+|---|---|
+| 010–070 | fondamenta: utilità, stato, dati, archivio cifrato e offline, agenti, backup, calcoli finanziari, accesso e cassaforte |
+| 080–090 | disegno delle viste, macroaree e navigazione |
+| 100, 170 | Agenda: dati e viste |
+| 110, 180 | Casa: dati (bollette, costi, pagamenti) e viste |
+| 120–150 | brief generale, cervello a regole, voce e comprensione delle domande, Home |
+| 160, 250 | navigazione fluida, inserimento universale, Apple Pay/Siri, inserimento rapido |
+| 190, 260 | moduli (form) delle aree e di Finanze |
+| 200 | calendario del telefono, import .ics |
+| 210, 240 | viste di Finanze e Altro, consulente finanziario |
+| 220–230 | opportunità, assistente locale |
+| 270–290 | CSV, avvisi, gestore unico dei tocchi, blocco automatico, aggiornamenti, service worker |
+| 300–370 | Crescita: coach, salute, panoramica Oggi, corsi, inglese |
+| 380 | avvio |
