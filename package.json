@@ -1,0 +1,14 @@
+{
+  "name": "atlas-tools",
+  "private": true,
+  "description": "Solo strumenti di controllo del codice: l'app non usa pacchetti npm.",
+  "type": "module",
+  "scripts": {
+    "lint": "node tools/lint.mjs",
+    "deps": "node tools/lint.mjs --deps"
+  },
+  "devDependencies": {
+    "eslint": "9.39.5",
+    "globals": "17.15.0"
+  }
+}

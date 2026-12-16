@@ -13,7 +13,7 @@ function weekPanel(){const t=new Date(todayStr()+'T12:00:00'),dow=(t.getDay()+6)
 /* briefing: al massimo 3 cose davvero utili oggi */
 function briefing(){const out=[],today=todayStr(),yest=addDays(today,-1),h=new Date().getHours(),zero=new Set(S.settings.zeroDays||[]);
   const has=d=>(S.byM[d.slice(0,7)]||[]).some(t=>t.date===d);
-  const rec=S.settings.recurring.filter(r=>r.type!=='inc');const B=balances();
+  const rec=S.settings.recurring.filter(r=>r.type!=='inc');
   if(h>=19&&!has(today)&&!zero.has(today))out.push({p:1,tone:'ok',ic:'check',t:'Chiudi la giornata',s:'Oggi non hai registrato spese. Tutto a zero?',btn:['zero',today,'Sì, zero'],btn2:['newexp','','Registra']});
   else if(!has(yest)&&!zero.has(yest)&&S.firstYm&&yest.slice(0,7)>=S.firstYm)out.push({p:2,tone:'ok',ic:'check',t:'Ieri non hai registrato spese',s:'Davvero zero? Un tocco per confermarlo.',btn:['zero',yest,'Sì, zero']});
   for(let i=0;i<=3;i++){const d=addDays(today,i),ym=d.slice(0,7),dd=Number(d.slice(8));

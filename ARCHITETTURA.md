@@ -15,7 +15,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 4. Gli SQL su Supabase li esegue il proprietario; Claude non ha accesso al database.
 5. Il codice si scrive in `src/`; `app.js` è generato (`python3 tools/build.py`) e non si tocca a mano.
    Ogni rilascio passa da `python3 tools/release.py VERSIONE` (rigenera `app.js`, aggiorna SRI, `?v=`, service worker, `version.json`).
-6. Prima di aprire una PR: `cd tests && python -m pytest` tutto verde. GitHub li rifà da solo su ogni PR: si approva solo con la spunta verde "Test".
+6. Prima di aprire una PR: `npm run lint` senza problemi e `cd tests && python -m pytest` tutto verde. GitHub li rifà da solo su ogni PR: si approva solo con la spunta verde "Test".
 
 ## File
 
@@ -27,6 +27,8 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `src/` | **sorgente dell'app** in 38 moduli (mappa in `src/README.md`) |
 | `app.js` | generato da `src/`: è il file unico che scarica il telefono |
 | `tools/build.py` | unisce i moduli; `--check` verifica che `app.js` sia allineato |
+| `tools/lint.mjs` | controllo del codice (ESLint) con errori riportati al modulo; `--deps` mostra da quali moduli dipende ciascuno |
+| `package.json` | solo strumenti di controllo: l'app non usa pacchetti npm |
 | `growth.js` | dati del coach: esercizi, progressioni, alimentazione, salute |
 | `courses.js` | lezioni di pianoforte, chitarra, inglese |
 | `listen.js` | ascolto dal microfono: altezza note (autocorrelazione), cromagramma, accordi |
@@ -60,8 +62,10 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 |---|---|---|
 | 1 | test nel repo + questo documento | fatta (#33) |
 | 2 | GitHub Actions: i test girano da soli su ogni PR (`.github/workflows/test.yml`) | fatta (#34) |
-| 3 | `app.js` diviso in 38 moduli in `src/`, riuniti da `tools/build.py`. Il file generato è identico byte per byte al precedente | questa |
-| 4 | controlli automatici per modulo: variabili non dichiarate/inutilizzate, tipi graduali (JSDoc); azioni GitHub fissate all'impronta | da fare |
+| 3 | `app.js` diviso in 38 moduli in `src/`, riuniti da `tools/build.py`. Il file generato è identico byte per byte al precedente | fatta (#35) |
+| 4 | controllo del codice su ogni PR (variabili inesistenti o inutilizzate, chiavi doppie, codice irraggiungibile), mappa delle dipendenze, azioni GitHub fissate all'impronta | questa |
+
+Non fatto, di proposito: il controllo dei tipi (TypeScript/JSDoc). Sul codice attuale produrrebbe centinaia di segnalazioni da annotare a mano; conviene introdurlo modulo per modulo quando un modulo viene riscritto.
 
 Perché un file unico per il telefono ma sorgente diviso: il sorgente diviso serve a chi scrive il codice;
 il pacchetto unico serve al telefono (un solo controllo d'integrità, nessun rischio di versioni miste dopo un aggiornamento, meno richieste).

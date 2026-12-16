@@ -41,7 +41,6 @@ function barCls(sp,b){const p=b?sp/b:0;return b&&p>=1?'over':b&&p>=.8?'warn':''}
 function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   if(!parts.length)return '<p class="empty">Nessuna uscita in questo mese.</p>';
   const R=60,C=2*Math.PI*R;let off=0;const segs=parts.map(({c,v})=>{const L=v/st.exp*C;const s=`<circle r="${R}" cx="75" cy="75" fill="none" stroke="${c.color}" stroke-width="20" stroke-dasharray="${Math.max(0,L-2).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;off+=L;return s}).join('');
-  const top=parts.slice(0,6),rest=parts.slice(6).reduce((s,x)=>s+x.v,0);
   return `<div class="donutwrap"><div class="donut"><svg viewBox="0 0 150 150"><circle r="${R}" cx="75" cy="75" fill="none" stroke="var(--soft)" stroke-width="20"/>${segs}</svg><div class="c"><b class="num">${eur0(st.exp)}</b><span>uscite</span></div></div>
    <div class="leg"><span class="leg-h">Tocca una voce per vedere i movimenti</span></div></div>
    <div class="dcats">${parts.map(({c,v})=>{return `<button class="dcat" data-act="dcat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span><span class="dn">${esc(c.name)}</span><b class="num">${eur0(v)}</b><em class="num">${pct(v,st.exp)}%</em><i class="bar"><s style="width:${Math.max(2,pct(v,parts[0].v))}%;background:${c.color}"></s></i></button>`}).join('')}</div>`}

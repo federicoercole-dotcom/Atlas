@@ -21,7 +21,7 @@ function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter()
 /* ---------- anamnesi guidata ---------- */
 const ANA_STEPS=['Tu','Obiettivo','Punto di partenza','Disponibilità','Limitazioni','Alimentazione','Idoneità','Test iniziali'];
 function anaHtml(p){if(!S.ana){const old=anaOf(p);S.ana={step:0,auto:true,a:old?JSON.parse(JSON.stringify(old)):{place:(p&&p.place)||'casa',dur:(p&&p.dur)||60,freq:(p&&p.target)||3,pains:[],equip:[],days:[],parq:[null,null,null,null,null,null,null],diet:'onnivoro',meals:3}}}
-  const {step,a}=S.ana,F=FX(),last=ANA_STEPS.length-1,lb=bodyLogs().filter(x=>x.weight).pop();let body='';
+  const {step,a}=S.ana,F=FX(),lb=bodyLogs().filter(x=>x.weight).pop();let body='';
   if(step===0)body=`<p class="note" style="margin:0 0 12px">Come un personal trainer al primo incontro: qualche domanda per costruire il programma su di te. Resta tutto cifrato su Atlas.</p>
     <div class="flab">Sesso <small>serve per le stime</small></div><div class="chips">${ach('aset','sex|m','Uomo',a.sex==='m')}${ach('aset','sex|f','Donna',a.sex==='f')}</div>
     <div class="grid2">${numIn('a_by','Anno di nascita',a.by,'es. 1990')}${numIn('a_h','Altezza',a.h,'es. 178','cm')}</div>
