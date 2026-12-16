@@ -557,7 +557,7 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
   const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
-  let html=V[S.view]();const say=AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
+  let html=V[S.view]();const say=!html.includes('data-hub=')&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
   document.getElementById('nav').innerHTML=navHtml();
   if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
@@ -632,6 +632,46 @@ const addMonths=(d,n)=>{const [y,m,dd]=d.split('-').map(Number);const ym=addM(y+
 const shortDate=d=>{if(typeof d!=='string'||!/^\d{4}-\d\d-\d\d/.test(d))return '';const n=daysTo(d);if(n===0)return 'oggi';if(n===1)return 'domani';if(n===-1)return 'ieri';return new Date(d+'T12:00:00').toLocaleDateString('it-IT',d.slice(0,4)===todayStr().slice(0,4)?{day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'})};
 const longDay=d=>cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}));
 
+/* ---------- panoramiche d'area stile Atlas (Finanze, Agenda, Casa) ----------
+   Stesso disegno della Crescita: un nucleo con un arco per indicatore, un nodo per arco che porta alla scheda,
+   il brief dell'area (toccando l'altoparlante lo legge). Ogni arco è «più pieno = meglio». */
+const HUB_R=[98,86,74,62,50];
+function hubHtml(o){const nodes=o.nodes.filter(Boolean);
+  return `<section class="crehero hub rise" style="--i:0" data-hub="${o.area}"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
+    <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="108"/>${nodes.map((n,i)=>creArc(HUB_R[i],n.frac,n.col,150+i*140)).join('')}</svg>
+    <div class="crec${String(o.big).length>5?' long':''}"><b class="num">${o.big}${o.small?`<small>${o.small}</small>`:''}</b><span>${esc(o.label)}</span></div></div>
+   <div class="crenodes">${nodes.map((n,i)=>`<button class="cnode" data-go="${n.go}" style="--cc:${n.col};--d:${400+i*90}ms" aria-label="${esc(n.label+': '+n.val+(n.aria?', '+n.aria:''))}"><i>${ico(n.ic)}</i><span>${esc(n.label)}</span><em class="num">${esc(n.val)}</em></button>`).join('')}</div>
+   ${o.say?`<div class="hubsay"><p class="cresay">${esc(o.say)}</p><button class="ib sm" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button></div>`:''}</section>`}
+const clamp01=x=>Math.max(0,Math.min(1,Number.isFinite(x)?x:0));
+
+/* Finanze: quanto puoi spendere oggi al centro */
+function finHub(st,tb,TAok,day,D){const left=tb-st.budExp,A=analyze(),em=A.emMonths,sp=spendToday();
+  return hubHtml({area:'fin',big:sp!==null?eur0(sp):'—',label:sp!==null?'puoi spendere oggi':'da configurare',say:AREA_SAY.oggi(),nodes:[
+    tb?{go:'piano',label:'Budget',ic:'gauge',col:'#7FCF9F',frac:clamp01(left/tb),val:Math.round(clamp01(left/tb)*100)+'%',aria:'del budget ancora libero'}:{go:'piano',label:'Budget',ic:'gauge',col:'#7FCF9F',frac:0,val:'imposta'},
+    {go:'movimenti',label:'Mese',ic:'list',col:'#A7DDB9',frac:clamp01(1-day/D),val:(D-day)+' gg',aria:'giorni rimasti nel mese'},
+    {go:'xconti',label:'Fondo',ic:'coin',col:'#D9B77C',frac:clamp01((em||0)/6),val:em==null?'—':fmt1(Math.min(em,99))+' mesi',aria:'mesi di spese essenziali coperti, obiettivo 6'},
+    {go:'consulente',label:'Salute conti',ic:'bars',col:'#8FC7B5',frac:clamp01(A.score/100),val:A.score+'/100'}]})}
+
+/* Agenda di oggi: quello che resta della giornata al centro */
+function agHub(d){const t=todayStr(),plan=dayPlan(d),evs=dayEvents(d),timed=evs.filter(e=>e.time),past=plan.filter(x=>x.k==='ev'&&x.past).length,
+    left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
+    cal=calEntries().length,pend=calPending().length;
+  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&e.time>='18:00'))free++;
+  return hubHtml({area:'ag',big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',say:AREA_SAY.agenda(),nodes:[
+    {go:'agcal',label:'Impegni',ic:'cal',col:'#8FADDE',frac:timed.length?past/timed.length:1,val:timed.length?past+'/'+timed.length:'nessuno',aria:'impegni di oggi già passati'},
+    {go:'agtodo',label:'Attività',ic:'check',col:'#B4C8EC',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
+    {go:'agcal',label:'Sere libere',ic:'sun',col:'#E8A065',frac:free/7,val:free+'/7',aria:'sere senza impegni nei prossimi 7 giorni'},
+    cal?{go:'agcal',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:1-pend/cal,val:pend?pend+' da agg.':'in pari',aria:'voci sincronizzate con il calendario del telefono'}:null]})}
+
+/* Casa: le cose che richiedono attenzione al centro */
+function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>daysTo(b.due)<0).length,
+    ut=itemsOf('util'),rd=ut.filter(u=>{const r=(u.readings||[]).map(x=>x.d).sort().pop();return r&&-daysTo(r)<=utilCycle(u)*31}).length,
+    inv=itemsOf('inv').filter(i=>warrantyEnd(i)),wok=inv.filter(i=>daysTo(warrantyEnd(i))>=0).length;
+  return hubHtml({area:'casa',big:String(n),label:lbl,say:AREA_SAY.casa(),nodes:[
+    {go:'cman',label:'Interventi',ic:'wrench',col:'#E8A065',frac:cm.length?mok/cm.length:1,val:cm.length?mok+'/'+cm.length:'—',aria:'manutenzioni in regola'},
+    {go:'cute',label:'Bollette',ic:'coin',col:'#E58A9A',frac:open.length?1-late/open.length:1,val:open.length?(late?late+' scad.':open.length+' aperte'):'pagate',aria:'bollette aperte non scadute'},
+    ut.length?{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:rd/ut.length,val:rd+'/'+ut.length,aria:'contatori letti nel ciclo in corso'}:{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:0,val:'aggiungi',aria:'nessuna utenza: aggiungine una'},
+    inv.length?{go:'cinv',label:'Garanzie',ic:'check',col:'#7FBF95',frac:wok/inv.length,val:wok+'/'+inv.length,aria:'elettrodomestici ancora in garanzia'}:null]})}
 /* ---------- Agenda ---------- */
 const EVCAT={personale:['Personale','var(--a-ag)'],lavoro:['Lavoro','#7A6A9A'],famiglia:['Famiglia','var(--a-casa)'],salute:['Salute','#3F8A7A'],crescita:['Crescita','#B58BD6'],altro:['Altro','var(--muted)']};
 function occursOn(e,d){if(d<e.date)return false;if(e.until&&d>e.until)return false;if((e.skip||[]).includes(d))return false;if(d===e.date)return true;const r=e.rep||'none';
@@ -1116,7 +1156,7 @@ agenda(){const d=S.agDay||todayStr(),t=todayStr(),isT=d===t;
   const ot=openTasks(),tl=ot.filter(x=>x.due&&x.due<=d&&(isT||x.due===d)).sort((a,b)=>taskRank(a)-taskRank(b)),free=isT?ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,4):[];
   const up=[];for(let i=1;i<=7;i++){const dd=addDays(d,i);for(const e of dayEvents(dd))up.push({dd,e})}
   const dues=isT?upcomingDue(7):[];
-  return agDayNav(d)+`<section class="panel rise ag-day" style="--i:0"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>
+  return agDayNav(d)+(isT?agHub(d):'')+`<section class="panel rise ag-day" style="--i:1"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>
    ${free.length?`<section class="panel rise" style="--i:1"><h2>Quando hai tempo <small>senza data</small></h2>${free.map(taskRow).join('')}${ot.length>tl.length+free.length?`<button class="lnk" data-go="agtodo">Tutte le attività (${ot.length})</button>`:''}</section>`:''}
    ${dues.length?`<section class="panel rise" style="--i:2"><h2>In scadenza</h2>${dues.map(x=>`<button class="tx" data-go="${x.go}"><span class="ic a-${x.a}">${ico(x.a==='casa'?'house':'coin')}</span><span><span class="t1">${esc(x.t)}</span><span class="t2">${AREA_LBL[x.a]}</span></span><span class="am">${daysTo(x.d)<0?'<span class="tag bad">scaduta</span>':shortDate(x.d)}</span></button>`).join('')}</section>`:''}
    ${up.length?`<section class="panel rise" style="--i:3"><h2>Prossimi giorni</h2>${up.slice(0,8).map(({dd,e})=>`<button class="tx" data-act="agday" data-v="${dd}"><span class="ic" style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}">${ico('cal')}</span><span><span class="t1">${esc(e.title)}</span><span class="t2">${esc(cap(shortDate(dd)))}${e.time?' · '+e.time:''}</span></span></button>`).join('')}</section>`:''}
@@ -1146,9 +1186,9 @@ casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
   const C=casaCosts(),late=cm.filter(m=>m.last&&maintState(m).n<0).length,never=cm.filter(m=>!m.last).length,inv=itemsOf('inv'),wsoon=inv.filter(i=>{const w=warrantyEnd(i);return w&&daysTo(w)>=0&&daysTo(w)<=90}),fin=catSpend12('casa'),dup=casaDupRec();
   const have=new Set(casaDl().map(x=>x.name.toLowerCase().split(' ')[0]));const sugg=[['Assicurazione casa','yearly'],['TARI','none'],['Condominio','monthly'],['IMU','yearly']].filter(([n])=>!have.has(n.toLowerCase().split(' ')[0]));
   return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Stato</h1><button class="ib" data-act="form" data-k="casasetup" aria-label="Configura">${ico('wrench')}</button></header>
-   <section class="hero casa-hero rise" style="--i:0"><p class="lbl">${urgent.length?'Da fare nei prossimi 3 giorni':'Casa in ordine'}</p><div class="big num">${urgent.length||ag.length}</div><p class="sub" style="margin-top:2px">${urgent.length?plur(urgent.length,'cosa richiede attenzione','cose richiedono attenzione'):ag.length?plur(ag.length,'cosa nelle prossime due settimane','cose nelle prossime due settimane'):'niente in programma per due settimane'}</p>
-    <div class="minis"><div class="mini"><span>Da pagare</span><b class="num">${due30?eur0(due30):'—'}</b></div><div class="mini"><span>Costo al mese</span><b class="num">${C.tot?eur0(C.tot):'—'}</b></div><div class="mini"><span>Interventi in ritardo</span><b class="num">${late}</b></div></div>
-    ${never?`<p class="sub" style="margin:10px 0 0">${never} ${plur(never,'manutenzione','manutenzioni')} senza data dell'ultima volta: <button class="lnk light" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
+   ${casaHub(urgent.length||ag.length,urgent.length?'da fare in 3 giorni':ag.length?'in 2 settimane':'casa in ordine')}
+   <section class="panel hub-minis rise" style="--i:1"><div class="minis"><div class="mini"><span>Da pagare</span><b class="num">${due30?eur0(due30):'—'}</b></div><div class="mini"><span>Costo al mese</span><b class="num">${C.tot?eur0(C.tot):'—'}</b></div><div class="mini"><span>Interventi in ritardo</span><b class="num">${late}</b></div></div>
+    ${never?`<p class="note" style="margin:10px 0 0">${never} ${plur(never,'manutenzione','manutenzioni')} senza data dell'ultima volta: <button class="lnk" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
    ${dup.length?`<section class="panel rise" style="--i:1"><div class="cnote warn"><b>Stessa spesa contata due volte?</b><span>In Finanze hai ${dup.length===1?'la voce ricorrente':'le voci ricorrenti'} ${dup.map(x=>'«'+esc(x.r.desc)+'»').join(', ')}, ma le bollette ora le segue Casa con gli importi veri. Toglila dalle ricorrenti, altrimenti «puoi spendere» la sottrae due volte.</span></div><button class="btn sm" data-go="piano">Apri le ricorrenti</button></section>`:''}
    <section class="panel rise" style="--i:2"><h2>Prossimi 14 giorni <button class="lnk" data-go="cute">Pagamenti</button></h2>${ag.length?ag.map(casaRow).join(''):'<p class="empty-s">Niente da fare: la casa è in ordine.</p>'}</section>
    <section class="panel rise" style="--i:3"><h2>Quanto costa la casa <small>${C.tot?eur0(C.tot*12)+' l\'anno':''}</small></h2>
@@ -1299,7 +1339,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1314,6 +1354,7 @@ async function areaAct(act,val,el){
   if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
   if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
+  if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}
   if(act==='hkrun'){await growthAct('hkrun');return true}
   if(act==='billpay'){await casaPay('bill',val);return true}
   if(act==='dlpaid'){await casaPay('dl',val);return true}
@@ -1397,27 +1438,27 @@ async function importIcs(file){const list=parseIcs(await file.text()),from=addDa
 const V={
 oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=isCur?Number(todayStr().slice(8)):D;
   const left=tb-st.budExp,TA=isCur?trueAvailable():null,TAok=TA&&!TA.incomplete?TA:null;
-  const SP=isCur?spendParts():null,perB=tb&&isCur?SP.perB:null,perA=TAok?SP.perA:null,tdAll=SP?Math.max(SP.td.a,SP.td.b):0;
+  const SP=isCur?spendParts():null,perB=tb&&isCur?SP.perB:null,tdAll=SP?Math.max(SP.td.a,SP.td.b):0;
   const name=userName();
   const dateStr=cap(new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}));
   const head=`<header class="greet"><div><span class="kick">${esc(dateStr)}</span><h1>Finanze</h1></div><button class="avatar" data-go="altro" aria-label="Altro e impostazioni">${esc((name||'F').charAt(0))}</button></header>`;
   if(!isCur)return head+monthNav('Panoramica')+offlineBanner()+pastMonthHero(st,tb)+foldsBelow(st);
   let hero;
-  if(!tb&&!TAok)hero=`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
-  else{const per=Math.min(...[perB,perA].filter(x=>x!==null)),p=tb?st.budExp/tb*100:0,rc=Math.min(st.budRec,tb),expPace=tb?rc+(tb-rc)*day/D:0,diff=expPace-st.budExp;
+  if(!tb&&!TAok)hero=finHub(st,tb,TAok,day,D)+`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
+  else{const p=tb?st.budExp/tb*100:0,rc=Math.min(st.budRec,tb),expPace=tb?rc+(tb-rc)*day/D:0,diff=expPace-st.budExp;
     const badge=TAok&&TAok.nextInc?`fino a "${esc(TAok.nextInc.desc)}" del ${TAok.nextInc.day}`:'fino a fine mese';
     const mini=[tb?`<div class="mini"><span>Budget del mese</span><b class="num">${eur0(Math.max(0,left))} <small>${left>=0?'rimasti':'oltre'}</small></b></div>`:'',
       TAok?`<div class="mini"><span>Sui conti</span><b class="num">${eur0(TAok.value)} <small>liberi</small></b></div>`:TA&&TA.incomplete?`<button class="mini" data-go="xconti"><span>Sui conti</span><b>imposta i saldi</b></button>`:''].join('');
     const note=tb?(diff>=0?`Sei ${eur0(diff)} sotto il ritmo previsto.`:`Sei ${eur0(-diff)} sopra il ritmo previsto: rallenta un po'.`):'';
-    hero=`<section class="hero"><div class="hrow"><span class="lbl">Puoi spendere oggi</span><span class="pillh">${badge}</span></div>
-     <p class="big num">${eur0(spendToday()??Math.floor(per))}</p>${mini?`<div class="minis">${mini}</div>`:''}
+    hero=finHub(st,tb,TAok,day,D)+`<section class="hero hub-sub"><div class="hrow"><span class="lbl">Ritmo del mese</span><span class="pillh">${badge}</span></div>
+     ${mini?`<div class="minis">${mini}</div>`:''}
      ${tb?`<div class="meter" role="img" aria-label="Speso il ${p.toFixed(0)}% del budget"><div class="fill ${p>100?'over':''}" style="width:${Math.min(100,p).toFixed(1)}%"></div><div class="pace" style="left:${Math.min(100,expPace/tb*100).toFixed(1)}%"></div></div>`:''}
      ${note?`<p class="sub">${note}${st.freeExp>0?` Più ${eur0(st.freeExp)} in categorie senza tetto.`:''}</p>`:''}
      ${TAok?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TAok.spend)}</td></tr>${TAok.outside?`<tr><td>Accantonamenti non separati</td><td class="num">−${eur(TAok.outside)}</td></tr>`:''}${TAok.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TAok.pendExp)}</td></tr>`:''}${TAok.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TAok.goalPend)}</td></tr>`:''}<tr class="tot"><td>Liberi per ${TAok.days} ${TAok.days===1?'giorno':'giorni'}</td><td class="num">${eur(TAok.value)}</td></tr>${tdAll?`<tr><td>Già speso oggi</td><td class="num">${eur(tdAll)}</td></tr>`:''}${perB!==null?`<tr><td>Budget rimasto per oggi</td><td class="num">${eur(Math.floor(perB))}</td></tr>`:''}</table><p style="margin:8px 0 0;font-size:13px;opacity:.85">Ti mostro il più basso tra budget e liquidità.</p></details>`:''}</section>`}
   const quick=quickList()[0];
   return head+offlineBanner()
-   +`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`
-   +hero+briefingHtml()
+
+   +(hero.startsWith('<section class="crehero')?hero.replace('</section>','</section>'+`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`):`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`+hero)+briefingHtml()
    +`<section class="acts" aria-label="Azioni rapide"><button data-act="newexp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Spesa</button><button data-act="newgiro"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>Giroconto</button>${quick?`<button data-act="quick0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>${esc((quick.note||catById(quick.cat).name).slice(0,10))} ${eur0(quick.amount).replace(' €','')}</button>`:`<button data-act="newinc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Entrata</button>`}<button data-go="xconti"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Allinea saldo</button></section>`
    +weekPanel()+foldsBelow(st)},
 
@@ -2203,7 +2244,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.16-5';
+const APP_V='2026.12.16-6';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

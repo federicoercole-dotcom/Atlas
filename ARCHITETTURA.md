@@ -63,7 +63,7 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 | 1 | test nel repo + questo documento | fatta (#33) |
 | 2 | GitHub Actions: i test girano da soli su ogni PR (`.github/workflows/test.yml`) | fatta (#34) |
 | 3 | `app.js` diviso in 38 moduli in `src/`, riuniti da `tools/build.py`. Il file generato è identico byte per byte al precedente | fatta (#35) |
-| 4 | controllo del codice su ogni PR (variabili inesistenti o inutilizzate, chiavi doppie, codice irraggiungibile), mappa delle dipendenze, azioni GitHub fissate all'impronta | questa |
+| 4 | controllo del codice su ogni PR (variabili inesistenti o inutilizzate, chiavi doppie, codice irraggiungibile), mappa delle dipendenze, azioni GitHub fissate all'impronta | fatta (#36) |
 
 Non fatto, di proposito: il controllo dei tipi (TypeScript/JSDoc). Sul codice attuale produrrebbe centinaia di segnalazioni da annotare a mano; conviene introdurlo modulo per modulo quando un modulo viene riscritto.
 
