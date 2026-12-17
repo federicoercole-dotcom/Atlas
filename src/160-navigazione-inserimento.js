@@ -36,7 +36,10 @@ function parseAmt(x){let t=String(x||'').replace(/[^\d,.\-]/g,'');if(!t)return 0
 function parseAtlasClip(txt){const out=[];for(const line of String(txt||'').split(/\r?\n/)){const p=line.split('|').map(x=>x.trim());if((p[0]||'').toUpperCase()!=='ATLAS')continue;
     if(/^say$/i.test(p[1]||'')){const t=p.slice(2).join(' ').trim();if(t)out.push({say:t});continue}
     const amount=parseAmt(p[1]);if(!amount||amount>10000000)continue;out.push({amount,merchant:(p[2]||'').slice(0,60),card:(p[3]||'').slice(0,40)})}return out}
-function cardAcc(card){const c=String(card||'').toLowerCase(),A=S.settings.accounts;if(c){const a=A.find(a=>c.includes(a.name.toLowerCase())||a.name.toLowerCase().includes(c));if(a)return a.id}
+/* conto della carta usata con Apple Pay: nome identico, altrimenti il nome di conto più lungo contenuto nel nome della carta
+   (così «Carta Intesa» non finisce sul conto «Intesa» se esiste un conto chiamato proprio «Carta Intesa») */
+function cardAcc(card){const c=String(card||'').toLowerCase().trim(),A=S.settings.accounts;if(c){const n=a=>a.name.toLowerCase().trim();
+    const a=A.find(a=>n(a)===c)||A.filter(a=>n(a)&&c.includes(n(a))).sort((x,y)=>n(y).length-n(x).length)[0]||A.filter(a=>n(a).includes(c)).sort((x,y)=>n(x).length-n(y).length)[0];if(a)return a.id}
   return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
 function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
   const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));

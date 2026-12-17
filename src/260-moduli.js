@@ -43,6 +43,7 @@ function openForm(k,id,pre){if(AF[k])return openAF(k,id,pre||{});const s=S.setti
      +`<label class="field">Tipo<select id="f2">${Object.entries(KINDS).map(([k2,l])=>`<option value="${k2}" ${kindOf(a)===k2?'selected':''}>${l}</option>`).join('')}</select></label>`
      +fld('f3','Saldo reale adesso (€)',`inputmode="text" autocomplete="off" placeholder="${b===null?'es. 1.250,40':toIn(Math.abs(b))}" value="${b===null?'':(b<0?'-':'')+toIn(Math.abs(b))}"`)
      +`<p class="note" style="margin:-4px 0 0">${b===null?'Copialo dall\'app della banca. Per la carta di credito usa un valore negativo (es. -320,00) se hai speso.':'Modificalo solo se non coincide con la banca: l\'app riparte da questo valore e conta solo i movimenti successivi.'}</p>`
+     +accPendHtml(a)
      +`<label class="check"><input type="checkbox" id="f4" ${a.incl!==false?'checked':''}>Includi nel totale dei saldi</label>`
      +`<div id="ccbox" ${kindOf(a)==='credito'?'':'hidden'}><p class="grp-l">Carta di credito</p>
         <label class="field">Addebitata sul conto<select id="f5"><option value="">Scegli…</option>${s.accounts.filter(x=>x.id!==a.id&&kindOf(x)!=='credito').map(x=>`<option value="${x.id}" ${a.payFrom===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
@@ -109,13 +110,13 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     runRecurring();return}
   else if(k==='acc'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const kind=v('f2')||'conto',incl=!!document.getElementById('f4')?.checked,raw=v('f3').trim();
     let val=null;if(raw!==''){val=parseSigned(raw);if(isNaN(val)){toast('Saldo non valido: usa es. 1.250,40 o -320,00');return}}
-    const cur=id?balanceOf(accById(id)):null;
+    const cur=id?balanceOf(accById(id)):null,pendIds=[...document.querySelectorAll('[data-pend]')].filter(x=>!x.checked).map(x=>x.dataset.pend);
     let cc=null;if(kind==='credito'){const pd=Math.round(Number(v('f6'))),cd=Math.round(Number(v('f7'))||0),lim=v('f8').trim()?parseEur(v('f8')):0;
       if(!(pd>=1&&pd<=28)){toast('Giorno di addebito tra 1 e 28');return}if(!(cd>=0&&cd<=28)){toast('Chiusura tra 0 (fine mese) e 28');return}if(cd>0&&pd>cd){toast('Con una chiusura il '+cd+', l\'addebito deve cadere entro il '+cd+' del mese dopo');return}if(isNaN(lim)){toast('Plafond non valido');return}
       cc={payFrom:v('f5')||null,payDay:pd,closeDay:cd,limit:lim||0}}
     mutateSettings(s=>{let a=id?s.accounts.find(x=>x.id===id):null;if(!a){a={id:nid()};s.accounts.push(a)}a.name=name;a.kind=kind;a.incl=incl;if(cc)Object.assign(a,cc);
-      if(val!==null&&val!==cur){a.initial=val;a.since=todayStr();a.sinceTs=Date.now()}});
-    if(val!==null&&val!==cur)toast('Saldo di '+name+' impostato a '+eur(val))}
+      if(val!==null&&val!==cur){a.log=(a.log||[]).concat({d:todayStr(),ts:Date.now(),from:cur,to:val}).slice(-24);a.initial=val;a.since=todayStr();a.sinceTs=Date.now();a.pend=pendIds}});
+    if(val!==null&&val!==cur){const after=balanceOf(accById(id)||{});toast('Saldo di '+name+' impostato a '+eur(val)+(pendIds.length&&after!==null?' · con '+pendIds.length+' in attesa: '+eur(after):''))}}
   else if(k==='cat'){const name=v('f1').trim();if(!name){toast('Serve un nome');return}const need=!!document.getElementById('f3')?.checked;
     mutateSettings(s=>{if(id){const c=s.cats.find(x=>x.id===id);c.name=name;if(c.type==='exp')c.need=need}else{const type=v('f2')||'exp';s.cats.push({id:nid(),name,type,budget:0,need:type==='exp'&&need,color:COLORS[s.cats.length%COLORS.length]})}})}
   closeSheet()}
