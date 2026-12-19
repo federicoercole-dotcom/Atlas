@@ -1,4 +1,4 @@
-"""Impaginazione a 320 pt (iPhone con «Zoom schermo»: testo più grande) e 390 pt.
+"""Impaginazione a 390 pt (iPhone 13 Pro) e, per margine, a 320 pt (iPhone piccoli o testo ingrandito).
 Per ogni schermata e ogni foglio: niente fuori dallo schermo, niente testo tagliato, niente elementi sovrapposti,
 nessuna etichetta che esce dal proprio pulsante. Le animazioni d'ingresso sono spente (si misura la posizione finale)."""
 import pytest
