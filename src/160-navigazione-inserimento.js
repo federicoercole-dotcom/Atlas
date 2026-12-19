@@ -43,8 +43,8 @@ function cardAcc(card){const c=String(card||'').toLowerCase().trim(),A=S.setting
   return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
 function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
   const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));
-  openEntry(null,{type:'exp',buf:toIn(x.amount).replace(/,00$/,''),cat:g&&g.cat||null,acc:cardAcc(x.card),date:todayStr(),note:x.merchant?cap(x.merchant.toLowerCase()).slice(0,60):'',more:!(g&&g.cat)});
-  setTimeout(()=>toast(g&&g.cat?'Da Apple Pay: controlla e registra':'Da Apple Pay: scegli la categoria'+(S.payQ&&S.payQ.length?' · altre '+S.payQ.length+' in coda':'')),80)}
+  const lc=learnedCat(x.merchant);openEntry(null,{type:'exp',buf:toIn(x.amount).replace(/,00$/,''),cat:lc||g&&g.cat||null,acc:cardAcc(x.card),date:todayStr(),note:x.merchant?cap(x.merchant.toLowerCase()).slice(0,60):'',more:!(lc||g&&g.cat)});
+  setTimeout(()=>toast(lc||g&&g.cat?'Da Apple Pay: controlla e registra':'Da Apple Pay: scegli la categoria'+(S.payQ&&S.payQ.length?' · altre '+S.payQ.length+' in coda':'')),80)}
 function handleAtlasText(t){const list=parseAtlasClip(t);if(!list.length){toast('Negli appunti non c\'è niente per Atlas');return false}
   let h=0;for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;const key=String(h>>>0);if(ls.get('atlas.clip')===key){toast('Queste spese sono già state importate');return true}ls.set('atlas.clip',key);
   S.payQ=list.slice(1);openPay(list[0]);return true}

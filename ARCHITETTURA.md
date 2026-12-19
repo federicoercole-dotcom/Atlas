@@ -56,6 +56,8 @@ Meccanica: stato globale `S`, una funzione `draw()` ridisegna la vista corrente,
 `data-act` (azioni), `data-g` (crescita) e `data-go` (navigazione). I moduli usano `openForm(tipo,id)`; il salvataggio
 passa da `saveItems`, `saveRows`, `mutateSettings`.
 
+Collegamenti: ogni segnalazione (cervello, briefing, Consulente, Piano) porta al punto esatto. `openMov({cat, acc, per, type, avoid, label})` apre Movimenti già filtrati; `lnkA(x)` genera il collegamento da `x.mov` o `x.go`. Una segnalazione nuova deve avere il suo.
+
 ## Piano di riorganizzazione (in corso)
 
 | PR | Contenuto | Stato |
