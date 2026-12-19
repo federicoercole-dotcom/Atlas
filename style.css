@@ -910,3 +910,6 @@ textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);backgr
 .mrange input{padding:0 10px}
 .mfon{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:10px 12px 10px 16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);font-size:14.5px}.mfon span{min-width:0}
 @media (prefers-reduced-motion:reduce){.cnode,.rise,.hx-arcs path{animation:none!important;opacity:1!important;transform:none!important}}
+/* schede a tre (Coach, Movimenti…): a 320 pt le etichette lunghe devono stare nel pulsante */
+.seg3 button{min-width:0;padding-left:4px;padding-right:4px;white-space:nowrap}
+@media (max-width:360px){.seg3 button{font-size:13px;letter-spacing:-.01em}}

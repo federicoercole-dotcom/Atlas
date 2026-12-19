@@ -38,7 +38,7 @@ OVERLAP = """()=>{scrollTo(0,0);const sh=document.getElementById('sheet'),root=s
    if(w>3&&h>3)out.push((a.className||a.tagName)+' «'+(a.textContent||'').trim().slice(0,18)+'» ⟂ '+(b.className||b.tagName)+' «'+(b.textContent||'').trim().slice(0,18)+'»')}
  /* testo che esce dal proprio riquadro (es. etichette dei pulsanti troppo strette) */
  for(const [el] of R){const b=el.getBoundingClientRect(),w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){if(!n.textContent.trim()||n.parentElement.closest('svg'))continue;{let c=false;for(let q=n.parentElement;q&&q!==el.parentElement;q=q.parentElement)if(getComputedStyle(q).overflowX!=='visible'){c=true;break}if(c)continue}
-   const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width&&(r.right>b.right+2||r.left<b.left-2)){out.push('SPILL '+(el.className||el.tagName)+' «'+(el.textContent||'').trim().slice(0,24)+'»');break}}}
+   const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width&&(r.right>b.right+.5||r.left<b.left-.5)){out.push('SPILL '+(el.className||el.tagName)+' «'+(el.textContent||'').trim().slice(0,24)+'»');break}}}
  return [...new Set(out)].slice(0,10)}"""
 
 
