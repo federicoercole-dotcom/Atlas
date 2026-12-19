@@ -81,6 +81,7 @@ document.addEventListener('click',e=>{
     else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;drawEntry()}
     else if(ev==='to'){keepExtra();E.to=b.dataset.v;drawEntry()}
     else if(ev==='more'){keepExtra();E.more=!E.more;drawEntry()}
+    else if(ev==='pad'){if(!E.pad){keepExtra();E.pad=true;drawEntry()}}
     else if(ev==='save')saveEntry();else if(ev==='del')delEntry()}
 });
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});

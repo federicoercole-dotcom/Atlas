@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOCK = open(os.path.join(ROOT, 'tests', 'mock-supabase.js')).read()
 PASS = 'gatto lampada ottobre fiume'
 # funzioni interne esposte ai test (solo nei test: in produzione non esistono)
-HOOKS = ('openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
+HOOKS = ('fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
          'trueAvailable,spendToday,spendParts,calEntries,billsOpen,casaPay,parseBill,utilCost,casaCosts,casaAgenda,AREA_SAY,'
          'fitP,curEx,fitCycle,nutTargets,nutState,dayLog,readiness,parseHealth,creBrief,creData,shortDate,eur0,eur,syncDelta,lockNow,runCards,balanceOf,ccInfo,briefing,'
          'duoRec,eduRec,stepsGoal,fitNextLetter,fitSession,coachNotes')
@@ -19,10 +19,27 @@ CT = {'js': 'application/javascript', 'css': 'text/css', 'svg': 'image/svg+xml',
       'woff2': 'font/woff2', 'json': 'application/json', 'webmanifest': 'application/manifest+json'}
 # controllo di impaginazione: elementi che escono dallo schermo o testo tagliato
 CHECK = """()=>{const W=innerWidth,out=[];for(const el of document.querySelectorAll('main *, #sheet *, nav *')){const cs=getComputedStyle(el);if(cs.display==='none'||cs.visibility==='hidden'||cs.position==='fixed')continue;
- if(el.closest('.chips.scroll,.tabsx,.ubars,svg,.st-in,details:not([open])'))continue;const r=el.getBoundingClientRect();if(!r.width)continue;
+ if(el.closest('.chips.scroll,.tabsx,.ubars,svg,.st-in,details:not([open]),.crecore,.hx-glow'))continue;const r=el.getBoundingClientRect();if(!r.width)continue;
  if(r.right>W+1||r.left<-1)out.push('OUT '+el.tagName+'.'+el.className+' '+(el.textContent||'').trim().slice(0,30));
  else if(!['INPUT','SELECT','TEXTAREA','BUTTON'].includes(el.tagName)&&!el.closest('button')&&cs.overflowX!=='auto'&&cs.overflowX!=='scroll'&&el.scrollWidth>el.clientWidth+2&&el.children.length===0&&cs.textOverflow!=='ellipsis')out.push('CLIP '+el.tagName+'.'+el.className+' '+(el.textContent||'').trim().slice(0,30))}
  return [...new Set(out)].slice(0,12)}"""
+
+
+# elementi che si sovrappongono (bottoni, campi, testi) nella parte visibile: dentro il foglio aperto, altrimenti nella pagina
+OVERLAP = """()=>{scrollTo(0,0);const sh=document.getElementById('sheet'),root=sh&&document.getElementById('ov')?.classList.contains('open')?sh:document.querySelector('main');
+ const vis=el=>{let r=el.getBoundingClientRect(),x1=r.left,y1=r.top,x2=r.right,y2=r.bottom;for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){const cs=getComputedStyle(p);
+   if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=p.getBoundingClientRect();x1=Math.max(x1,q.left);y1=Math.max(y1,q.top);x2=Math.min(x2,q.right);y2=Math.min(y2,q.bottom)}}
+   x1=Math.max(x1,0);y1=Math.max(y1,0);x2=Math.min(x2,innerWidth);y2=Math.min(y2,innerHeight);return x2-x1>1&&y2-y1>1?[x1,y1,x2,y2]:null};
+ const skip=el=>el.closest('svg,[aria-hidden=true],.crecore,.hx-arcs,nav,.ticks')||(el.closest('details:not([open])')&&!el.closest('summary'))||getComputedStyle(el).visibility==='hidden';
+ const atoms=[...root.querySelectorAll('button,input,select,textarea,a,label.check,h1,h2,h3,p,b,em,small,.t1,.t2,.am,.num,.chip,.kick')].filter(el=>!skip(el)&&!el.parentElement.closest('button,label.check,.chip'));
+ const R=atoms.map(el=>[el,vis(el)]).filter(x=>x[1]),out=[];
+ for(let i=0;i<R.length;i++)for(let j=i+1;j<R.length;j++){const [a,ra]=R[i],[b,rb]=R[j];if(a.contains(b)||b.contains(a))continue;
+   const w=Math.min(ra[2],rb[2])-Math.max(ra[0],rb[0]),h=Math.min(ra[3],rb[3])-Math.max(ra[1],rb[1]);
+   if(w>3&&h>3)out.push((a.className||a.tagName)+' «'+(a.textContent||'').trim().slice(0,18)+'» ⟂ '+(b.className||b.tagName)+' «'+(b.textContent||'').trim().slice(0,18)+'»')}
+ /* testo che esce dal proprio riquadro (es. etichette dei pulsanti troppo strette) */
+ for(const [el] of R){const b=el.getBoundingClientRect(),w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){if(!n.textContent.trim()||n.parentElement.closest('svg'))continue;{let c=false;for(let q=n.parentElement;q&&q!==el.parentElement;q=q.parentElement)if(getComputedStyle(q).overflowX!=='visible'){c=true;break}if(c)continue}
+   const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width&&(r.right>b.right+.5||r.left<b.left-.5)){out.push('SPILL '+(el.className||el.tagName)+' «'+(el.textContent||'').trim().slice(0,24)+'»');break}}}
+ return [...new Set(out)].slice(0,10)}"""
 
 
 def _handler(route):
@@ -75,6 +92,9 @@ class App:
     def overflow(self):
         return self.pg.evaluate(CHECK)
 
+    def overlap(self):
+        return self.pg.evaluate(OVERLAP)
+
     def seed(self, items=(), deadlines=(), recurring=()):
         """Inserisce record finti direttamente nello stato e ridisegna."""
         self.pg.evaluate("""([it,dl,rc])=>{const S=__t.S;it.forEach(x=>S.items.set(x.id,x));S.settings.deadlines=(S.settings.deadlines||[]).concat(dl);
@@ -84,7 +104,7 @@ class App:
 
 def open_app(browser, width=390, height=844, args=None):
     ctx = browser.new_context(ignore_https_errors=True, viewport={'width': width, 'height': height}, accept_downloads=True,
-                              timezone_id='Europe/Rome', locale='it-IT')
+                              timezone_id='Europe/Rome', locale='it-IT', reduced_motion='reduce')
     pg = ctx.new_page(); app = App(ctx, pg)
     pg.on('dialog', lambda d: d.accept())
     pg.route('https://app.test/**', _handler)

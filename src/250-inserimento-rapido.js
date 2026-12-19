@@ -3,9 +3,9 @@ let E=null,F=null;
 function usage(){const n={};for(const t of S.tx.values())n[t.cat]=(n[t.cat]||0)+1;return n}
 function openEntry(t,preset){
   if(t&&isGiro(t)){const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');
-    E={mode:'edit',id:gidOf(t)||t.id,type:'giro',buf:toIn(t.amount).replace(/,00$/,''),cat:null,acc:o?.acc||S.settings.accounts[0]?.id,to:i?.acc||S.settings.accounts[1]?.id,date:t.date,note:t.note||'',avoid:false,ts:t.ts,prevRows:p,more:false}}
-  else if(t)E={mode:'edit',id:t.id,type:t.type,buf:toIn(t.amount).replace(/,00$/,''),cat:t.cat,acc:t.acc,date:t.date,note:t.note||'',avoid:!!t.avoid,detr:(S.settings.detr||[]).includes(t.id),rec:t.rec,ts:t.ts,prev:t,prevRows:[t],more:false};
-  else{const lastAcc=ls.get('lastAcc');E={mode:'new',type:'exp',buf:'',cat:null,acc:S.settings.accounts.some(a=>a.id===lastAcc)?lastAcc:S.settings.accounts[0]?.id,date:S.ym===curYm()?todayStr():S.ym+'-01',note:'',avoid:false,more:false,prevRows:[]};E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;if(preset)Object.assign(E,preset)}
+    E={mode:'edit',id:gidOf(t)||t.id,type:'giro',buf:toIn(t.amount).replace(/,00$/,''),cat:null,acc:o?.acc||S.settings.accounts[0]?.id,to:i?.acc||S.settings.accounts[1]?.id,date:t.date,note:t.note||'',avoid:false,ts:t.ts,prevRows:p,more:false,pad:false}}
+  else if(t)E={mode:'edit',id:t.id,type:t.type,buf:toIn(t.amount).replace(/,00$/,''),cat:t.cat,acc:t.acc,date:t.date,note:t.note||'',avoid:!!t.avoid,detr:(S.settings.detr||[]).includes(t.id),rec:t.rec,ts:t.ts,prev:t,prevRows:[t],more:false,pad:false};
+  else{const lastAcc=ls.get('lastAcc');E={mode:'new',type:'exp',buf:'',cat:null,acc:S.settings.accounts.some(a=>a.id===lastAcc)?lastAcc:S.settings.accounts[0]?.id,date:S.ym===curYm()?todayStr():S.ym+'-01',note:'',avoid:false,more:false,pad:true,prevRows:[]};E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;if(preset){Object.assign(E,preset);if(E.buf&&preset.pad===undefined)E.pad=false}}
   F=null;drawEntry();ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 function fmtBuf(b){if(!b)return '0';let [i,d]=b.split(',');i=grp(Number(i||0));return d!==undefined?i+','+d:i}
 function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCatHidden(c)||c.id===E.cat).slice().sort((a,b)=>(u[b.id]||0)-(u[a.id]||0));const G=E.type==='giro';
@@ -14,8 +14,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
   {const om=sheet.querySelector('.e-mid');if(om&&sheet.classList.contains('entry'))E.midY=om.scrollTop;else E.midY=0}
   sheet.classList.add('entry');
   sheet.innerHTML=`<div class="e-top"><div class="shead"><div class="seg"><button class="${E.type==='exp'?'on':''}" data-e="type" data-v="exp">Uscita</button><button class="${E.type==='inc'?'on':''}" data-e="type" data-v="inc">Entrata</button><button class="${G?'on':''}" data-e="type" data-v="giro">Giroconto</button></div>
-    <div class="btns">${E.mode==='edit'?'<button class="btn sm del" data-e="del">Elimina</button>':''}<button class="ib" data-e="close" aria-label="Chiudi">×</button></div></div>
-  <div class="amount num ${E.buf?'':'ph'}" id="amt" aria-live="polite">€ ${fmtBuf(E.buf)}</div><p class="e-sum">${sumLine}</p></div>
+    <button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+  <button class="amount num ${E.buf?'':'ph'}${E.pad?'':' tap'}" id="amt" data-e="pad" aria-live="polite" aria-label="Importo${E.pad?'':': tocca per modificarlo'}">€ ${fmtBuf(E.buf)}</button><p class="e-sum">${sumLine}${E.pad?'':' · <span class="mut">tocca l\'importo per cambiarlo</span>'}</p></div>
   <div class="e-mid">${E.mode==='new'&&E.type==='exp'&&!E.cat?(()=>{const q=quickList();return q.length?`<div class="quick"><span class="note" style="margin:0">Un tocco e registri:</span><div class="chips">${q.map((t,i)=>`<button class="chip" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(t.cat).color}"></span>${esc(t.note||catById(t.cat).name)} · <b class="num">${eur(t.amount)}</b></button>`).join('')}</div></div>`:''})():''}
   ${G?`<p class="note" style="margin:0">Da</p>${accChips(E.acc,'acc')}<p class="note" style="margin:0">A</p>${accChips(E.to,'to')}<p class="note" style="margin:0">Es. prelievo al bancomat (Conto → Contanti), ricarica della prepagata, versamento sul conto risparmio. Non conta come spesa.</p>`:`<div class="chips">${list.map(c=>`<button class="chip ${E.cat===c.id?'on':''}" data-e="cat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>`}
   <button class="more" data-e="more"><span>${G?'':esc(accName(E.acc))+' · '}${dLabel(E.date)}${E.note?' · '+esc(E.note):''}${E.avoid?' · evitabile':''}</span><span>${E.more?'▴':'▾'}</span></button>
@@ -23,8 +23,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
    <div class="grid2"><label class="field">Data<input type="date" id="edate" value="${E.date}" max="${todayStr()}"></label><label class="field">Nota<input id="enote" maxlength="60" value="${esc(E.note)}" placeholder="es. Esselunga"></label></div>
    ${E.type==='exp'?`<label class="check"><input type="checkbox" id="eavoid" ${E.avoid?'checked':''}>Spesa evitabile (potevo farne a meno)</label><label class="check"><input type="checkbox" id="edetr" ${E.detr?'checked':''}>Detraibile (730): mediche, sportive dei figli, veterinarie…</label>`:''}</div>
   ${balHint()}</div>
-  <div class="e-bot"><div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>
-  <button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div>`;
+  <div class="e-bot">${E.pad?`<div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>`:''}
+  <div class="e-act">${E.mode==='edit'?'<button class="btn del" data-e="del">Elimina</button>':''}<button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div></div>`;
   const mid=sheet.querySelector('.e-mid');if(mid&&E.midY)mid.scrollTop=E.midY}
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];

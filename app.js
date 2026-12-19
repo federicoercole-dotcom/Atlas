@@ -333,11 +333,17 @@ async function migratePlain(){
 /* ================= accantonamenti (F1) ================= */
 const fundQuota=f=>Math.round(f.annual/12);
 function fundSpent(f,fromYm){let s=0;for(const t of S.tx.values())if(t.cat===f.cat&&t.date.slice(0,7)>=(fromYm||f.start))s+=t.type==='inc'?-t.amount:t.amount;return s}
-function fundBal(f){const months=Math.max(0,ymDiff(f.start,curYm())+1);return (f.initial||0)+fundQuota(f)*months-fundSpent(f)}
+/* ultimo mese in cui è stata pagata la spesa (almeno metà dell'importo annuo nella categoria): da lì riparte il ciclo */
+function fundLastPay(f){const by={};for(const t of S.tx.values())if(t.cat===f.cat&&t.date.slice(0,7)>=f.start)by[t.date.slice(0,7)]=(by[t.date.slice(0,7)]||0)+(t.type==='inc'?-t.amount:t.amount);
+  const ym=Object.keys(by).filter(k=>by[k]>=f.annual*.5).sort().pop();if(!ym)return null;
+  const d=[...S.tx.values()].filter(t=>t.cat===f.cat&&t.type==='exp'&&t.date.slice(0,7)===ym).map(t=>t.date).sort().pop();return {ym,d}}
+/* quota maturata: dopo un pagamento si riparte da zero il mese successivo; prima del primo pagamento conta il saldo iniziale */
+function fundBal(f){const lp=fundLastPay(f);if(lp){const from=addM(lp.ym,1);return fundQuota(f)*Math.max(0,ymDiff(from,curYm())+1)-fundSpent(f,from)}
+  const months=Math.max(0,ymDiff(f.start,curYm())+1);return (f.initial||0)+fundQuota(f)*months-fundSpent(f)}
 function fundStatus(f){const bal=fundBal(f),m=Number(curYm().slice(5));let n=f.due-m;if(n<0)n+=12;
-  if(n===0&&fundSpent(f,curYm())>=f.annual*.5)n=12; /* già pagata questo mese: si riparte per l'anno prossimo */
+  {const lp=fundLastPay(f),dy=addM(curYm(),n);if(lp&&ymDiff(lp.ym,dy)>=0&&ymDiff(lp.ym,dy)<=3)n+=12} /* già pagata per questa scadenza (anche in anticipo): si guarda a quella dell'anno dopo */
   const proj=bal+fundQuota(f)*n,short=Math.max(0,f.annual-proj),need=Math.ceil(Math.max(0,f.annual-bal)/Math.max(1,n));
-  return {bal,n,proj,short,need}}
+  return {bal,n,proj,short,need,lp:fundLastPay(f)}}
 const fundsReserved=()=>(S.settings?.funds||[]).reduce((s,f)=>s+Math.max(0,fundBal(f)),0);
 
 /* ================= debiti (F4) ================= */
@@ -1479,7 +1485,7 @@ piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
     ${b?`<div class="bar"><div class="${barCls(sp,b)}" style="width:${Math.min(100,sp/b*100).toFixed(1)}%"></div></div>`:''}</div>`}).join('');
   const funds=s.funds.map(f=>{const x=fundStatus(f);const okp=Math.min(100,Math.max(0,x.bal/f.annual*100));
     return `<div class="goal"><div class="gh"><span>${esc(f.name)}</span><span class="num">${eur0(x.bal)} / ${eur0(f.annual)}</span></div>
-     <p>Scadenza a ${MONTHS[f.due-1]} · quota ${eur(fundQuota(f))}/mese${x.short?` · <b style="color:var(--bad)">alla scadenza mancheranno ${eur0(x.short)}</b>`:''}</p>
+     <p>Scadenza a ${MONTHS[f.due-1]} · quota ${eur(fundQuota(f))}/mese${x.lp?` · pagata il ${esc(shortDate(x.lp.d))}, ${x.bal?'maturati da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase():'si riparte da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase()}`:''}${x.short?` · <b style="color:var(--bad)">alla scadenza mancheranno ${eur0(x.short)}</b>`:''}</p>
      <div class="bar" style="margin-bottom:10px"><div style="width:${okp.toFixed(1)}%;background:${x.short?'var(--warn)':'var(--good)'}"></div></div>
      <div class="btns"><button class="btn sm pri" data-act="fundpay" data-id="${f.id}">Registra il pagamento</button><button class="btn sm" data-act="form" data-k="fund" data-id="${f.id}">Modifica</button></div></div>`}).join('');
   const debts=[...s.debts].map(d=>({d,x:debtState(d)})).sort((a,b)=>(b.d.rate||0)-(a.d.rate||0));
@@ -1628,7 +1634,7 @@ function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catB
   const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?mLabel(S.ym):MPER.find(x=>x[0]===f.per)[1];
   const chip=(k,l,on)=>`<button class="chip ${on?'on':''} ${p===k?'open':''}" data-act="mpick" data-v="${k}" aria-expanded="${p===k}">${esc(l)} ▾</button>`;
   let pick='';
-  if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<label class="mdate">dal <input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}"></label><label class="mdate">al <input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label>`;
+  if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<div class="mrange"><label class="field">Dal<input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}" max="${todayStr()}"></label><label class="field">Al<input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label></div>`;
   if(p==='cat')pick=`<button class="chip ${!f.cat?'on':''}" data-act="mset" data-v="cat|">Tutte</button>`+S.settings.cats.filter(x=>x.id!==GIRO).map(x=>`<button class="chip ${f.cat===x.id?'on':''}" data-act="mset" data-v="cat|${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</button>`).join('');
   if(p==='acc')pick=`<button class="chip ${!f.acc?'on':''}" data-act="mset" data-v="acc|">Tutti</button>`+A.map(x=>`<button class="chip ${f.acc===x.id?'on':''}" data-act="mset" data-v="acc|${x.id}">${esc(x.name)}</button>`).join('');
   if(p==='type')pick=MTYPE.map(([k,l])=>`<button class="chip ${f.type===k?'on':''}" data-act="mset" data-v="type|${k}">${l}</button>`).join('')+`<button class="chip ${f.avoid?'on':''}" data-act="mset" data-v="avoid|${f.avoid?'':'1'}">Evitabili</button>`;
@@ -1665,7 +1671,7 @@ function movView(){const f=mf(),l=mList(),inc=l.filter(t=>t.type==='inc'&&!isGir
   const head=f.per==='month'?monthNav('Movimenti'):`<header class="top"><span style="width:44px"></span><h1><span class="kick">Movimenti</span>${esc(f.per==='custom'?'Date scelte':MPER.find(x=>x[0]===f.per)[1])}</h1><span style="width:44px"></span></header>`;
   const parts=[f.label,f.review&&'da controllare',f.avoid&&'evitabili',S.mday&&dLabel(S.mday).toLowerCase()].filter(Boolean);
   return head+offlineBanner()+mFilterBar()
-   +(fil?`<div class="alert info mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
+   +(fil?`<div class="mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
    +`<section class="msum"><div><span>Uscite</span><b class="num">${eur0(exp)}</b></div><div><span>Entrate</span><b class="num">${eur0(inc)}</b></div><div><span>Saldo</span><b class="num ${inc-exp>=0?'pos':''}">${eurS(Math.round((inc-exp)/100)*100).replace(',00','')}</b></div></section>`
    +mTopHtml()
    +(!fil&&f.per==='month'?`<details class="panel fold mcal"><summary><h2>Calendario del mese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')
@@ -2002,9 +2008,9 @@ let E=null,F=null;
 function usage(){const n={};for(const t of S.tx.values())n[t.cat]=(n[t.cat]||0)+1;return n}
 function openEntry(t,preset){
   if(t&&isGiro(t)){const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');
-    E={mode:'edit',id:gidOf(t)||t.id,type:'giro',buf:toIn(t.amount).replace(/,00$/,''),cat:null,acc:o?.acc||S.settings.accounts[0]?.id,to:i?.acc||S.settings.accounts[1]?.id,date:t.date,note:t.note||'',avoid:false,ts:t.ts,prevRows:p,more:false}}
-  else if(t)E={mode:'edit',id:t.id,type:t.type,buf:toIn(t.amount).replace(/,00$/,''),cat:t.cat,acc:t.acc,date:t.date,note:t.note||'',avoid:!!t.avoid,detr:(S.settings.detr||[]).includes(t.id),rec:t.rec,ts:t.ts,prev:t,prevRows:[t],more:false};
-  else{const lastAcc=ls.get('lastAcc');E={mode:'new',type:'exp',buf:'',cat:null,acc:S.settings.accounts.some(a=>a.id===lastAcc)?lastAcc:S.settings.accounts[0]?.id,date:S.ym===curYm()?todayStr():S.ym+'-01',note:'',avoid:false,more:false,prevRows:[]};E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;if(preset)Object.assign(E,preset)}
+    E={mode:'edit',id:gidOf(t)||t.id,type:'giro',buf:toIn(t.amount).replace(/,00$/,''),cat:null,acc:o?.acc||S.settings.accounts[0]?.id,to:i?.acc||S.settings.accounts[1]?.id,date:t.date,note:t.note||'',avoid:false,ts:t.ts,prevRows:p,more:false,pad:false}}
+  else if(t)E={mode:'edit',id:t.id,type:t.type,buf:toIn(t.amount).replace(/,00$/,''),cat:t.cat,acc:t.acc,date:t.date,note:t.note||'',avoid:!!t.avoid,detr:(S.settings.detr||[]).includes(t.id),rec:t.rec,ts:t.ts,prev:t,prevRows:[t],more:false,pad:false};
+  else{const lastAcc=ls.get('lastAcc');E={mode:'new',type:'exp',buf:'',cat:null,acc:S.settings.accounts.some(a=>a.id===lastAcc)?lastAcc:S.settings.accounts[0]?.id,date:S.ym===curYm()?todayStr():S.ym+'-01',note:'',avoid:false,more:false,pad:true,prevRows:[]};E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;if(preset){Object.assign(E,preset);if(E.buf&&preset.pad===undefined)E.pad=false}}
   F=null;drawEntry();ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 function fmtBuf(b){if(!b)return '0';let [i,d]=b.split(',');i=grp(Number(i||0));return d!==undefined?i+','+d:i}
 function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCatHidden(c)||c.id===E.cat).slice().sort((a,b)=>(u[b.id]||0)-(u[a.id]||0));const G=E.type==='giro';
@@ -2013,8 +2019,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
   {const om=sheet.querySelector('.e-mid');if(om&&sheet.classList.contains('entry'))E.midY=om.scrollTop;else E.midY=0}
   sheet.classList.add('entry');
   sheet.innerHTML=`<div class="e-top"><div class="shead"><div class="seg"><button class="${E.type==='exp'?'on':''}" data-e="type" data-v="exp">Uscita</button><button class="${E.type==='inc'?'on':''}" data-e="type" data-v="inc">Entrata</button><button class="${G?'on':''}" data-e="type" data-v="giro">Giroconto</button></div>
-    <div class="btns">${E.mode==='edit'?'<button class="btn sm del" data-e="del">Elimina</button>':''}<button class="ib" data-e="close" aria-label="Chiudi">×</button></div></div>
-  <div class="amount num ${E.buf?'':'ph'}" id="amt" aria-live="polite">€ ${fmtBuf(E.buf)}</div><p class="e-sum">${sumLine}</p></div>
+    <button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+  <button class="amount num ${E.buf?'':'ph'}${E.pad?'':' tap'}" id="amt" data-e="pad" aria-live="polite" aria-label="Importo${E.pad?'':': tocca per modificarlo'}">€ ${fmtBuf(E.buf)}</button><p class="e-sum">${sumLine}${E.pad?'':' · <span class="mut">tocca l\'importo per cambiarlo</span>'}</p></div>
   <div class="e-mid">${E.mode==='new'&&E.type==='exp'&&!E.cat?(()=>{const q=quickList();return q.length?`<div class="quick"><span class="note" style="margin:0">Un tocco e registri:</span><div class="chips">${q.map((t,i)=>`<button class="chip" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(t.cat).color}"></span>${esc(t.note||catById(t.cat).name)} · <b class="num">${eur(t.amount)}</b></button>`).join('')}</div></div>`:''})():''}
   ${G?`<p class="note" style="margin:0">Da</p>${accChips(E.acc,'acc')}<p class="note" style="margin:0">A</p>${accChips(E.to,'to')}<p class="note" style="margin:0">Es. prelievo al bancomat (Conto → Contanti), ricarica della prepagata, versamento sul conto risparmio. Non conta come spesa.</p>`:`<div class="chips">${list.map(c=>`<button class="chip ${E.cat===c.id?'on':''}" data-e="cat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>`}
   <button class="more" data-e="more"><span>${G?'':esc(accName(E.acc))+' · '}${dLabel(E.date)}${E.note?' · '+esc(E.note):''}${E.avoid?' · evitabile':''}</span><span>${E.more?'▴':'▾'}</span></button>
@@ -2022,8 +2028,8 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
    <div class="grid2"><label class="field">Data<input type="date" id="edate" value="${E.date}" max="${todayStr()}"></label><label class="field">Nota<input id="enote" maxlength="60" value="${esc(E.note)}" placeholder="es. Esselunga"></label></div>
    ${E.type==='exp'?`<label class="check"><input type="checkbox" id="eavoid" ${E.avoid?'checked':''}>Spesa evitabile (potevo farne a meno)</label><label class="check"><input type="checkbox" id="edetr" ${E.detr?'checked':''}>Detraibile (730): mediche, sportive dei figli, veterinarie…</label>`:''}</div>
   ${balHint()}</div>
-  <div class="e-bot"><div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>
-  <button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div>`;
+  <div class="e-bot">${E.pad?`<div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>`:''}
+  <div class="e-act">${E.mode==='edit'?'<button class="btn del" data-e="del">Elimina</button>':''}<button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div></div>`;
   const mid=sheet.querySelector('.e-mid');if(mid&&E.midY)mid.scrollTop=E.midY}
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
@@ -2331,6 +2337,7 @@ document.addEventListener('click',e=>{
     else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;drawEntry()}
     else if(ev==='to'){keepExtra();E.to=b.dataset.v;drawEntry()}
     else if(ev==='more'){keepExtra();E.more=!E.more;drawEntry()}
+    else if(ev==='pad'){if(!E.pad){keepExtra();E.pad=true;drawEntry()}}
     else if(ev==='save')saveEntry();else if(ev==='del')delEntry()}
 });
 ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
@@ -2376,7 +2383,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.19-1';
+const APP_V='2026.12.19-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

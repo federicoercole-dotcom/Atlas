@@ -36,7 +36,7 @@ piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
     ${b?`<div class="bar"><div class="${barCls(sp,b)}" style="width:${Math.min(100,sp/b*100).toFixed(1)}%"></div></div>`:''}</div>`}).join('');
   const funds=s.funds.map(f=>{const x=fundStatus(f);const okp=Math.min(100,Math.max(0,x.bal/f.annual*100));
     return `<div class="goal"><div class="gh"><span>${esc(f.name)}</span><span class="num">${eur0(x.bal)} / ${eur0(f.annual)}</span></div>
-     <p>Scadenza a ${MONTHS[f.due-1]} · quota ${eur(fundQuota(f))}/mese${x.short?` · <b style="color:var(--bad)">alla scadenza mancheranno ${eur0(x.short)}</b>`:''}</p>
+     <p>Scadenza a ${MONTHS[f.due-1]} · quota ${eur(fundQuota(f))}/mese${x.lp?` · pagata il ${esc(shortDate(x.lp.d))}, ${x.bal?'maturati da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase():'si riparte da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase()}`:''}${x.short?` · <b style="color:var(--bad)">alla scadenza mancheranno ${eur0(x.short)}</b>`:''}</p>
      <div class="bar" style="margin-bottom:10px"><div style="width:${okp.toFixed(1)}%;background:${x.short?'var(--warn)':'var(--good)'}"></div></div>
      <div class="btns"><button class="btn sm pri" data-act="fundpay" data-id="${f.id}">Registra il pagamento</button><button class="btn sm" data-act="form" data-k="fund" data-id="${f.id}">Modifica</button></div></div>`}).join('');
   const debts=[...s.debts].map(d=>({d,x:debtState(d)})).sort((a,b)=>(b.d.rate||0)-(a.d.rate||0));
