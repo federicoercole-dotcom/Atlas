@@ -40,7 +40,7 @@ function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catB
   const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?mLabel(S.ym):MPER.find(x=>x[0]===f.per)[1];
   const chip=(k,l,on)=>`<button class="chip ${on?'on':''} ${p===k?'open':''}" data-act="mpick" data-v="${k}" aria-expanded="${p===k}">${esc(l)} ▾</button>`;
   let pick='';
-  if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<label class="mdate">dal <input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}"></label><label class="mdate">al <input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label>`;
+  if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<div class="mrange"><label class="field">Dal<input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}" max="${todayStr()}"></label><label class="field">Al<input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label></div>`;
   if(p==='cat')pick=`<button class="chip ${!f.cat?'on':''}" data-act="mset" data-v="cat|">Tutte</button>`+S.settings.cats.filter(x=>x.id!==GIRO).map(x=>`<button class="chip ${f.cat===x.id?'on':''}" data-act="mset" data-v="cat|${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</button>`).join('');
   if(p==='acc')pick=`<button class="chip ${!f.acc?'on':''}" data-act="mset" data-v="acc|">Tutti</button>`+A.map(x=>`<button class="chip ${f.acc===x.id?'on':''}" data-act="mset" data-v="acc|${x.id}">${esc(x.name)}</button>`).join('');
   if(p==='type')pick=MTYPE.map(([k,l])=>`<button class="chip ${f.type===k?'on':''}" data-act="mset" data-v="type|${k}">${l}</button>`).join('')+`<button class="chip ${f.avoid?'on':''}" data-act="mset" data-v="avoid|${f.avoid?'':'1'}">Evitabili</button>`;
@@ -77,7 +77,7 @@ function movView(){const f=mf(),l=mList(),inc=l.filter(t=>t.type==='inc'&&!isGir
   const head=f.per==='month'?monthNav('Movimenti'):`<header class="top"><span style="width:44px"></span><h1><span class="kick">Movimenti</span>${esc(f.per==='custom'?'Date scelte':MPER.find(x=>x[0]===f.per)[1])}</h1><span style="width:44px"></span></header>`;
   const parts=[f.label,f.review&&'da controllare',f.avoid&&'evitabili',S.mday&&dLabel(S.mday).toLowerCase()].filter(Boolean);
   return head+offlineBanner()+mFilterBar()
-   +(fil?`<div class="alert info mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
+   +(fil?`<div class="mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
    +`<section class="msum"><div><span>Uscite</span><b class="num">${eur0(exp)}</b></div><div><span>Entrate</span><b class="num">${eur0(inc)}</b></div><div><span>Saldo</span><b class="num ${inc-exp>=0?'pos':''}">${eurS(Math.round((inc-exp)/100)*100).replace(',00','')}</b></div></section>`
    +mTopHtml()
    +(!fil&&f.per==='month'?`<details class="panel fold mcal"><summary><h2>Calendario del mese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')

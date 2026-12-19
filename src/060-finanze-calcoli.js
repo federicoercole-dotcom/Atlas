@@ -1,11 +1,17 @@
 /* ================= accantonamenti (F1) ================= */
 const fundQuota=f=>Math.round(f.annual/12);
 function fundSpent(f,fromYm){let s=0;for(const t of S.tx.values())if(t.cat===f.cat&&t.date.slice(0,7)>=(fromYm||f.start))s+=t.type==='inc'?-t.amount:t.amount;return s}
-function fundBal(f){const months=Math.max(0,ymDiff(f.start,curYm())+1);return (f.initial||0)+fundQuota(f)*months-fundSpent(f)}
+/* ultimo mese in cui è stata pagata la spesa (almeno metà dell'importo annuo nella categoria): da lì riparte il ciclo */
+function fundLastPay(f){const by={};for(const t of S.tx.values())if(t.cat===f.cat&&t.date.slice(0,7)>=f.start)by[t.date.slice(0,7)]=(by[t.date.slice(0,7)]||0)+(t.type==='inc'?-t.amount:t.amount);
+  const ym=Object.keys(by).filter(k=>by[k]>=f.annual*.5).sort().pop();if(!ym)return null;
+  const d=[...S.tx.values()].filter(t=>t.cat===f.cat&&t.type==='exp'&&t.date.slice(0,7)===ym).map(t=>t.date).sort().pop();return {ym,d}}
+/* quota maturata: dopo un pagamento si riparte da zero il mese successivo; prima del primo pagamento conta il saldo iniziale */
+function fundBal(f){const lp=fundLastPay(f);if(lp){const from=addM(lp.ym,1);return fundQuota(f)*Math.max(0,ymDiff(from,curYm())+1)-fundSpent(f,from)}
+  const months=Math.max(0,ymDiff(f.start,curYm())+1);return (f.initial||0)+fundQuota(f)*months-fundSpent(f)}
 function fundStatus(f){const bal=fundBal(f),m=Number(curYm().slice(5));let n=f.due-m;if(n<0)n+=12;
-  if(n===0&&fundSpent(f,curYm())>=f.annual*.5)n=12; /* già pagata questo mese: si riparte per l'anno prossimo */
+  {const lp=fundLastPay(f),dy=addM(curYm(),n);if(lp&&ymDiff(lp.ym,dy)>=0&&ymDiff(lp.ym,dy)<=3)n+=12} /* già pagata per questa scadenza (anche in anticipo): si guarda a quella dell'anno dopo */
   const proj=bal+fundQuota(f)*n,short=Math.max(0,f.annual-proj),need=Math.ceil(Math.max(0,f.annual-bal)/Math.max(1,n));
-  return {bal,n,proj,short,need}}
+  return {bal,n,proj,short,need,lp:fundLastPay(f)}}
 const fundsReserved=()=>(S.settings?.funds||[]).reduce((s,f)=>s+Math.max(0,fundBal(f)),0);
 
 /* ================= debiti (F4) ================= */

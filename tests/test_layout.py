@@ -1,22 +1,57 @@
-"""Impaginazione: a 320 e 390 px nessun elemento esce dallo schermo e nessun testo viene tagliato."""
+"""Impaginazione a 320 pt (iPhone con «Zoom schermo»: testo più grande) e 390 pt.
+Per ogni schermata e ogni foglio: niente fuori dallo schermo, niente testo tagliato, niente elementi sovrapposti,
+nessuna etichetta che esce dal proprio pulsante. Le animazioni d'ingresso sono spente (si misura la posizione finale)."""
 import pytest
 from conftest import open_app, ana, iso
+from test_movimenti import SEED
 
-VIEWS = ['home', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agtodo', 'casa', 'cman', 'cute', 'crescita', 'coach', 'salute',
-         'pianoforte', 'chitarra', 'inglese', 'altro', 'xsic', 'xvoce']
+VIEWS = ['home', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agcal', 'agtodo', 'casa', 'cman', 'cute', 'cdom', 'cinv',
+         'crescita', 'coach', 'salute', 'pianoforte', 'chitarra', 'inglese', 'altro', 'xauto', 'opportunita', 'xconti', 'xver', 'xric',
+         'xcat', 'xdati', 'xsic', 'xprom', 'xvoce']
+SHEETS = [('nuovo movimento', "__t.openEntry()"), ('modifica movimento', "__t.openEntry(__t.S.tx.get('piz'))"),
+          ('movimento da Apple Pay', "__t.openEntry(null,{type:'exp',buf:'13,30',note:'Bar Centrale'})"),
+          ('giroconto', "__t.openEntry(null,{type:'giro'})"), ('dettagli aperti', "__t.openEntry(__t.S.tx.get('piz'));__t.S&&document.querySelector('[data-e=more]').click()"),
+          ('conto', "__t.openForm('acc',__t.S.settings.accounts[0].id)"), ('impegno', "__t.openForm('ev',null,{})"), ('attività', "__t.openForm('task',null,{})"),
+          ('accantonamento', "__t.openForm('fund','f1')"), ('bolletta', "__t.openForm('bill',null,{})"), ('manutenzione', "__t.openForm('maint',null,{})"),
+          ('utenza', "__t.openForm('util',null,{})"), ('scadenza', "__t.openForm('dl',null,{})")]
+
+
+def setup(app):
+    app.js(SEED); app.seed([ana(), {'_k': 'util', 'id': 'u1', 'kind': 'luce', 'name': 'Luce', 'provider': 'Fornitore Energia Elettrica SpA', 'unit': 'kWh', 'cat': 'casa'},
+                            {'_k': 'task', 'id': 't1', 'title': "Chiamare l'idraulico per la perdita sotto il lavello della cucina", 'due': iso(-2), 'area': 'casa'}])
+    app.js("(()=>{const S=__t.S;S.settings.funds=[{id:'f1',name:'Assicurazione auto',annual:50000,due:11,start:'2026-01',cat:'altro',initial:0}];__t.draw()})()")
 
 
 @pytest.mark.parametrize('width', [320, 390])
-def test_niente_fuori_schermo(browser, width):
-    app = open_app(browser, width=width, height=760)
-    app.seed([ana(), {'_k': 'util', 'id': 'u1', 'kind': 'luce', 'name': 'Luce', 'provider': 'Fornitore Energia Elettrica SpA', 'unit': 'kWh', 'cat': 'casa'},
-              {'_k': 'task', 'id': 't1', 'title': "Chiamare l'idraulico per la perdita sotto il lavello della cucina", 'due': iso(-2), 'area': 'casa'}])
+def test_schermate(browser, width):
+    app = open_app(browser, width=width, height=693 if width == 320 else 844); setup(app)
     bad = {}
     for v in VIEWS:
         app.go(v, 350)
-        o = app.overflow()
+        o = app.overflow() + app.overlap()
         if o:
             bad[v] = o
+    app.go('movimenti', 300)
+    for k in ['per', 'cat', 'acc', 'type', 'q']:
+        app.click(f'[data-act=mpick][data-v={k}]', 250)
+        o = app.overflow() + app.overlap()
+        if o:
+            bad['filtro ' + k] = o
+    assert not bad, bad
+    assert not app.errors, app.errors
+    app.ctx.close()
+
+
+@pytest.mark.parametrize('width', [320, 390])
+def test_fogli(browser, width):
+    app = open_app(browser, width=width, height=693 if width == 320 else 844); setup(app)
+    bad = {}
+    for name, js in SHEETS:
+        app.go('oggi', 200); app.pg.evaluate(js); app.pg.wait_for_timeout(350)
+        o = app.overflow() + app.overlap()
+        if o:
+            bad[name] = o
+        app.pg.evaluate("__t.closeSheet()"); app.pg.wait_for_timeout(250)
     assert not bad, bad
     assert not app.errors, app.errors
     app.ctx.close()
