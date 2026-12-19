@@ -1,8 +1,8 @@
 /* ================= archivio cifrato (V4) =================
    Sul server: tabella vault con righe {id opaco, k, iv, ct}. Tutto si cifra/decifra qui sul telefono. */
 const SET_ID='settings';
-const recOf=t=>({_k:'tx',id:t.id,date:t.date,amount:t.amount,type:t.type,cat:t.cat,acc:t.acc,note:t.note||'',avoid:!!t.avoid,rec:t.rec||null,ts:t.ts||Date.now()});
-const txOf=r=>({id:r.id,date:r.date,amount:Number(r.amount),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:r.ts||0});
+const recOf=t=>({_k:'tx',id:t.id,date:t.date,amount:t.amount,type:t.type,cat:t.cat,acc:t.acc,note:t.note||'',avoid:!!t.avoid,rec:t.rec||null,ts:t.ts||Date.now(),chk:t.chk||null});
+const txOf=r=>({id:r.id,date:r.date,amount:Number(r.amount),type:r.type,cat:r.cat,acc:r.acc,note:r.note||'',avoid:!!r.avoid,rec:r.rec||null,ts:r.ts||0,chk:r.chk||null});
 async function sealRow(obj,k){const id=await Vault.rid(k==='s'?SET_ID:obj.id),{iv,ct}=await Vault.seal(id,obj);return {user_id:S.uid,id,k,iv,ct,updated_at:new Date().toISOString()}}
 function dbFail(error,what){console.warn(what,error);
   if(error&&(error.code==='42501'||error.code==='PGRST301'||/JWT|aal|permission/i.test(error.message||''))){toast('Sessione scaduta: accedi di nuovo');route();return}

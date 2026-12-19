@@ -23,7 +23,7 @@ document.addEventListener('click',e=>{
     else if(act==='edit'){const t=S.tx.get(a.dataset.id);if(t)openEntry(t)}
     else if(act==='useavg'){const id=a.dataset.cat,val=Number(a.dataset.v);mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=Math.round(val/500)*500||val})}
     else if(act==='form'){const k=a.dataset.k,vv=a.dataset.v;openForm(k,a.dataset.id,vv?(k==='ev'?{date:vv}:k==='task'?{due:vv}:k==='dl'?{area:vv}:k==='bill'?{uid:vv}:{}):undefined)}
-    else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){S.mview='acc';S.macc=ac.id;S.mtype='all';S.mday=null;S.q='';go('movimenti')}else openForm('acc',a.dataset.id)}
+    else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){openMov({acc:ac.id,label:ac.name})}else openForm('acc',a.dataset.id)}
     else if(act==='export')exportCsv();
     else if(act==='factors')openFactors();
     else if(act==='logout')logout('local');
@@ -38,12 +38,8 @@ document.addEventListener('click',e=>{
     else if(act==='quick0'){quickList();quickSave(0)}
     else if(act==='zero'){const d=a.dataset.v;mutateSettings(st=>{st.zeroDays=[...(st.zeroDays||[]).filter(x=>x>=addDays(todayStr(),-60)),d]});toast('Segnato: nessuna spesa il '+dLabel(d).toLowerCase())}
     else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
-    else if(act==='mview'){S.mview=a.dataset.v;ls.set('mview',S.mview);draw()}
-    else if(act==='mtype'){S.mtype=a.dataset.v;draw()}
-    else if(act==='msearch'){S.msearch=!S.msearch;if(!S.msearch)S.q='';draw();if(S.msearch)setTimeout(()=>document.getElementById('q')?.focus(),30)}
-    else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;if(S.mday&&S.mview==='acc')S.mview='day';draw()}
-    else if(act==='mopen'){const k=a.dataset.v;S.mopen=(S.mopen||[]).includes(k)?S.mopen.filter(x=>x!==k):[...(S.mopen||[]),k];draw()}
-    else if(act==='macc'){S.macc=S.macc===a.dataset.v?null:a.dataset.v;draw()}
+    else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
+    else if(MOV_ACTS.has(act))movAct(act,a)
     else if(act==='dldone'){const id=a.dataset.v;const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return;const nx=nextDate(x.date,x.repeat);
       mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
     else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false})}
@@ -54,8 +50,8 @@ document.addEventListener('click',e=>{
     else if(act==='goalgiro'){const g=S.settings.goals.find(x=>x.id===a.dataset.id);if(g){const from=S.settings.accounts.find(x=>x.id!==g.acc&&kindOf(x)==='conto')||S.settings.accounts.find(x=>x.id!==g.acc);openEntry(null,{type:'giro',to:g.acc,acc:from?.id,note:g.name,buf:goalQuota(g)?toIn(goalQuota(g)).replace(/,00$/,''):''})}}
     else if(act==='dismiss'){const k=a.dataset.k,days=Number(a.dataset.v)||30;mutateSettings(st=>{st.dismiss=st.dismiss||{};st.dismiss[k]=addDays(todayStr(),days);for(const [kk,vv] of Object.entries(st.dismiss))if(vv<todayStr())delete st.dismiss[kk]});toast(days>30?'Nascosto per 90 giorni':'Segnato come fatto: se il problema resta, torna tra 30 giorni')}
     else if(act==='undismiss'){mutateSettings(st=>{st.dismiss={}})}
-    else if(act==='dcat'){S.mview='cat';S.mtype='exp';S.mday=null;S.q='';S.mopen=[a.dataset.v];go('movimenti');setTimeout(()=>{const el=document.querySelector(`[data-act=mopen][data-v="${a.dataset.v}"]`)||document.querySelector('#list .grp');el?.scrollIntoView({block:'start',behavior:'smooth'})},380)}
-    else if(act==='showdetr'){S.mtype='730';S.mview='day';S.mday=null;S.q='';go('movimenti')}
+    else if(act==='dcat'){const c=catById(a.dataset.v);openMov({cat:a.dataset.v,type:'exp',label:c.name+' · '+mLabel(S.ym).toLowerCase(),ym:S.ym})}
+    else if(act==='showdetr'){openMov({type:'730',per:'year',label:'spese detraibili'})}
     else if(act==='lockmin'){ls.set('lockMin',a.dataset.v);draw();toast('Impostazione salvata')}
     else if(act==='locknow'){lockNow()}
     else if(act==='biooff'){localStorage.removeItem(BIO);logEvent('faceid_off');draw();toast('Face ID disattivato su questo dispositivo. Puoi eliminare la chiave "Atlas" da Impostazioni → Password.')}
@@ -100,7 +96,7 @@ function quickSheet(){F=null;E=null;sheet.classList.remove('entry');sheet.innerH
 document.addEventListener('keydown',e=>{if(!ov.classList.contains('open'))return;if(e.key==='Escape'){closeSheet();return}
   if(E&&!/INPUT|SELECT/.test(document.activeElement?.tagName||'')){if(/^[0-9]$/.test(e.key))key(e.key);else if(e.key===','||e.key==='.')key(',');else if(e.key==='Backspace')key('⌫');else if(e.key==='Enter')saveEntry()}});
 main.addEventListener('keydown',e=>{if(e.target.id==='say'&&e.key==='Enter'){e.preventDefault();e.stopPropagation();sayGo()}if(e.target.id==='say2'&&e.key==='Enter'){e.preventDefault();e.stopPropagation();say2Go()}});
-main.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;document.getElementById('list').innerHTML=listHtml()}
+main.addEventListener('input',e=>{if(S.view==='movimenti'&&movInput(e))return;
   if(e.target.id==='code'&&e.target.value.replace(/\D/g,'').length===6)e.target.form?.requestSubmit()});
 main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('vrate',t.value);speak('Velocità aggiornata.');return}
   if(t.dataset.step){const [oid,sid]=t.dataset.step.split('|');const on=t.checked;t.blur();mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);const s2=o&&o.steps.find(x=>x.id===sid);if(s2)s2.done=on});return}

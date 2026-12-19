@@ -34,7 +34,7 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 7. spesa anomala: ultimi 7 giorni contro la media delle 8 settimane prima */
   {const from=addDays(t,-6),pf=addDays(t,-62),pt=addDays(t,-7),cur={},prev={};for(const x of S.tx.values()){if(x.type!=='exp'||isGiro(x))continue;if(x.date>=from&&x.date<=t)cur[x.cat]=(cur[x.cat]||0)+x.amount;else if(x.date>=pf&&x.date<=pt)prev[x.cat]=(prev[x.cat]||0)+x.amount}
     for(const [c,v] of Object.entries(cur)){const avg=(prev[c]||0)/8;if(avg<500||v<avg*1.8||v-avg<3000)continue;const cn=catById(c).name;
-      out.push({key:'spend:'+c+':'+t.slice(0,8)+Math.floor(Number(t.slice(8))/7),area:'fin',ic:'coin',tone:'warn',p:2,t:`${cn}: ${eur0(v)} in 7 giorni`,s:`È ${(Math.round(v/avg*10)/10).toLocaleString('it-IT')} volte una settimana normale (${eur0(avg)}).`,acts:[['Vedi i movimenti',{do:'go',view:'movimenti'}],['Era previsto',{do:'mute',days:7}]]})}}
+      out.push({key:'spend:'+c+':'+t.slice(0,8)+Math.floor(Number(t.slice(8))/7),area:'fin',ic:'coin',tone:'warn',p:2,t:`${cn}: ${eur0(v)} in 7 giorni`,s:`È ${(Math.round(v/avg*10)/10).toLocaleString('it-IT')} volte una settimana normale (${eur0(avg)}).`,acts:[['Vedi i movimenti',{do:'mov',cat:c,per:'d7',type:'exp',label:cn+' · ultimi 7 giorni'}],['Era previsto',{do:'mute',days:7}]]})}}
   /* 8. scadenza con importo entro 5 giorni: quanto hai sui conti */
   {const TA=trueAvailable();for(const x of S.settings.deadlines||[]){if(!x.amount)continue;const n=daysTo(x.date);if(n<0||n>5)continue;
     const ok=TA&&!TA.incomplete?TA.value>=x.amount:null;out.push({key:'dlm:'+x.id+':'+x.date,area:'fin',ic:'coin',tone:ok===false?'bad':'info',p:ok===false?0:3,t:`${x.name}: ${eur0(x.amount)} ${dayName(x.date)}`,s:ok===null?'Controlla che sul conto ci siano i soldi.':ok?'Ci sono abbastanza soldi liberi sui conti.':'Non hai abbastanza soldi liberi: sposta qualcosa o rimanda spese.',acts:[['Ok',{do:'mute',days:30}]]})}}
@@ -59,6 +59,7 @@ function brainList(){return memo('bl',brainList_)}
 function brainList_(){const d=brainRec().d||{},t=todayStr();return brainRules().filter(x=>!(d[x.key]&&d[x.key]>=t)).sort((a,b)=>a.p-b.p)}
 async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)return;const a=x.acts[i][1];
   const mute=async(days)=>{const r=brainRec(),d={...(r.d||{})};const t=todayStr();for(const k of Object.keys(d))if(d[k]<t)delete d[k];d[key]=addDays(t,days);await saveItems([{...r,d}])};
+  if(a.do==='mov'){openMov(a);return}
   if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
   if(a.do==='due'){const k=getItem(a.id);if(k&&await saveItems([{...k,due:a.date}]))calOffer('task-'+k.id,'Spostata a '+dayName(a.date));return}
   if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems([{...k,done:true,doneAt:todayStr()}]);toast('Fatta');return}

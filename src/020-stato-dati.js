@@ -1,7 +1,7 @@
 /* ================= stato ================= */
 const CFG=window.BUDGET_CONFIG||{};
 const sb=window.supabase&&CFG.url?window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
-const S={agDay:null,agYm:null,agDone:false,lastView:null,mview:(()=>{try{return localStorage.getItem('mview')||'cat'}catch(e){return 'cat'}})(),phase:'boot',view:'home',ym:curYm(),uid:null,settings:null,tx:new Map(),items:new Map(),byM:{},loadedFrom:null,q:'',fcat:'',auth:{mode:'login',msg:'',err:''},enroll:null};
+const S={agDay:null,agYm:null,agDone:false,lastView:null,phase:'boot',view:'home',ym:curYm(),uid:null,settings:null,tx:new Map(),items:new Map(),byM:{},loadedFrom:null,fcat:'',auth:{mode:'login',msg:'',err:''},enroll:null};
 const main=document.getElementById('main'),ov=document.getElementById('ov'),sheet=document.getElementById('sheet');
 
 /* ================= dati ================= */

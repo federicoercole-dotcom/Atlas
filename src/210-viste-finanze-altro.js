@@ -25,16 +25,6 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
    +`<section class="acts" aria-label="Azioni rapide"><button data-act="newexp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Spesa</button><button data-act="newgiro"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>Giroconto</button>${quick?`<button data-act="quick0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>${esc((quick.note||catById(quick.cat).name).slice(0,10))} ${eur0(quick.amount).replace(' €','')}</button>`:`<button data-act="newinc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Entrata</button>`}<button data-go="xconti"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Allinea saldo</button></section>`
    +weekPanel()+foldsBelow(st)},
 
-movimenti(){const st=stats(S.ym),mv=S.mview||'cat';
-  return monthNav('Movimenti')+offlineBanner()
-   +`<section class="msum"><div><span>Entrate</span><b class="num">${eur0(st.inc)}</b></div><div><span>Uscite</span><b class="num">${eur0(st.exp)}</b></div><div><span>Saldo</span><b class="num ${st.inc-st.exp>=0?'pos':''}">${eurS(Math.round((st.inc-st.exp)/100)*100).replace(',00','')}</b></div></section>`
-   +`<div class="seg3" role="tablist" aria-label="Vista">${[['cat','Categorie'],['day','Giorni'],['acc','Conti']].map(([k,l])=>`<button role="tab" aria-selected="${mv===k}" class="${mv===k?'on':''}" data-act="mview" data-v="${k}">${l}</button>`).join('')}</div>`
-   +calendarHtml(st)
-   +`<div class="mtools"><div class="chips scroll">${[['all','Tutto'],['exp','Uscite'],['inc','Entrate'],['giro','Giroconti'],['730','730']].map(([k,l])=>`<button class="chip ${(S.mtype||'all')===k?'on':''}" data-act="mtype" data-v="${k}">${l}</button>`).join('')}</div><button class="ib sm" data-act="msearch" aria-label="Cerca" aria-expanded="${!!S.msearch}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>`
-   +(S.msearch||S.q?`<div class="search"><input id="q" type="search" placeholder="Cerca negozio, nota, importo" value="${esc(S.q)}" autocomplete="off" aria-label="Cerca"></div>`:'')
-   +(S.mday?`<div class="alert info"><span>Solo il <b>${esc(dLabel(S.mday).toLowerCase())}</b> · <button class="lnk" data-act="mday" data-v="">mostra tutto il mese</button></span></div>`:'')
-   +`<div id="list">${listHtml()}</div>`},
-
 piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
   const recInc=s.recurring.filter(r=>r.type==='inc'&&!catById(r.cat).extra).reduce((a,r)=>a+r.amount,0);
   const curInc=st.inc-st.extraInc,ai=avg(cm,x=>x.inc-x.extraInc)||0,incP=recInc||curInc||ai,src=recInc?'ricorrenti':curInc?'incassate questo mese':'media 3 mesi';
@@ -42,7 +32,7 @@ piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
   const rows=budCats().map(c=>{const sp=st.byCat[c.id]||0,b=c.budget||0,a=cm.length?avg(cm,x=>x.byCat[c.id]||0):null;
     return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div>
     <input class="binput num" inputmode="decimal" data-bud="${c.id}" value="${toIn(b)}" placeholder="0,00" aria-label="Tetto ${esc(c.name)}">
-    <div class="rowmeta"><span class="num">Speso ${eur(sp)}${b?` · ${pct(sp,b)}%`:''} · ${c.need?'essenziale':'discrezionale'}</span>${a?`<button class="btn sm" data-act="useavg" data-cat="${c.id}" data-v="${a}">Media ${eur0(a)}</button>`:''}</div>
+    <div class="rowmeta"><button class="lnk num" data-act="dcat" data-v="${c.id}">Speso ${eur(sp)}${b?` · ${pct(sp,b)}%`:''} · ${c.need?'essenziale':'discrezionale'}</button>${a?`<button class="btn sm" data-act="useavg" data-cat="${c.id}" data-v="${a}">Media ${eur0(a)}</button>`:''}</div>
     ${b?`<div class="bar"><div class="${barCls(sp,b)}" style="width:${Math.min(100,sp/b*100).toFixed(1)}%"></div></div>`:''}</div>`}).join('');
   const funds=s.funds.map(f=>{const x=fundStatus(f);const okp=Math.min(100,Math.max(0,x.bal/f.annual*100));
     return `<div class="goal"><div class="gh"><span>${esc(f.name)}</span><span class="num">${eur0(x.bal)} / ${eur0(f.annual)}</span></div>
@@ -152,20 +142,4 @@ xsic(){const c=S.settings.secChecks||{},last=ls.get('lastExport'),expOk=!!last&&
    <li><b>Account Supabase inaccessibile</b>: recupera prima l'account Supabase con il suo processo di recupero; senza quello nessuno, nemmeno tu, può leggere i dati.</li>
    <li>In ogni caso, dopo il ripristino cambia la password ed esporta un CSV.</li></ol></details>`}
 };
-
-function mFilter(){const q=S.q.trim().toLowerCase(),mt=S.mtype||'all',dset=new Set(S.settings.detr||[]);
-  return (S.byM[S.ym]||[]).filter(t=>(!S.mday||t.date===S.mday)&&(mt==='all'||mt==='exp'&&t.type==='exp'&&!isGiro(t)||mt==='inc'&&t.type==='inc'&&!isGiro(t)||mt==='giro'&&isGiro(t)||mt==='730'&&dset.has(t.id))
-    &&(!q||(t.note||'').toLowerCase().includes(q)||catById(t.cat).name.toLowerCase().includes(q)||accName(t.acc).toLowerCase().includes(q)||(t.amount/100).toFixed(2).replace('.',',').includes(q.replace('.',','))))}
-function listHtml(){const mv=S.mview||'cat',all=mFilter();
-  if(!all.length)return `<p class="empty">${(S.byM[S.ym]||[]).length?'Nessun movimento con questi filtri.':'Nessun movimento in '+mLabel(S.ym).toLowerCase()+'.'}</p>`;
-  if(mv==='acc'){return S.settings.accounts.map(a=>{const l=all.filter(t=>t.acc===a.id).sort((x,y)=>y.date.localeCompare(x.date)||y.ts-x.ts);if(!l.length&&S.macc!==a.id)return '';const b=balanceOf(a),open=S.macc===a.id,net=l.reduce((s,t)=>s+(t.type==='inc'?t.amount:-t.amount),0);
-      return `<section class="panel grp"><button class="gh2" data-act="macc" data-v="${a.id}" aria-expanded="${open}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span class="gn"><b>${esc(a.name)}</b><small>${l.length} ${plur(l.length,'movimento','movimenti')} · ${eurS(net)} nel mese</small></span><b class="num">${b===null?'—':eur(b)}</b><svg aria-hidden="true" class="chev" viewBox="0 0 24 24"><path d="${open?'M6 15l6-6 6 6':'M6 9l6 6 6-6'}"/></svg></button>${open?l.map(t=>txRow(t,true)).join('')||'<p class="empty">Nessun movimento questo mese.</p>':''}</section>`}).join('')}
-  if(mv==='cat'){const g={};for(const t of all){const k=isGiro(t)?GIRO:t.cat;if(isGiro(t)&&!shown(t))continue;(g[k]=g[k]||[]).push(t)}
-    const tot=Object.values(g).flat().filter(t=>t.type!=='inc').reduce((s,t)=>s+t.amount,0)||1;
-    return Object.entries(g).map(([k,l])=>({k,l,v:l.reduce((s,t)=>s+t.amount,0),inc:l[0].type==='inc'&&!isGiro(l[0])})).sort((a,b)=>(a.inc-b.inc)||b.v-a.v).map(({k,l,v,inc})=>{const c=catById(k),open=(S.mopen||[]).includes(k),p=inc?null:pct(v,tot);
-      return `<section class="panel grp"><button class="gh2" data-act="mopen" data-v="${esc(k)}" aria-expanded="${open}"><span class="dot" style="background:${c.color}"></span><span class="gn"><b>${esc(c.name)}</b><small>${l.length} ${l.length===1?'movimento':'movimenti'}${inc?' · entrate':''}</small></span><b class="num ${inc?'inc':''}">${inc?'+':''}${eur(v)}</b><svg aria-hidden="true" class="chev" viewBox="0 0 24 24"><path d="${open?'M6 15l6-6 6 6':'M6 9l6 6 6-6'}"/></svg></button>
-       ${p!==null?`<div class="gbar"><div style="width:${p}%;background:${c.color}"></div><span class="num">${p}%</span></div>`:''}${open?`<div class="gl">${l.sort((x,y)=>y.date.localeCompare(x.date)||y.ts-x.ts).map(t=>txRow(t)).join('')}</div>`:''}</section>`}).join('')}
-  const l=all.filter(shown).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts),g={};for(const t of l)(g[t.date]=g[t.date]||[]).push(t);
-  return `<section class="panel daylist">`+Object.keys(g).map(d=>{const net=g[d].reduce((s,t)=>s+(isGiro(t)?0:t.type==='inc'?t.amount:-t.amount),0);
-    return `<div class="dh"><span>${dLabel(d)}</span><span class="num">${eurS(net)}</span></div>${g[d].map(t=>txRow(t)).join('')}`}).join('')+`</section>`}
 
