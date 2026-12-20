@@ -40,6 +40,7 @@ document.addEventListener('click',e=>{
     else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
     else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
     else if(MOV_ACTS.has(act))movAct(act,a)
+    else if(TEO_ACTS.has(act))teoAct(act,a)
     else if(act==='dldone'){const id=a.dataset.v;const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return;const nx=nextDate(x.date,x.repeat);
       mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
     else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false})}

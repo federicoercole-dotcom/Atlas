@@ -2,7 +2,7 @@
    Percorso a tappe, sessioni brevi, esercizi misti, errori che tornano in fondo, ripasso dilazionato (Leitner),
    serie di giorni, punti ed obiettivo giornaliero. Tutto sul telefono; i progressi nel record cifrato 'duo'. */
 const DUO_INT=[0,1,2,4,8,16,32];
-const duoRec=()=>{const r=itemsOf('duo')[0];return {_k:'duo',id:'duo',xp:0,days:{},srs:{},sk:{},goal:20,...(r||{})}};
+const duoRec=()=>{const r=itemsOf('duo')[0];return {_k:'duo',id:'duo',xp:0,days:{},srs:{},sk:{},seen:{},goal:20,...(r||{})}};
 const duoSkills=()=>(GR.edu.inglese&&GR.edu.inglese.duo&&GR.edu.inglese.duo.skills)||[];
 const tokEn=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
 const tokIt=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
@@ -14,21 +14,39 @@ function duoItems(sk){return [...sk.sents.map((x,i)=>({id:sk.id+':s'+i,kind:'s',
 function duoDue(r){const t=todayStr(),out=[];duoSkills().forEach((sk,i)=>{if(!duoUnlocked(i,r))return;for(const it of duoItems(sk)){const s=r.srs[it.id];if(s&&s.due<=t)out.push(it)}});return out}
 function duoDistract(lang,not,n){const pool=[];for(const sk of duoSkills())for(const x of sk.sents)pool.push(...(lang==='en'?tokEn(nmF(x[0])):tokIt(nmF(x[1]))));const bad=new Set(not.map(w=>nrm(w)));const out=[];for(let k=0;k<200&&out.length<n;k++){const w=pool[Math.floor(Math.random()*pool.length)];if(!bad.has(nrm(w))&&!out.some(o=>nrm(o)===nrm(w)))out.push(w)}return out}
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-function duoMake(item,r){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en)).slice(0,3);return Math.random()<.5?{type:'choice',q:`Come si dice «${item.it}»?`,o:shuffle([item.en,...others.map(o=>o[0])]),ans:item.en,say:item.en,item}:{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}}
-  const seen=r.srs[item.id],roll=Math.random(),types=['tiles_en','tiles_en','tiles_it','listen'];if(SR&&seen)types.push('speak');if(seen&&tokEn(item.en).length<=6)types.push('type');
-  const ty=seen?types[Math.floor(roll*types.length)]:(roll<.6?'tiles_en':'tiles_it');
-  if(ty==='tiles_en'||ty==='listen'){const tg=tokEn(item.en);return {type:ty,q:ty==='listen'?'Ascolta e componi la frase':'Traduci in inglese',prompt:ty==='listen'?'':item.it,bank:shuffle([...tg,...duoDistract('en',tg,3)]),target:tg,say:item.en,item}}
+/* V14 · livelli veri: 1 riconoscere (capire l'inglese), 2 produrre con aiuto (comporre, ascoltare), 3 produrre libero (scrivere, parlare).
+   Dentro una tappa le frasi non si ripetono finché non le hai viste tutte (r.seen). */
+const DUO_LV=[{s:6,w:3},{s:6,w:2},{s:6,w:2}];
+function duoMake(item,r,lv){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
+  if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en&&w[1]!==item.it)).slice(0,3);
+    return L===0?{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}
+      :L===2&&tokEn(item.en).length<=3?{type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item}
+      :{type:'choice',q:`Come si dice «${item.it}»?`,o:shuffle([item.en,...others.map(o=>o[0])]),ans:item.en,say:item.en,item}}
+  let ty;
+  if(L===0)ty=pick(['tiles_it','tiles_it','mean']);
+  else if(L===1)ty=pick(['tiles_en','tiles_en','listen']);
+  else{const t=['listen'];if(tokEn(item.en).length<=8)t.push('type','type');if(SR)t.push('speak');if(t.length<2)t.push('tiles_en');ty=pick(t)}
+  if(ty==='mean'){const others=shuffle(duoItems(item.sk).filter(x=>x.kind==='s'&&x.id!==item.id)).slice(0,3).map(x=>x.it);
+    return {type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others]),ans:item.it,say:item.en,item}}
+  if(ty==='tiles_en'||ty==='listen'){const tg=tokEn(item.en);return {type:ty,q:ty==='listen'?'Ascolta e componi la frase':'Traduci in inglese',prompt:ty==='listen'?'':item.it,bank:shuffle([...tg,...duoDistract('en',tg,L>=1?4:3)]),target:tg,say:item.en,item}}
   if(ty==='tiles_it'){const tg=tokIt(item.it);return {type:ty,q:'Traduci in italiano',prompt:item.en,bank:shuffle([...tg,...duoDistract('it',tg,3)]),target:tg,say:item.en,item}}
   if(ty==='type')return {type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item};
   return {type:'speak',q:'Leggi ad alta voce',prompt:item.en,target:tokEn(item.en),say:item.en,item}}
-function duoPairs(sk){const w=shuffle(sk.words).slice(0,5);return {type:'pairs',q:'Abbina le coppie',left:shuffle(w.map(x=>x[0])),right:shuffle(w.map(x=>x[1])),map:Object.fromEntries(w.map(x=>[x[0],x[1]])),done:{},item:null}}
-function duoGrammar(sk){const L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===sk.lesson);if(!L)return null;const q=L.check[Math.floor(Math.random()*L.check.length)];return q.o?{type:'choice',q:q.q,o:q.o,ans:q.o[q.a],item:null}:{type:'fill',q:q.q,fill:q.fill,item:null}}
-function duoSession(skillIdx,review){const r=duoRec(),ex=[];
+function duoPairs(sk,avoid){const pool=sk.words.filter(w=>!avoid||!avoid.has(w[0])),w=shuffle(pool.length>=4?pool:sk.words).slice(0,5);return {type:'pairs',q:'Abbina le coppie',left:shuffle(w.map(x=>x[0])),right:shuffle(w.map(x=>x[1])),map:Object.fromEntries(w.map(x=>[x[0],x[1]])),done:{},item:null}}
+/* domande di grammatica della tappa: quelle della lezione di Emma + quelle aggiunte (sk.gram) */
+function duoGram(sk){const L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===sk.lesson);return [...(L?L.check:[]),...(sk.gram||[])].map((q,i)=>({...q,gid:'g:'+sk.id+':'+i}))}
+function duoGramEx(q){return q.o?{type:'choice',q:q.q,o:q.o,ans:q.o[q.a],item:null,gid:q.gid}:{type:'fill',q:q.q,fill:q.fill,item:null,gid:q.gid}}
+/* sceglie n elementi non ancora visti nella tappa; finiti tutti, il giro ricomincia */
+function duoFresh(list,seen,n){const a=shuffle(list.filter(x=>!seen.has(x.id||x.gid))),b=shuffle(list.filter(x=>seen.has(x.id||x.gid)));return [...a,...b].slice(0,n)}
+function duoSession(skillIdx,review){const r=duoRec(),ex=[],used=[];
   if(review){const due=shuffle(duoDue(r)).slice(0,10);if(!due.length)return null;due.forEach(it=>ex.push(duoMake(it,r)))}
-  else{const sk=duoSkills()[skillIdx],items=duoItems(sk),fresh=items.filter(it=>!r.srs[it.id]&&it.kind==='s').slice(0,3),known=shuffle(items.filter(it=>r.srs[it.id]||it.kind==='w')).slice(0,4),due=shuffle(duoDue(r).filter(it=>it.sk.id!==sk.id)).slice(0,2);
-    [...fresh,...known,...due].forEach(it=>ex.push(duoMake(it,r)));ex.splice(2,0,duoPairs(sk));const g=duoGrammar(sk);if(g)ex.push(g)}
-  return {skill:skillIdx,review:!!review,ex:shuffle(ex.slice(1)).length?[ex[0],...shuffle(ex.slice(1))]:ex,i:0,ok:0,ko:0,res:{},fb:null,pick:[],t0:Date.now()}}
+  else{const sk=duoSkills()[skillIdx],n=r.sk[sk.id]||0,lv=n>=3?Math.floor(Math.random()*3):n,cfg=DUO_LV[lv],seen=new Set((r.seen||{})[sk.id]||[]),items=duoItems(sk);
+    const S1=duoFresh(items.filter(x=>x.kind==='s'),seen,cfg.s),W1=duoFresh(items.filter(x=>x.kind==='w'),seen,cfg.w),G=duoFresh(duoGram(sk),seen,lv===0?1:2);
+    [...S1,...W1].forEach(it=>{ex.push(duoMake(it,r,lv));used.push(it.id)});G.forEach(q=>{ex.push(duoGramEx(q));used.push(q.gid)});
+    const due=shuffle(duoDue(r).filter(it=>it.sk.id!==sk.id)).slice(0,1);due.forEach(it=>ex.push(duoMake(it,r)));
+    ex.splice(2,0,duoPairs(sk,new Set(W1.map(w=>w.en))));
+    return {skill:skillIdx,review:false,lv,used,ex:[ex[0],...shuffle(ex.slice(1))],i:0,ok:0,ko:0,res:{},fb:null,pick:[],t0:Date.now()}}
+  return {skill:skillIdx,review:!!review,used,ex,i:0,ok:0,ko:0,res:{},fb:null,pick:[],t0:Date.now()}}
 function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return tnorm(pick)===tnorm(e.target)}
   if(e.type==='tiles_it'){const a=tnorm(pick),t=tnorm(e.target);if(a===t)return true;if(PRON.includes(nrm(e.target[0]))&&a===tnorm(e.target.slice(1)))return true;return false}
   if(e.type==='type')return tnorm(tokEn(text||''))===tnorm(e.target);
@@ -45,8 +63,8 @@ function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days
       <b>${esc(s.t)}</b>${now?`<em>${n?'Livello '+(n+1)+' di 3':'Inizia qui'}</em>`:''}</div>`}).join('')}</div>
   <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`}
 function duoSkillSheet(i){const r=duoRec(),s=duoSkills()[i],n=r.sk[s.id]||0,L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===s.lesson);
-  return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3. Ogni sessione dura circa 5 minuti.`}</p></div></div>
-   <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}">Teoria: ${esc(L.t)}</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
+  return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3: ${['capire le frasi in inglese','comporle e riconoscerle ascoltando','scriverle e dirle da solo'][n]}. Ogni sessione dura circa 5 minuti e non ripete le frasi già viste.`}</p></div></div>
+   <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}" aria-label="Teoria: ${esc(L.t)}">Rivedi la teoria</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
 function duoExHtml(){const D=S.duo,e=D.ex[D.i],n=D.ex.length,fb=D.fb;let body='';
   const spk=e.say&&e.type!=='speak'?`<button class="spk" data-g="en" data-v="${esc(e.say)}" aria-label="Ascolta">${ico('vol')}</button>`:'';
   if(e.type==='tiles_en'||e.type==='tiles_it'||e.type==='listen'){const used=new Set(D.pick.map(p=>p.i));
@@ -93,6 +111,7 @@ function duoGrade(ok,sol){const D=S.duo,e=D.ex[D.i];D.fb={ok,sol};if(ok){D.ok++;
   if(e.say&&ok)setTimeout(()=>speakEn(e.say),150);draw()}
 async function duoFinish(){const D=S.duo,r=duoRec(),t=todayStr(),srs={...r.srs};
   for(const [id,ok] of Object.entries(D.res)){const s=srs[id]||{b:0};const b=ok?Math.min(DUO_INT.length-1,(s.b||0)+1):1;srs[id]={b,due:addDays(t,DUO_INT[b]||1)}}
-  const xp=10+(D.ko?0:5);D.xp=xp;const sk={...r.sk};if(!D.review){const id=duoSkills()[D.skill].id;sk[id]=(sk[id]||0)+1}
-  S.duoEnd=true;S.quiet=true;await saveItems([{...r,xp:(r.xp||0)+xp,days:{...r.days,[t]:(r.days[t]||0)+xp},srs,sk}]);S.quiet=false;scrollTo(0,0)}
+  const xp=10+(D.ko?0:5);D.xp=xp;const sk={...r.sk},seen={...(r.seen||{})};if(!D.review){const S0=duoSkills()[D.skill],id=S0.id;sk[id]=(sk[id]||0)+1;
+    const all=duoItems(S0).length+duoGram(S0).length,cur=new Set([...(seen[id]||[]),...(D.used||[])]);seen[id]=cur.size>=all?[...(D.used||[])]:[...cur]}
+  S.duoEnd=true;S.quiet=true;await saveItems([{...r,xp:(r.xp||0)+xp,days:{...r.days,[t]:(r.days[t]||0)+xp},srs,sk,seen}]);S.quiet=false;scrollTo(0,0)}
 

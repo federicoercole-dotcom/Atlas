@@ -27,6 +27,8 @@ Circa 5 minuti. Un test rosso significa che una modifica ha rotto qualcosa che p
 | `test_layout.py` | a 390 pt e, per margine, a 320 pt, in ogni schermata, filtro e foglio: niente fuori schermo, testo tagliato, sovrapposizioni, etichette che escono dal pulsante |
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_conti.py` | saldo, allineamento con movimenti in attesa, verifica conto |
+| `test_inglese.py` | tre livelli diversi, nessuna frase ripetuta nella tappa |
+| `test_teoria.py` | scale e accordi giusti, ogni generatore valido su 300 domande, sessione completa e sblocco |
 | `test_accantonamenti.py` | dopo il pagamento la quota riparte da zero |
 
 ## Come funziona l'aggancio
