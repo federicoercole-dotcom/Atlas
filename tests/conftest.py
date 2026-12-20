@@ -5,6 +5,7 @@ tests/mock-supabase.js (un archivio in memoria che rispetta RLS e aal2) e apre l
 Nessun dato reale: solo dati inventati. Avvio: `pip install pytest playwright && playwright install chromium && pytest tests`.
 """
 import json, os, re, datetime, pytest
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -124,8 +125,14 @@ def app(browser):
     a.ctx.close()
 
 
+def today():
+    # la data di Atlas è quella italiana (il browser dei test usa Europe/Rome), non quella del server dei test (UTC):
+    # tra mezzanotte e l'una in Italia le due date sono diverse
+    return datetime.datetime.now(ZoneInfo('Europe/Rome')).date()
+
+
 def iso(days=0):
-    return (datetime.date.today() + datetime.timedelta(days=days)).isoformat()
+    return (today() + datetime.timedelta(days=days)).isoformat()
 
 
 def ana(**kw):
