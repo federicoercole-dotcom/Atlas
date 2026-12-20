@@ -20,5 +20,5 @@ Tutti i moduli condividono lo stesso spazio di nomi (stato `S`, `draw()`, `esc()
 | 210, 212, 215, 240 | viste di Finanze e Altro, Movimenti (lista con filtri e collegamenti `openMov`), verifica di un conto, consulente finanziario |
 | 220–230 | opportunità, assistente locale |
 | 270–290 | CSV, avvisi, gestore unico dei tocchi, blocco automatico, aggiornamenti, service worker |
-| 300–370 | Crescita: coach, salute, panoramica Oggi, corsi, inglese |
+| 300–370 | Crescita: coach, salute, panoramica Oggi, corsi, inglese (livelli veri, frasi senza ripetizioni), teoria musicale (365: esercizi generati e suoni) |
 | 380 | avvio |

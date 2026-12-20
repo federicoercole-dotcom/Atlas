@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOCK = open(os.path.join(ROOT, 'tests', 'mock-supabase.js')).read()
 PASS = 'gatto lampada ottobre fiume'
 # funzioni interne esposte ai test (solo nei test: in produzione non esistono)
-HOOKS = ('fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
+HOOKS = ('TGEN,tScale,tTriad,tSev,tN,tD,tList,teoQuestions,teoRec,duoSession,duoFinish,fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
          'trueAvailable,spendToday,spendParts,calEntries,billsOpen,casaPay,parseBill,utilCost,casaCosts,casaAgenda,AREA_SAY,'
          'fitP,curEx,fitCycle,nutTargets,nutState,dayLog,readiness,parseHealth,creBrief,creData,shortDate,eur0,eur,syncDelta,lockNow,runCards,balanceOf,ccInfo,briefing,'
          'duoRec,eduRec,stepsGoal,fitNextLetter,fitSession,coachNotes')
@@ -31,7 +31,7 @@ OVERLAP = """()=>{scrollTo(0,0);const sh=document.getElementById('sheet'),root=s
    if(cs.overflowX!=='visible'||cs.overflowY!=='visible'){const q=p.getBoundingClientRect();x1=Math.max(x1,q.left);y1=Math.max(y1,q.top);x2=Math.min(x2,q.right);y2=Math.min(y2,q.bottom)}}
    x1=Math.max(x1,0);y1=Math.max(y1,0);x2=Math.min(x2,innerWidth);y2=Math.min(y2,innerHeight);return x2-x1>1&&y2-y1>1?[x1,y1,x2,y2]:null};
  const skip=el=>el.closest('svg,[aria-hidden=true],.crecore,.hx-arcs,nav,.ticks')||(el.closest('details:not([open])')&&!el.closest('summary'))||getComputedStyle(el).visibility==='hidden';
- const atoms=[...root.querySelectorAll('button,input,select,textarea,a,label.check,h1,h2,h3,p,b,em,small,.t1,.t2,.am,.num,.chip,.kick')].filter(el=>!skip(el)&&!el.parentElement.closest('button,label.check,.chip'));
+ const atoms=[...root.querySelectorAll('button,input,select,textarea,a,label.check,h1,h2,h3,p,b,em,small,.t1,.t2,.am,.num,.chip,.kick')].filter(el=>!skip(el)&&!el.parentElement.closest('button,label.check,.chip')&&el.getClientRects().length<=1); /* testo che va a capo dentro un paragrafo: più riquadri, non è una sovrapposizione */
  const R=atoms.map(el=>[el,vis(el)]).filter(x=>x[1]),out=[];
  for(let i=0;i<R.length;i++)for(let j=i+1;j<R.length;j++){const [a,ra]=R[i],[b,rb]=R[j];if(a.contains(b)||b.contains(a))continue;
    const w=Math.min(ra[2],rb[2])-Math.max(ra[0],rb[0]),h=Math.min(ra[3],rb[3])-Math.max(ra[1],rb[1]);
