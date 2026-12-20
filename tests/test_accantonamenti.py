@@ -1,9 +1,10 @@
 """Accantonamenti: dopo il pagamento la quota maturata riparte da zero dal mese successivo (date relative a oggi)."""
 import datetime
+from conftest import today
 
 SET = """(d)=>{const S=__t.S,acc=S.settings.accounts[0].id;S.settings.funds=[{id:'f1',name:'Assicurazione auto',annual:50000,due:d.due,start:d.start,cat:'altro',initial:d.initial}];
   for(const [id,date,amount] of d.tx)S.tx.set(id,{id,date,amount,type:'exp',cat:'altro',acc,note:id,avoid:false,rec:null,ts:1});__t.reindex();return __t.fundStatus(S.settings.funds[0])}"""
-T = datetime.date.today()
+T = today()
 
 
 def ym(n):  # mese a n mesi da oggi
