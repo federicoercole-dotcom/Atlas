@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOCK = open(os.path.join(ROOT, 'tests', 'mock-supabase.js')).read()
 PASS = 'gatto lampada ottobre fiume'
 # funzioni interne esposte ai test (solo nei test: in produzione non esistono)
-HOOKS = ('TGEN,tScale,tTriad,tSev,tN,tD,tList,teoQuestions,teoRec,duoSession,duoFinish,fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
+HOOKS = ('duoCheck,duoItems,TGEN,tScale,tTriad,tSev,tN,tD,tList,teoQuestions,teoRec,duoSession,duoFinish,fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
          'trueAvailable,spendToday,spendParts,calEntries,billsOpen,casaPay,parseBill,utilCost,casaCosts,casaAgenda,AREA_SAY,'
          'fitP,curEx,fitCycle,nutTargets,nutState,dayLog,readiness,parseHealth,creBrief,creData,shortDate,eur0,eur,syncDelta,lockNow,runCards,balanceOf,ccInfo,briefing,'
          'duoRec,eduRec,stepsGoal,fitNextLetter,fitSession,coachNotes')

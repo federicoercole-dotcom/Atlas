@@ -6,18 +6,22 @@ const duoRec=()=>{const r=itemsOf('duo')[0];return {_k:'duo',id:'duo',xp:0,days:
 const duoSkills=()=>(GR.edu.inglese&&GR.edu.inglese.duo&&GR.edu.inglese.duo.skills)||[];
 const tokEn=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
 const tokIt=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
-const tnorm=a=>a.map(w=>nrm(w)).join(' ');
+/* forme contratte e piene valgono uguale: don't = do not, I'm = I am, it's = it is… */
+const CONTR={"don't":'do not',"doesn't":'does not',"isn't":'is not',"aren't":'are not',"i'm":'i am',"you're":'you are',"he's":'he is',"she's":'she is',"it's":'it is',"we're":'we are',"they're":'they are',"can't":'cannot',"what's":'what is',"that's":'that is'};
+const tnorm=a=>a.map(w=>{const k=String(w).toLowerCase().replace(/[’`]/g,"'");return CONTR[k]||nrm(w)}).join(' ');
+/* sicurezza: su iPhone il riconoscimento vocale nelle app aggiunte alla Home può bloccarsi senza mai rispondere */
+const duoSR=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;return SR&&navigator.standalone!==true?SR:null};
 const PRON=['io','tu','lui','lei','noi','voi','loro'];
 function duoStreak(r){let n=0,d=todayStr();if(!(r.days[d]>0))d=addDays(d,-1);while(r.days[d]>0){n++;d=addDays(d,-1)}return n}
 function duoUnlocked(i,r){if(i===0)return true;const prev=duoSkills()[i-1];return (r.sk[prev.id]||0)>=3}
-function duoItems(sk){return [...sk.sents.map((x,i)=>({id:sk.id+':s'+i,kind:'s',en:nmF(x[0]),it:nmF(x[1]),sk})),...sk.words.map((x,i)=>({id:sk.id+':w'+i,kind:'w',en:x[0],it:x[1],sk}))]}
+function duoItems(sk){return [...sk.sents.map((x,i)=>({id:sk.id+':s'+i,kind:'s',en:nmF(x[0]),it:nmF(x[1]),alt:(x[2]||[]).map(nmF),sk})),...sk.words.map((x,i)=>({id:sk.id+':w'+i,kind:'w',en:x[0],it:x[1],sk}))]}
 function duoDue(r){const t=todayStr(),out=[];duoSkills().forEach((sk,i)=>{if(!duoUnlocked(i,r))return;for(const it of duoItems(sk)){const s=r.srs[it.id];if(s&&s.due<=t)out.push(it)}});return out}
 function duoDistract(lang,not,n){const pool=[];for(const sk of duoSkills())for(const x of sk.sents)pool.push(...(lang==='en'?tokEn(nmF(x[0])):tokIt(nmF(x[1]))));const bad=new Set(not.map(w=>nrm(w)));const out=[];for(let k=0;k<200&&out.length<n;k++){const w=pool[Math.floor(Math.random()*pool.length)];if(!bad.has(nrm(w))&&!out.some(o=>nrm(o)===nrm(w)))out.push(w)}return out}
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 /* V14 · livelli veri: 1 riconoscere (capire l'inglese), 2 produrre con aiuto (comporre, ascoltare), 3 produrre libero (scrivere, parlare).
    Dentro una tappa le frasi non si ripetono finché non le hai viste tutte (r.seen). */
 const DUO_LV=[{s:6,w:3},{s:6,w:2},{s:6,w:2}];
-function duoMake(item,r,lv){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
+function duoMake(item,r,lv){const SR=duoSR(),L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
   if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en&&w[1]!==item.it)).slice(0,3);
     return L===0?{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}
       :L===2&&tokEn(item.en).length<=3?{type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item}
@@ -49,7 +53,7 @@ function duoSession(skillIdx,review){const r=duoRec(),ex=[],used=[];
   return {skill:skillIdx,review:!!review,used,ex,i:0,ok:0,ko:0,res:{},fb:null,pick:[],t0:Date.now()}}
 function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return tnorm(pick)===tnorm(e.target)}
   if(e.type==='tiles_it'){const a=tnorm(pick),t=tnorm(e.target);if(a===t)return true;if(PRON.includes(nrm(e.target[0]))&&a===tnorm(e.target.slice(1)))return true;return false}
-  if(e.type==='type')return tnorm(tokEn(text||''))===tnorm(e.target);
+  if(e.type==='type'){const a=tnorm(tokEn(text||''));return a===tnorm(e.target)||(e.item&&e.item.alt||[]).some(x=>a===tnorm(tokEn(x)))}
   if(e.type==='fill')return fillOk({fill:e.fill},text);
   return false}
 /* ---------- viste ---------- */
@@ -84,20 +88,27 @@ function duoEndHtml(){const D=S.duo,r=duoRec(),acc=Math.round(D.ok/Math.max(1,D.
    <div class="tbub"><span class="tav big">E</span><div><em>Emma</em><p>${acc===100?'Perfect! Nessun errore.':acc>=80?'Great job! Gli errori li rivedremo nei prossimi giorni.':'Good effort. Le frasi sbagliate torneranno presto nel ripasso: è così che si impara.'}${(r.days[todayStr()]||0)>=r.goal?' Obiettivo di oggi raggiunto.':''}</p></div></div>
    <button class="save" data-g="duodone">Continua</button></div>`}
 /* ---------- azioni ---------- */
+/* microfono: un solo riconoscimento alla volta, che si ferma da solo dopo pochi secondi */
+let duoMic=null,duoMicT=null;const DUO_MIC_MS=8000;
+function duoMicStop(){clearTimeout(duoMicT);try{duoMic&&duoMic.abort()}catch(e){}duoMic=null}
 async function duoAct(g,v,el){const D=S.duo;
   if(g==='duosk'){S.duoSk=Number(v);draw();return}
   if(g==='duoskclose'){S.duoSk=null;draw();return}
   if(g==='duostart'||g==='duorev'){const s=duoSession(Number(v),g==='duorev');if(!s){toast('Niente da ripassare oggi');return}S.duo=s;S.duoSk=null;draw();scrollTo(0,0);return}
-  if(g==='duoquit'){if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
+  if(g==='duoquit'){duoMicStop();D&&(D.rec=false);if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
   if(!D)return;const e=D.ex[D.i];
   if(g==='dpick'){D.pick.push({i:Number(v)});draw();return}
   if(g==='dun'){D.pick.splice(Number(v),1);draw();return}
   if(g==='dsel'){D.sel=v;draw();return}
   if(g==='dpl'){D.pl=v;draw();return}
   if(g==='dpr'){if(!D.pl)return;if(e.map[D.pl]===v){e.done[D.pl]=v;D.pl=null;if(Object.keys(e.done).length===e.left.length){D.ok++;D.i++;D.fb=null}}else{D.ko++;D.pl=null;toast('Non è la coppia giusta')}draw();if(D.i>=D.ex.length)duoFinish();return}
-  if(g==='dspeak'){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){duoAct('dskip');return}const rc=new SR();rc.lang='en-US';rc.interimResults=false;D.rec=true;draw();
-    rc.onresult=ev=>{const heard=ev.results[0][0].transcript;D.heard=heard;const a=tokEn(heard).map(nrm),t=e.target.map(nrm),hit=t.filter(w=>a.includes(w)).length;const ok=hit/t.length>=0.7;D.rec=false;duoGrade(ok,e.prompt)};
-    rc.onerror=()=>{D.rec=false;toast('Non ti ho sentito: riprova o salta');draw()};rc.onend=()=>{if(D.rec){D.rec=false;draw()}};try{rc.start()}catch(err){D.rec=false;draw()}return}
+  if(g==='dspeak'){const SR=duoSR();if(!SR){duoAct('dskip');return}
+    if(D.rec){duoMicStop();D.rec=false;draw();return} /* secondo tocco: smetti di ascoltare */
+    const rc=new SR();duoMic=rc;rc.lang='en-US';rc.interimResults=false;D.rec=true;draw();
+    const done=()=>{clearTimeout(duoMicT);duoMic=null};
+    duoMicT=setTimeout(()=>{duoMicStop();if(D.rec){D.rec=false;toast('Non ti ho sentito: riprova, oppure «Non posso parlare ora»');draw()}},DUO_MIC_MS);
+    rc.onresult=ev=>{done();const heard=ev.results[0][0].transcript;D.heard=heard;const a=tokEn(heard).map(nrm),t=e.target.map(nrm),hit=t.filter(w=>a.includes(w)).length;const ok=hit/t.length>=0.7;D.rec=false;duoGrade(ok,e.prompt)};
+    rc.onerror=()=>{done();D.rec=false;toast('Non ti ho sentito: riprova o salta');draw()};rc.onend=()=>{done();if(D.rec){D.rec=false;draw()}};try{rc.start()}catch(err){done();D.rec=false;draw()}return}
   if(g==='dskip'){D.ex.splice(D.i,1,duoMake({...e.item},duoRec()));if(D.ex[D.i].type==='speak')D.ex[D.i]={...D.ex[D.i],type:'tiles_en',q:'Traduci in inglese',prompt:e.item.it,bank:shuffle([...e.target,...duoDistract('en',e.target,3)])};draw();return}
   if(g==='dcheck'){if(D.fb)return;let ok=false,sol='';
     if(['tiles_en','listen','tiles_it'].includes(e.type)){if(!D.pick.length){toast('Componi la frase');return}ok=duoCheck(e,D.pick.map(p=>e.bank[p.i]));sol=e.target.join(' ')}
