@@ -37,7 +37,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_conti.py` | saldo, allineamento con movimenti in attesa, verifica conto |
 | `test_inglese.py` | tre livelli diversi, nessuna frase ripetuta nella tappa |
-| `test_microfono.py` | il microfono della barra in Home non resta mai acceso: si ferma da solo, al secondo tocco, uscendo dalla Home; nell'app installata su iPhone passa alla tastiera |
+| `test_microfono.py` | il microfono della barra in Home non resta mai acceso: si ferma da solo, al secondo tocco, uscendo dalla Home, anche nell'app installata su iPhone |
 | `test_teoria.py` | scale e accordi giusti, ogni generatore valido su 300 domande, sessione completa e sblocco |
 | `test_accantonamenti.py` | dopo il pagamento la quota riparte da zero |
 

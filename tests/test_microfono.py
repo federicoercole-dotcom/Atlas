@@ -2,7 +2,7 @@
 import pytest
 
 # riconoscimento finto: non chiama mai nessuno da solo (come capita su iPhone); i test decidono quando «sente» qualcosa
-FINTO = """()=>{window.__r=[];window.SpeechRecognition=window.webkitSpeechRecognition=function(){__r.push(this);this.start=()=>{this.on=true};this.stop=()=>{this.stopped=true};this.abort=()=>{this.on=false}};
+FINTO = """()=>{window.__r=[];window.SpeechRecognition=window.webkitSpeechRecognition=function(){__r.push(this);this.start=()=>{this.on=true;window.__muto||this.onstart&&this.onstart()};this.stop=()=>{this.stopped=true};this.abort=()=>{this.on=false}};
   window.__di=(r,t,fin)=>{const x=[{transcript:t}];x.isFinal=fin;r.onresult&&r.onresult({results:[x]})}}"""
 ASCOLTA = "document.body.classList.contains('listening')"
 MIC = '[data-act=mic]'
@@ -58,9 +58,21 @@ def test_domanda_a_voce_funziona_ancora(casa):
     assert casa.js("__t.S.ans.text") and casa.js(ASCOLTA) is False
 
 
-def test_app_sulla_home_iphone_usa_la_tastiera(casa):
+def test_app_sulla_home_iphone_ascolta_e_si_libera(casa):
     casa.js("()=>{Object.defineProperty(navigator,'standalone',{value:true,configurable:true})}")
     tocca(casa)
-    assert casa.js("__r.length") == 0 and casa.js(ASCOLTA) is False
+    casa.js("__di(__r[0],'cosa ho domani?',true)")          # nell'app installata il microfono resta
+    assert casa.js("__t.S.ans.text")
+    casa.js("()=>{window.__muto=true}")                     # l'iPhone non dà nemmeno l'avvio
+    tocca(casa)
+    casa.pg.clock.run_for(12000)                            # potrebbe esserci la richiesta di permesso: ancora in attesa
+    assert casa.js(ASCOLTA) is True
+    casa.pg.clock.run_for(3500)
+    assert casa.js(ASCOLTA) is False and casa.js("__r[1].on") is False
     assert 'microfono della tastiera' in casa.toast()
-    assert casa.js("document.activeElement.id") == 'say2'
+
+
+def test_senza_riconoscimento_usa_la_tastiera(casa):
+    casa.js("()=>{window.SpeechRecognition=window.webkitSpeechRecognition=undefined}")
+    tocca(casa)
+    assert casa.js(ASCOLTA) is False and casa.js("document.activeElement.id") == 'say2'

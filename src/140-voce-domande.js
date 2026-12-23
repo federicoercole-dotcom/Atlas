@@ -80,19 +80,19 @@ function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(
   const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a.text);return}
   if(isQuestion(q)){const a2={text:'Non ho capito la domanda. Posso risponderti su agenda, spese, saldi, attività e scadenze. Prova così:',chips:HELP_CHIPS.slice(0,4)};showAns(a2);if(voice)speak('Non ho capito. Prova a chiedermelo in un altro modo.');return}
   showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?')}
-/* microfono, regole comuni a Home e inglese. Nell'app aggiunta alla schermata Home dell'iPhone il riconoscimento vocale
-   può accendersi e non rispondere mai (WebKit 225298 e 321436): lì non si usa, si passa al microfono della tastiera. */
-const voiceSR=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;return SR&&navigator.standalone!==true?SR:null};
-const MIC_MS=8000;let rec=null,recT=null,recEnding=false;
+/* microfono della barra: su iPhone il riconoscimento può accendersi e non rispondere mai (WebKit 321436), quindi ogni ascolto ha un limite.
+   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio. */
+const MIC_MS=8000,MIC_START_MS=15000;let rec=null,recT=null,recEnding=false;
 /* chiude subito, senza aspettare conferme: una risposta in ritardo di questo ascolto viene ignorata */
-function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
-function micStart(inputId){const SR=voiceSR(),field=()=>document.getElementById(inputId);
+function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
+function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
   if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');field()?.focus();return}
   if(rec){if(recEnding){micStop();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
     recEnding=true;clearTimeout(recT);recT=setTimeout(()=>micStop(),1500);try{rec.stop()}catch(e){micStop()}return}
-  const wait=()=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o usa il microfono della tastiera')},MIC_MS)};
-  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait();
-  rec.onresult=e=>{if(!recEnding)wait();let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
+  const wait=ms=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')},ms)};
+  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
+  rec.onstart=()=>{if(!recEnding)wait(MIC_MS)};
+  rec.onresult=e=>{if(!recEnding)wait(MIC_MS);let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
   rec.onerror=e=>{micStop();if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
   rec.onend=()=>micStop();try{rec.start()}catch(e){micStop()}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')micStop()});

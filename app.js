@@ -992,19 +992,19 @@ function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(
   const a=answer(q);if(a){showAns(a);if(voice||S.voiceReply)speak(a.text);return}
   if(isQuestion(q)){const a2={text:'Non ho capito la domanda. Posso risponderti su agenda, spese, saldi, attività e scadenze. Prova così:',chips:HELP_CHIPS.slice(0,4)};showAns(a2);if(voice)speak('Non ho capito. Prova a chiedermelo in un altro modo.');return}
   showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?')}
-/* microfono, regole comuni a Home e inglese. Nell'app aggiunta alla schermata Home dell'iPhone il riconoscimento vocale
-   può accendersi e non rispondere mai (WebKit 225298 e 321436): lì non si usa, si passa al microfono della tastiera. */
-const voiceSR=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;return SR&&navigator.standalone!==true?SR:null};
-const MIC_MS=8000;let rec=null,recT=null,recEnding=false;
+/* microfono della barra: su iPhone il riconoscimento può accendersi e non rispondere mai (WebKit 321436), quindi ogni ascolto ha un limite.
+   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio. */
+const MIC_MS=8000,MIC_START_MS=15000;let rec=null,recT=null,recEnding=false;
 /* chiude subito, senza aspettare conferme: una risposta in ritardo di questo ascolto viene ignorata */
-function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
-function micStart(inputId){const SR=voiceSR(),field=()=>document.getElementById(inputId);
+function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
+function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
   if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');field()?.focus();return}
   if(rec){if(recEnding){micStop();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
     recEnding=true;clearTimeout(recT);recT=setTimeout(()=>micStop(),1500);try{rec.stop()}catch(e){micStop()}return}
-  const wait=()=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o usa il microfono della tastiera')},MIC_MS)};
-  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait();
-  rec.onresult=e=>{if(!recEnding)wait();let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
+  const wait=ms=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')},ms)};
+  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
+  rec.onstart=()=>{if(!recEnding)wait(MIC_MS)};
+  rec.onresult=e=>{if(!recEnding)wait(MIC_MS);let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
   rec.onerror=e=>{micStop();if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
   rec.onend=()=>micStop();try{rec.start()}catch(e){micStop()}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')micStop()});
@@ -2952,6 +2952,8 @@ const tokIt=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
 /* forme contratte e piene valgono uguale: don't = do not, I'm = I am, it's = it is… */
 const CONTR={"don't":'do not',"doesn't":'does not',"isn't":'is not',"aren't":'are not',"i'm":'i am',"you're":'you are',"he's":'he is',"she's":'she is',"it's":'it is',"we're":'we are',"they're":'they are',"can't":'cannot',"what's":'what is',"that's":'that is'};
 const tnorm=a=>a.map(w=>{const k=String(w).toLowerCase().replace(/[’`]/g,"'");return CONTR[k]||nrm(w)}).join(' ');
+/* sicurezza: su iPhone il riconoscimento vocale nelle app aggiunte alla Home può bloccarsi senza mai rispondere */
+const duoSR=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;return SR&&navigator.standalone!==true?SR:null};
 const PRON=['io','tu','lui','lei','noi','voi','loro'];
 function duoStreak(r){let n=0,d=todayStr();if(!(r.days[d]>0))d=addDays(d,-1);while(r.days[d]>0){n++;d=addDays(d,-1)}return n}
 function duoUnlocked(i,r){if(i===0)return true;const prev=duoSkills()[i-1];return (r.sk[prev.id]||0)>=3}
@@ -2962,7 +2964,7 @@ const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math
 /* V14 · livelli veri: 1 riconoscere (capire l'inglese), 2 produrre con aiuto (comporre, ascoltare), 3 produrre libero (scrivere, parlare).
    Dentro una tappa le frasi non si ripetono finché non le hai viste tutte (r.seen). */
 const DUO_LV=[{s:6,w:3},{s:6,w:2},{s:6,w:2}];
-function duoMake(item,r,lv){const SR=voiceSR(),L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
+function duoMake(item,r,lv){const SR=duoSR(),L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
   if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en&&w[1]!==item.it)).slice(0,3);
     return L===0?{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}
       :L===2&&tokEn(item.en).length<=3?{type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item}
@@ -3043,7 +3045,7 @@ async function duoAct(g,v,el){const D=S.duo;
   if(g==='dsel'){D.sel=v;draw();return}
   if(g==='dpl'){D.pl=v;draw();return}
   if(g==='dpr'){if(!D.pl)return;if(e.map[D.pl]===v){e.done[D.pl]=v;D.pl=null;if(Object.keys(e.done).length===e.left.length){D.ok++;D.i++;D.fb=null}}else{D.ko++;D.pl=null;toast('Non è la coppia giusta')}draw();if(D.i>=D.ex.length)duoFinish();return}
-  if(g==='dspeak'){const SR=voiceSR();if(!SR){duoAct('dskip');return}
+  if(g==='dspeak'){const SR=duoSR();if(!SR){duoAct('dskip');return}
     if(D.rec){duoMicStop();D.rec=false;draw();return} /* secondo tocco: smetti di ascoltare */
     const rc=new SR();duoMic=rc;rc.lang='en-US';rc.interimResults=false;D.rec=true;draw();
     const done=()=>{clearTimeout(duoMicT);duoMic=null};

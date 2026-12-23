@@ -9,6 +9,8 @@ const tokIt=x=>String(x).replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean);
 /* forme contratte e piene valgono uguale: don't = do not, I'm = I am, it's = it is… */
 const CONTR={"don't":'do not',"doesn't":'does not',"isn't":'is not',"aren't":'are not',"i'm":'i am',"you're":'you are',"he's":'he is',"she's":'she is',"it's":'it is',"we're":'we are',"they're":'they are',"can't":'cannot',"what's":'what is',"that's":'that is'};
 const tnorm=a=>a.map(w=>{const k=String(w).toLowerCase().replace(/[’`]/g,"'");return CONTR[k]||nrm(w)}).join(' ');
+/* sicurezza: su iPhone il riconoscimento vocale nelle app aggiunte alla Home può bloccarsi senza mai rispondere */
+const duoSR=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;return SR&&navigator.standalone!==true?SR:null};
 const PRON=['io','tu','lui','lei','noi','voi','loro'];
 function duoStreak(r){let n=0,d=todayStr();if(!(r.days[d]>0))d=addDays(d,-1);while(r.days[d]>0){n++;d=addDays(d,-1)}return n}
 function duoUnlocked(i,r){if(i===0)return true;const prev=duoSkills()[i-1];return (r.sk[prev.id]||0)>=3}
@@ -19,7 +21,7 @@ const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math
 /* V14 · livelli veri: 1 riconoscere (capire l'inglese), 2 produrre con aiuto (comporre, ascoltare), 3 produrre libero (scrivere, parlare).
    Dentro una tappa le frasi non si ripetono finché non le hai viste tutte (r.seen). */
 const DUO_LV=[{s:6,w:3},{s:6,w:2},{s:6,w:2}];
-function duoMake(item,r,lv){const SR=voiceSR(),L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
+function duoMake(item,r,lv){const SR=duoSR(),L=lv===undefined?(r.srs[item.id]?1:0):lv,pick=a=>a[Math.floor(Math.random()*a.length)];
   if(item.kind==='w'){const others=shuffle(duoSkills().flatMap(s=>s.words).filter(w=>w[0]!==item.en&&w[1]!==item.it)).slice(0,3);
     return L===0?{type:'choice',q:`Che cosa significa «${item.en}»?`,o:shuffle([item.it,...others.map(o=>o[1])]),ans:item.it,say:item.en,item}
       :L===2&&tokEn(item.en).length<=3?{type:'type',q:'Scrivi in inglese',prompt:item.it,target:tokEn(item.en),say:item.en,item}
@@ -100,7 +102,7 @@ async function duoAct(g,v,el){const D=S.duo;
   if(g==='dsel'){D.sel=v;draw();return}
   if(g==='dpl'){D.pl=v;draw();return}
   if(g==='dpr'){if(!D.pl)return;if(e.map[D.pl]===v){e.done[D.pl]=v;D.pl=null;if(Object.keys(e.done).length===e.left.length){D.ok++;D.i++;D.fb=null}}else{D.ko++;D.pl=null;toast('Non è la coppia giusta')}draw();if(D.i>=D.ex.length)duoFinish();return}
-  if(g==='dspeak'){const SR=voiceSR();if(!SR){duoAct('dskip');return}
+  if(g==='dspeak'){const SR=duoSR();if(!SR){duoAct('dskip');return}
     if(D.rec){duoMicStop();D.rec=false;draw();return} /* secondo tocco: smetti di ascoltare */
     const rc=new SR();duoMic=rc;rc.lang='en-US';rc.interimResults=false;D.rec=true;draw();
     const done=()=>{clearTimeout(duoMicT);duoMic=null};
