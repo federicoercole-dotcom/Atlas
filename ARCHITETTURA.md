@@ -16,7 +16,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 5. Il codice si scrive in `src/`; `app.js` è generato (`python3 tools/build.py`) e non si tocca a mano.
    Ogni rilascio passa da `python3 tools/release.py VERSIONE` (rigenera `app.js`, aggiorna SRI, `?v=`, service worker, `version.json`).
 6. **Grafica**: ogni modifica visiva si progetta e si controlla a **390 pt** (iPhone 13 Pro) e, per margine di sicurezza, a **320 pt** (iPhone piccoli o con testo ingrandito), compresi i fogli che si aprono dal basso. I test di impaginazione aprono ogni schermata, ogni filtro e ogni foglio e bocciano: elementi fuori schermo, testo tagliato, elementi sovrapposti, etichette che escono dal pulsante. Campi di testo sempre a 16 px (sotto, iPhone ingrandisce la pagina). Prima della PR: screenshot a 320 pt delle schermate toccate, guardati uno per uno.
-7. Prima di aprire una PR: `npm run lint` senza problemi e `cd tests && python -m pytest` tutto verde. GitHub li rifà da solo su ogni PR: si approva solo con la spunta verde "Test".
+7. Prima di aprire una PR: `npm run lint` senza problemi e i test pertinenti verdi (`python3 tools/test_mirati.py`). GitHub fa girare la suite completa su ogni PR: si approva solo con la spunta verde "Test".
 
 ## File
 
@@ -37,6 +37,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `sw.js` | service worker: offline e aggiornamenti |
 | `supabase/*.sql` | tabelle `vault`, `vault_keys`, regole RLS + obbligo 2FA (aal2) |
 | `tools/release.py` | rilascio |
+| `tools/test_mirati.py` | mentre si lavora: lancia solo i test delle parti toccate (nel dubbio, tutti) |
 | `tests/` | prove automatiche (vedi `tests/README.md`) |
 
 ## Dati

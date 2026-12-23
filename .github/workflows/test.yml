@@ -45,4 +45,4 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test
         working-directory: tests
-        run: python -m pytest
+        run: python -m pytest --durations=10

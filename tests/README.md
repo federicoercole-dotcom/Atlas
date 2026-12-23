@@ -9,10 +9,19 @@ Tutti i dati nei test sono inventati.
 ```bash
 pip install -r tests/requirements.txt
 python -m playwright install chromium
-cd tests && python -m pytest
+cd tests && python -m pytest             # suite completa
+python3 tools/test_mirati.py             # dalla cartella principale: solo le parti toccate
 ```
 
-Circa 5 minuti. Un test rosso significa che una modifica ha rotto qualcosa che prima funzionava.
+Un test rosso significa che una modifica ha rotto qualcosa che prima funzionava.
+
+I test girano **in parallelo**, un browser per processore (`pytest-xdist`, impostato in `pytest.ini`): circa 1 minuto con 4 processori.
+Ogni test apre una sessione nuova con dati propri: non deve dipendere da altri test né dall'ordine.
+Per seguirne uno solo: `python -m pytest -n 0 test_casa.py -k bolletta`.
+
+`tools/test_mirati.py` guarda i file cambiati rispetto a `origin/main` e sceglie i test (`--elenco` per vedere solo la scelta).
+Serve mentre si lavora. Se la modifica tocca le fondamenta, o un file che non conosce, lancia tutto.
+La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 
 ## Cosa viene controllato
 
@@ -35,4 +44,6 @@ Circa 5 minuti. Un test rosso significa che una modifica ha rotto qualcosa che p
 
 `conftest.py` serve i file del repo da un indirizzo finto (`https://app.test`), toglie l'SRI solo per il test,
 blocca il service worker e aggiunge in coda ad `app.js` un oggetto `window.__t` con le funzioni interne da verificare.
+L'accesso è quello vero, passo per passo: `open_app` aspetta che compaia la schermata successiva, non un tempo fisso
+(un'attesa fissa è lenta quando il computer è veloce e fallisce quando è carico).
 Se una funzione elencata in `HOOKS` viene rinominata, il test fallisce subito: è voluto.

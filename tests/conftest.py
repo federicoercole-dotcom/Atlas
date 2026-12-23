@@ -2,7 +2,7 @@
 
 Serve i file del repository da un dominio finto (https://app.test), sostituisce Supabase con
 tests/mock-supabase.js (un archivio in memoria che rispetta RLS e aal2) e apre l'app in Chromium.
-Nessun dato reale: solo dati inventati. Avvio: `pip install pytest playwright && playwright install chromium && pytest tests`.
+Nessun dato reale: solo dati inventati. Avvio e test mirati: tests/README.md.
 """
 import json, os, re, datetime, pytest
 from zoneinfo import ZoneInfo
@@ -41,6 +41,11 @@ OVERLAP = """()=>{scrollTo(0,0);const sh=document.getElementById('sheet'),root=s
  for(const [el] of R){const b=el.getBoundingClientRect(),w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){if(!n.textContent.trim()||n.parentElement.closest('svg'))continue;{let c=false;for(let q=n.parentElement;q&&q!==el.parentElement;q=q.parentElement)if(getComputedStyle(q).overflowX!=='visible'){c=true;break}if(c)continue}
    const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width&&(r.right>b.right+.5||r.left<b.left-.5)){out.push('SPILL '+(el.className||el.tagName)+' «'+(el.textContent||'').trim().slice(0,24)+'»');break}}}
  return [...new Set(out)].slice(0,10)}"""
+
+
+# app pronta: sbloccata, registro d'accesso già cifrato sul server finto, copia offline salvata sul telefono
+READY = """()=>window.__t&&__t.S.phase==='app'&&!__t.S.syncing&&window.__db.vault.some(r=>(__t.S.rowMap?.get(r.id)||{}).k==='log')
+ &&!!localStorage.getItem('atlas.snap.v2')"""
 
 
 def _handler(route):
@@ -109,11 +114,16 @@ def open_app(browser, width=390, height=844, args=None):
     pg = ctx.new_page(); app = App(ctx, pg)
     pg.on('dialog', lambda d: d.accept())
     pg.route('https://app.test/**', _handler)
-    pg.goto('https://app.test/index.html'); pg.wait_for_timeout(500)
-    pg.fill('#em', 'test@example.com'); pg.fill('#pw', 'passwordlunga1'); pg.click('#fLogin button'); pg.wait_for_timeout(600)
-    pg.fill('#code', '123456'); pg.wait_for_timeout(900)
-    pg.fill('#vpass', PASS); pg.fill('#vpass2', PASS); pg.check('#vpaper'); pg.click('#fSetup button'); pg.wait_for_timeout(2500)
-    pg.check('#fCode input'); pg.click('#fCode button'); pg.wait_for_timeout(2500)
+    # accesso vero, dall'inizio alla fine; si aspetta la schermata successiva, non un tempo fisso
+    # (fill, check e click aspettano già da soli che il campo compaia)
+    pg.goto('https://app.test/index.html')
+    pg.fill('#em', 'test@example.com'); pg.fill('#pw', 'passwordlunga1'); pg.click('#fLogin button')
+    pg.fill('#code', '123456')
+    # l'app porta il cursore su #vpass 60 ms dopo averlo mostrato: scrivendo prima, il testo di #vpass2 può finire lì
+    pg.wait_for_selector('#vpass:focus')
+    pg.fill('#vpass', PASS); pg.fill('#vpass2', PASS); pg.check('#vpaper'); pg.click('#fSetup button')
+    pg.check('#fCode input'); pg.click('#fCode button')
+    pg.wait_for_function(READY)
     return app
 
 
