@@ -33,7 +33,7 @@ def test_risposte_alternative_e_forme_contratte(app):
 
 def test_microfono_non_blocca(app):
     # un riconoscimento vocale che non risponde mai (come capita nelle app aggiunte alla Home su iPhone)
-    app.js("""(()=>{window.webkitSpeechRecognition=function(){this.start=()=>{};this.abort=()=>{this.aborted=true};this.stop=()=>{}};
+    app.js("""(()=>{window.SpeechRecognition=window.webkitSpeechRecognition=function(){this.start=()=>{};this.abort=()=>{this.aborted=true};this.stop=()=>{}};
       const D=__t.duoSession(0,false);D.ex[0]={type:'speak',q:'Leggi',prompt:'I start work at nine.',target:['I','start','work','at','nine'],say:'',item:null};__t.S.duo=D;__t.draw()})()""")
     app.go('inglese', 200)
     app.click('[data-g=dspeak]', 300)
