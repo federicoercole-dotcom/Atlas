@@ -18,7 +18,7 @@ REGOLE = {
     r'src/(170|180)-.*': 'casa panoramiche layout',
     r'src/(212|215|240)-.*': 'movimenti conti panoramiche layout intents',
     r'src/(310|320|330)-.*|growth\.js': 'crescita intents panoramiche layout',
-    r'src/(350|365)-.*|courses\.js': 'inglese teoria crescita intents layout',
+    r'src/(350|365)-.*|courses\.js': 'corsi inglese teoria crescita intents layout',
     r'listen\.js': 'listen crescita',
     r'style\.css|fonts/.*': 'layout',
 }

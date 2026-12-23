@@ -2,13 +2,15 @@
    Solo contenuti statici scritti a mano. Formato di una lezione:
    {id, t, min, intro, blocks:[...], check:[...]}
    Blocchi: p (spiegazione), kb (tastiera), staff (pentagramma), chord (diagramma accordo), table, tip,
-            ex (esercizio con metronomo o timer), drill (lettura delle note), say (frase inglese da ascoltare),
+            score (spartito a una o due mani, con pulsante Ascolta), ex (esercizio con metronomo o timer; beats = tempi per battuta), drill (lettura delle note), say (frase inglese da ascoltare),
             vocab (lessico con ascolto), onemin (cambi in un minuto con contatore).
    Controlli: {q, o:[...], a} scelta multipla, {q, fill:'risposta|alternativa'} completamento. */
 window.COURSES = (() => {
   const P = (x, h) => ({ k: 'p', x, h }), TIP = x => ({ k: 'tip', x }), TB = (rows, h) => ({ k: 'table', rows, h });
   const KB = (from, to, marks, cap) => ({ k: 'kb', from, to, marks, cap });
   const ST = (clef, notes, cap, names) => ({ k: 'staff', clef, notes, cap, names });
+  /* spartito: '|' separa le battute; ogni nota è nome_durata:dito (durata 1 se manca), un accordo unisce le note con '+'. rh/lh: mano destra e sinistra */
+  const SC = (ts, rh, lh, t, x, bpm) => ({ k: 'score', ts, rh, lh, t, x, bpm });
   const EX = (t, x, o) => ({ k: 'ex', t, x, ...(o || {}) });
   const DR = (clef, pool, n) => ({ k: 'drill', clef, pool, n: n || 10 });
   const CH = (name, frets, fingers, cap) => ({ k: 'chord', name, frets, fingers, cap });
@@ -134,7 +136,128 @@ window.COURSES = (() => {
           drill: { clef: 'mix', pool: ['C4', 'D4', 'E4', 'F4', 'G4', 'C3', 'D3', 'E3', 'F3', 'G3'], n: 10, min: 8 },
           listen: [LS(['C4', 'D4', 'E4', 'F4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Pentacordo, mano destra', 'A tempo, dopo il conto.', 60, 85), LS(['E4', 'E4', 'F4', 'G4', 'G4', 'F4', 'E4', 'D4', 'C4', 'C4', 'D4', 'E4', 'E4', 'D4', 'D4'], 'Inno alla gioia, prima frase', 'A tempo, dopo il conto.', 60, 85), LP(['C4', 'D4', 'E4', 'F4', 'G4', 'C3', 'D3', 'E3', 'F3', 'G3'], 10, 'Leggi e suona: 10 note.', 80)],
           practical: ['Postura corretta e dita curve per tutta la prova', 'Pentacordo a mani insieme (moto parallelo), su e giù, 3 volte a 60 bpm senza errori', 'Inno alla gioia, prima frase, a mani insieme con il basso, senza fermarti', 'Fra Martino dall\'inizio alla fine senza fermarti'] } },
-      { t: 'Scala di Do e primi accordi', g: 'Passaggio del pollice, scala di Do, accordi Do-Fa-Sol, primo minuetto.' },
+      { t: 'Scala di Do e primi accordi', g: 'Il passaggio del pollice, la scala di Do con le due mani, gli accordi di Do, Fa e Sol e il tuo primo minuetto.', lessons: [
+        { id: 'p9', t: 'Il passaggio del pollice', min: 45,
+          intro: 'Finora la mano è rimasta ferma su cinque tasti. Oggi impara a camminare: è un gesto piccolo, ma apre tutta la tastiera.',
+          blocks: [
+            P('Hai cinque dita, ma la scala ha otto note. La soluzione: dopo il medio, il **pollice passa sotto la mano** e diventa di nuovo il primo dito. Da lì hai altre cinque dita a disposizione.', 'Perché serve'),
+            KB('C4', 'C5', { C4: '1', D4: '2', E4: '3', F4: '1', G4: '2' }, 'Mano destra: dopo il Mi (dito 3) il pollice passa sotto e suona il Fa.'),
+            P('Il segreto è il tempo giusto: il pollice **parte in anticipo**. Mentre il 2 suona il Re, il pollice è già sotto il palmo, diretto verso il Fa. Se aspetti che il Mi sia finito, arriverà tardi e di scatto.', 'Il gesto, salendo'),
+            P('Tornando indietro succede il contrario: il pollice resta fermo sul Fa e il **medio lo scavalca** per prendere il Mi. In tutti e due i casi il gomito non si alza e la mano non ruota: scorre di lato.', 'Il gesto, scendendo'),
+            EX('Il pollice da solo', 'Tieni premuto il Mi con il 3. Il pollice va dal Do al Fa passando sotto e torna indietro, senza suonare. Dieci volte lente, con il polso alla stessa altezza.', { min: 4 }),
+            SC('4/4', 'C4:1 D4:2 E4:3 F4:1 | E4:3 D4:2 C4_2:1', null, 'Quattro note con il passaggio', 'I numeri sopra le note sono le dita. Prima ascolta, poi suona. Otto volte.', 60),
+            EX('Ascolta la cucitura', 'Suona Do-Re-Mi-Fa e concentrati solo sul Fa. Se è più forte delle altre note, il pollice sta cadendo sul tasto: avvicinalo prima e lascialo appoggiare.', { bpm: 56, min: 6 }),
+            LS(['C4', 'D4', 'E4', 'F4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Cinque note, dita nuove', 'Le note sono quelle del pentacordo, ma con le dita 1-2-3-1-2 e ritorno 1-3-2-1. Atlas controlla note e tempo. Le dita no: quelle le controlli tu.', 60, 90),
+            TIP('Se senti il gomito che si apre verso l\'esterno, rallenta. Il pollice deve scivolare sotto, non trascinarsi dietro tutto il braccio.')
+          ],
+          check: [M('Salendo con la destra, dopo quale dito passa il pollice?', ['Dopo il 2', 'Dopo il 3', 'Dopo il 5'], 1), M('Quando comincia a muoversi il pollice?', ['Quando il Mi è finito', 'In anticipo, mentre suonano le note prima', 'Quando si alza il gomito'], 1), M('Scendendo dal Fa (pollice) al Mi…', ['il medio scavalca il pollice', 'il pollice suona due volte', 'si usa il mignolo'], 0), F('Con quale dito suoni il Fa in questo esercizio? (scrivi il numero)', '1|uno|pollice')] },
+        { id: 'p10', t: 'La scala di Do, mano destra', min: 50,
+          intro: 'Completiamo la strada: otto note, da Do a Do. E impariamo a leggere le tre che ancora non conosci.',
+          blocks: [
+            P('La scala usa due gruppi di dita: **1-2-3** e poi **1-2-3-4-5**. C\'è un solo passaggio del pollice, tra Mi e Fa. Al ritorno le dita sono le stesse, lette al contrario.', 'Otto note, due gruppi'),
+            KB('C4', 'C5', { C4: '1', D4: '2', E4: '3', F4: '1', G4: '2', A4: '3', B4: '4', C5: '5' }, 'Scala di Do, mano destra.'),
+            ST('treble', ['G4', 'A4', 'B4', 'C5'], 'Dal Sol che conosci: La nel secondo spazio, Si sulla terza linea, Do5 nel terzo spazio.', true),
+            TIP('Nuova nota àncora: il **Do5 nel terzo spazio**. Il Si è subito sotto, il La un altro passo più giù.'),
+            DR('treble', ['E4', 'F4', 'G4', 'A4', 'B4', 'C5'], 12),
+            EX('A gruppi', 'Suona insieme Do-Re-Mi, come un grappolo, poi sposta la mano e suona insieme Fa-Sol-La. Avanti e indietro: la mano impara le due posizioni prima di collegarle.', { min: 4 }),
+            SC('4/4', 'C4:1 D4:2 E4:3 F4:1 | G4:2 A4:3 B4:4 C5:5 | C5:5 B4:4 A4:3 G4:2 | F4:1 E4:3 D4:2 C4:1', null, 'La scala, su e giù', 'Una nota per clic, legato. In cima il Do si suona due volte: serve a riprendere fiato.', 60),
+            EX('Scala lenta', 'Cinque volte a 60. Vai avanti solo quando ne fai tre di fila senza errori: solo allora prova a 66.', { bpm: 60, min: 8 }),
+            LS(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'B4', 'A4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Scala di Do, mano destra', 'Su e giù, una nota per lampeggio. Qui il Do in cima si suona una volta sola.', 60, 85),
+            TIP('Vuoi sapere perché la scala suona proprio così? È il disegno di toni e semitoni: lo trovi in Crescita, Teoria, unità 9. Per suonarla oggi non ti serve.')
+          ],
+          check: [M('Con quale dito arrivi al Do in cima?', ['3', '4', '5'], 2), M('Dove si trova il Do5 in chiave di violino?', ['Nel terzo spazio', 'Sulla terza linea', 'Sulla prima linea'], 0), M('Quale nota sta sulla terza linea?', ['La', 'Si', 'Do'], 1), M('Quante volte passa il pollice, salendo?', ['Una', 'Due', 'Mai'], 0)] },
+        { id: 'p11', t: 'La scala di Do, mano sinistra', min: 50,
+          intro: 'La sinistra percorre la stessa strada con dita diverse. Va quasi sempre più lenta della destra: è normale, dalle tempo.',
+          blocks: [
+            P('Salendo, la sinistra parte dal **mignolo** e usa tutte e cinque le dita fino al Sol. Poi il **medio scavalca il pollice** e prende il La: restano 3-2-1. Scendendo è il pollice che passa sotto, dopo il 3.', 'Prima cinque dita, poi tre'),
+            KB('C3', 'C4', { C3: '5', D3: '4', E3: '3', F3: '2', G3: '1', A3: '3', B3: '2', C4: '1' }, 'Scala di Do, mano sinistra.'),
+            ST('bass', ['G3', 'A3', 'B3', 'C4'], 'Sol3 nel quarto spazio, La3 sulla quinta linea, Si3 appena sopra, Do4 su un taglio addizionale.', true),
+            P('Il Do centrale sta su un taglio **sotto** il pentagramma di violino e su un taglio **sopra** quello di basso. È lo stesso tasto: il punto in cui le due mani si incontrano.', 'Un Do, due scritture'),
+            DR('bass', ['E3', 'F3', 'G3', 'A3', 'B3', 'C4'], 12),
+            EX('Solo lo scavalco', 'Suona Fa-Sol-La e ritorno (dita 2-1-3-1-2), dieci volte. Il pollice resta appoggiato sul Sol mentre il medio gli passa sopra.', { bpm: 52, min: 5 }),
+            SC('4/4', null, 'C3:5 D3:4 E3:3 F3:2 | G3:1 A3:3 B3:2 C4:1 | C4:1 B3:2 A3:3 G3:1 | F3:2 E3:3 D3:4 C3:5', 'La scala, mano sinistra', 'Le dita sono sotto le note. Ascolta che il La non faccia un salto di volume.', 56),
+            EX('Scala lenta', 'Cinque volte a 56. Se il La arriva in ritardo, torna due minuti all\'esercizio dello scavalco.', { bpm: 56, min: 8 }),
+            LS(['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'B3', 'A3', 'G3', 'F3', 'E3', 'D3', 'C3'], 'Scala di Do, mano sinistra', 'Su e giù, una nota per lampeggio. Il Do in cima si suona una volta sola.', 56, 85),
+            TIP('Comincia sempre dalla mano più debole, quando sei fresco. Se la lasci per ultima, resta la più debole.')
+          ],
+          check: [M('Con quale dito parte la sinistra dal Do3?', ['Pollice', 'Medio', 'Mignolo'], 2), M('Salendo, che cosa succede dopo il Sol?', ['Il medio scavalca il pollice', 'Il mignolo passa sotto', 'La mano si ferma'], 0), M('Dove sta il La3 in chiave di basso?', ['Sulla quinta linea', 'Nel secondo spazio', 'Sulla prima linea'], 0), M('Il Do sul taglio sopra la chiave di basso è…', ['il Do3', 'il Do centrale', 'il Do5'], 1)] },
+        { id: 'p12', t: 'La scala a mani insieme', min: 50,
+          intro: 'Prima la versione facile, poi quella difficile. Oggi non conta la velocità: conta che le due mani arrivino nello stesso momento.',
+          blocks: [
+            P('Nel **moto contrario** le dita sono uguali nelle due mani e i pollici passano nello stesso istante. La destra parte dal Do4 e sale, la sinistra parte dal Do3 e scende, tutte e due con il pollice.', 'Prima: moto contrario'),
+            EX('Moto contrario', 'Pollici sul Do4 e sul Do3. Allontanati per otto note (1-2-3-1-2-3-4-5) e ritorna. Cinque volte.', { bpm: 50, min: 8 }),
+            P('Nel **moto parallelo** i passaggi non coincidono: la destra passa dopo il Mi, la sinistra dopo il Sol. C\'è però un appiglio: **i due medi suonano sempre insieme**, sul Mi e sul La.', 'Poi: moto parallelo'),
+            TB([['Nota', 'Destra', 'Sinistra'], ['Do', '1', '5'], ['Re', '2', '4'], ['**Mi**', '**3**', '**3**'], ['Fa', '1', '2'], ['Sol', '2', '1'], ['**La**', '**3**', '**3**'], ['Si', '4', '2'], ['Do', '5', '1']], 'Le dita, nota per nota'),
+            EX('Fermata sui 3', 'Sali a mani insieme e fermati su ogni Mi e su ogni La. Controlla: sono i due medi? Se sì, riparti.', { min: 6 }),
+            SC('4/4', 'C4:1 D4:2 E4:3 F4:1 | G4:2 A4:3 B4:4 C5:5', 'C3:5 D3:4 E3:3 F3:2 | G3:1 A3:3 B3:2 C4:1', 'Moto parallelo, salendo', 'Le note una sopra l\'altra si suonano nello stesso momento. Quando è sicura, prova a tornare indietro.', 50),
+            EX('A pezzi, poi intera', 'Prima solo Do-Re-Mi-Fa, poi solo Mi-Fa-Sol-La, poi solo Sol-La-Si-Do. Cinque volte ogni pezzo, poi la scala intera.', { bpm: 50, min: 10 }),
+            TIP('Se si blocca, non ripartire dal Do: riparti dalla nota prima dell\'inciampo. Ricominciare sempre da capo allena solo l\'inizio.')
+          ],
+          check: [M('Nel moto contrario le dita delle due mani sono…', ['uguali', 'diverse', 'a scelta'], 0), M('Nel moto parallelo, su quali note si incontrano i due medi?', ['Do e Sol', 'Mi e La', 'Re e Si'], 1), M('Dopo un inciampo conviene ripartire…', ['sempre dal primo Do', 'dalla nota prima dell\'errore', 'dalla cima della scala'], 1)] },
+        { id: 'p13', t: 'Contare in tre: nasce il minuetto', min: 50,
+          intro: 'Il minuetto è una danza in tre tempi. Oggi impari a contarla e la destra suona la prima metà del tuo primo brano, che ho scritto per te.',
+          blocks: [
+            P('All\'inizio di un brano ci sono due numeri. Quello sopra dice **quanti tempi ha ogni battuta**: in **3/4** si conta UNO-due-tre e l\'UNO pesa un po\' di più. Le linee verticali separano le battute.', 'Tre tempi'),
+            P('Per riempire una battuta di tre tempi con una nota sola si usa la **minima col punto**: vale **3 tempi**. La riconosci dalla testa vuota, dal gambo e dal puntino accanto.', 'La minima col punto'),
+            EX('Senti l\'UNO', 'Batti il piede sull\'UNO e le mani sul due e sul tre. Il metronomo ha il clic più acuto sull\'UNO.', { bpm: 80, min: 3, beats: 3 }),
+            EX('Tieni fino in fondo', 'Con la destra suona Do, Re, Mi, Fa, Sol: ogni nota dura una battuta intera. Conta UNO-due-tre ad alta voce e cambia tasto solo sull\'UNO.', { bpm: 80, min: 4, beats: 3 }),
+            SC('3/4', 'C4:1 D4:2 E4:3 | F4:1 G4:2 A4:3 | G4:2 F4:1 E4:3 | D4_3:2', null, 'Prima frase: la domanda', 'È la scala che conosci, con il passaggio del pollice sul Fa. Finisce sul Re e resta in sospeso.', 72),
+            SC('3/4', 'C4:1 D4:2 E4:3 | F4:1 G4:2 A4:3 | F4:1 E4:3 D4:2 | C4_3:1', null, 'Seconda frase: la risposta', 'Comincia uguale, ma torna a casa sul Do.', 72),
+            EX('Una frase alla volta', 'Cinque volte la prima, cinque la seconda, poi tutte e due senza fermarti. Tieni il Re e l\'ultimo Do per tre tempi interi.', { bpm: 66, min: 12, beats: 3 }),
+            { ...LS(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'G4', 'F4', 'E4', 'D4', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'F4', 'E4', 'D4', 'C4'], 'Minuetto, domanda e risposta', 'Atlas conta tre, poi parti. Una nota per lampeggio. Il Re che chiude la domanda (la decima nota) dura tre lampeggi.', 66, 85), beats: 3 },
+            TIP('Una danza respira: appoggia l\'UNO e alleggerisci il due e il tre. Se li suoni tutti uguali, diventa una marcia.')
+          ],
+          check: [M('In 3/4, quanti tempi ha ogni battuta?', ['Due', 'Tre', 'Quattro'], 1), F('Quanti tempi vale una minima col punto? (scrivi il numero)', '3|tre'), M('Qual è il tempo più appoggiato?', ['L\'uno', 'Il due', 'Il tre'], 0), M('Perché la prima frase sembra una domanda?', ['Perché finisce sul Re e resta in sospeso', 'Perché è più forte', 'Perché è più veloce'], 0)] },
+        { id: 'p14', t: 'Tre accordi: Do, Fa e Sol', min: 55,
+          intro: 'Tre note insieme, e il pianoforte cambia voce. Con questi tre accordi si accompagna un numero enorme di canzoni.',
+          blocks: [
+            P('Prendi un tasto bianco, saltane uno, prendi il successivo, saltane uno, prendi il successivo: hai un **accordo di tre note**. Prende il nome dalla nota più bassa.', 'Uno sì, uno no'),
+            KB('C3', 'D4', { C3: 'Do', E3: 'Mi', G3: 'Sol' }, 'Accordo di Do: Do, Mi, Sol.'),
+            KB('C3', 'D4', { F3: 'Fa', A3: 'La', C4: 'Do' }, 'Accordo di Fa: Fa, La, Do.'),
+            KB('C3', 'D4', { G3: 'Sol', B3: 'Si', D4: 'Re' }, 'Accordo di Sol: Sol, Si, Re.'),
+            P('Le dita sono sempre le stesse: sinistra **5-3-1**, destra **1-3-5**. La mano mantiene la forma e si sposta tutta intera, come un timbro.', 'Le dita'),
+            SC('4/4', null, 'C3:5 E3:3 G3_2:1 | C3+E3+G3_4 | F3:5 A3:3 C4_2:1 | F3+A3+C4_4 | G3:5 B3:3 D4_2:1 | G3+B3+D4_4', 'Prima sciolto, poi insieme', 'Suona le tre note una alla volta, poi tutte nello stesso istante, con le dita 5-3-1.', 60),
+            EX('Tre note, un suono solo', 'Appoggia le dita sui tasti senza premere, poi lascia andare il peso del braccio. Le tre note devono partire insieme. Dieci volte per accordo, prima con la sinistra e poi con la destra.', { min: 8 }),
+            EX('Il cambio', 'Con la sinistra: Do, Fa, Do, Sol, Do, quattro tempi ciascuno. Al terzo tempo guarda già il tasto dove andrà il mignolo.', { bpm: 60, min: 8 }),
+            LC(['Do', 'Fa', 'Do', 'Sol', 'Do'], 'Il giro di tre accordi', 'Con la mano che preferisci. Un accordo alla volta, nell\'ordine, lasciandolo suonare. Senza metronomo.', 80),
+            TIP('Perché questi accordi sono fatti così lo spiega la Teoria, unità 10. Alle mani, per ora, basta la forma: uno sì, uno no.')
+          ],
+          check: [M('Quali note formano l\'accordo di Fa?', ['Fa, Sol, La', 'Fa, La, Do', 'Fa, Si, Re'], 1), M('Quali dita usa la sinistra?', ['5-3-1', '1-2-3', '4-3-2'], 0), M('Sol, Si, Re è l\'accordo di…', ['Do', 'Fa', 'Sol'], 2), M('Per cambiare accordo la mano…', ['cambia forma ogni volta', 'mantiene la forma e si sposta', 'usa solo il pollice'], 1)] },
+        { id: 'p15', t: 'La sinistra accompagna', min: 55,
+          intro: 'Oggi la destra canta e la sinistra la sostiene. La melodia la conosci di sicuro, così puoi pensare solo alle mani.',
+          blocks: [
+            P('È «Ah! vous dirai-je, maman», una melodia popolare francese del Settecento: la riconosci alla prima battuta, perché è la stessa di «Twinkle, twinkle, little star».', 'Il brano'),
+            SC('4/4', 'C4:1 C4:1 G4:4 G4:4 | A4:5 A4:5 G4_2:4 | F4:4 F4:4 E4:3 E4:3 | D4:2 D4:2 C4_2:1', null, 'Prima parte, mano destra', 'Per arrivare al Sol e al La la mano si apre un po\'. Poi si richiude sul Fa.', 66),
+            SC('4/4', 'G4:5 G4:5 F4:4 F4:4 | E4:3 E4:3 D4_2:2', null, 'Parte centrale, mano destra', 'Si suona due volte. Poi torna la prima parte, uguale.', 66),
+            P('La sinistra comincia con **una sola nota per accordo**, quella che gli dà il nome. È già un accompagnamento vero, e lascia la testa libera per la melodia.', 'Primo livello: i bassi'),
+            SC('4/4', 'C4 C4 G4 G4 | A4 A4 G4_2 | F4 F4 E4 E4 | D4 D4 C4_2', 'C3_4:5 | F3_2:2 C3_2:5 | F3_2:2 C3_2:5 | G3_2:1 C3_2:5', 'Con i bassi', 'La sinistra resta in posizione di Do: 5, 2 e 1.', 60),
+            SC('4/4', 'G4 G4 F4 F4 | E4 E4 D4_2', 'C3_2:5 F3_2:2 | C3_2:5 G3_2:1', 'Parte centrale con i bassi', 'Qui il basso cambia ogni due tempi. Due volte, poi ritorna la prima parte.', 60),
+            EX('Prima i bassi', 'Solo la sinistra, contando ad alta voce. Poi aggiungi la destra, due battute alla volta.', { bpm: 60, min: 10 }),
+            P('Quando i bassi sono sicuri, metti gli accordi interi. Un trucco: nell\'accordo di Sol suona solo **Sol e Si**. Il Re lo sta già suonando la destra, ed è proprio lo stesso tasto.', 'Secondo livello: gli accordi'),
+            SC('4/4', 'C4 C4 G4 G4 | A4 A4 G4_2 | F4 F4 E4 E4 | D4 D4 C4_2', 'C3+E3+G3_4 | F3+A3+C4_2 C3+E3+G3_2 | F3+A3+C4_2 C3+E3+G3_2 | G3+B3_2 C3+E3+G3_2', 'Con gli accordi', 'Do e Fa con le dita 5-3-1. Sol e Si con 3 e 1.', 56),
+            EX('Chi canta e chi accompagna', 'La melodia deve stare davanti. Suona la destra più forte e la sinistra appena appoggiata: è una delle cose più difficili del pianoforte, e si comincia adesso.', { bpm: 56, min: 12 }),
+            TIP('Se gli accordi sono ancora troppo, resta ai bassi. Meglio un accompagnamento semplice che va a tempo di uno ricco che si ferma.')
+          ],
+          check: [M('Il primo livello di accompagnamento usa…', ['una sola nota per accordo', 'tutte e tre le note', 'solo la destra'], 0), M('Sotto il La della seconda battuta, la sinistra suona…', ['il Do', 'il Fa', 'il Sol'], 1), M('Quale mano deve sentirsi di più?', ['Quella che accompagna', 'Quella che ha la melodia', 'Tutte e due uguali'], 1), M('Se gli accordi interi ti fanno fermare…', ['suoni più veloce', 'torni ai soli bassi', 'salti le battute difficili'], 1)] },
+        { id: 'p16', t: 'Il Minuetto in Do e ripasso', min: 60,
+          intro: 'Tutto quello che hai imparato in questo modulo sta in sedici battute. La prima metà della melodia la conosci già.',
+          blocks: [
+            P('Il brano ha due parti. Nella **parte A** ci sono la domanda e la risposta che hai già suonato. Nella **parte B** la destra sale fino al Do5 e poi torna la risposta, per chiudere.', 'Com\'è fatto'),
+            SC('3/4', 'C4:1 D4:2 E4:3 | F4:1 G4:2 A4:3 | G4:2 F4:1 E4:3 | D4_3:2 | C4:1 D4:2 E4:3 | F4:1 G4:2 A4:3 | F4:1 E4:3 D4:2 | C4_3:1', 'C3_3:5 | F3_3:2 | C3_3:5 | G3_3:1 | C3_3:5 | F3_3:2 | G3_3:1 | C3_3:5', 'Parte A', 'La sinistra suona una nota per battuta, sempre sull\'UNO, senza spostarsi: 5, 2 e 1.', 72),
+            EX('Parte A a mani insieme', 'Due battute alla volta. Quando la destra passa il pollice sul Fa, la sinistra suona il Fa con il 2: è il punto da isolare.', { bpm: 60, min: 10, beats: 3 }),
+            SC('3/4', 'E4:1 G4:2 C5:5 | B4:4 A4:3 G4:2 | F4:1 A4:3 C5:5 | B4_3:4 | C4:1 D4:2 E4:3 | F4:1 G4:2 A4:3 | F4:1 E4:3 D4:2 | C4_3:1', 'C3_3:5 | G3_3:1 | F3_3:2 | G3_3:1 | C3_3:5 | F3_3:2 | G3_3:1 | C3+E3+G3_3', 'Parte B', 'La mano destra riparte dal Mi con il pollice. L\'ultima battuta si chiude con l\'accordo di Do intero (5-3-1).', 72),
+            EX('Il salto', 'Alla fine della quarta battuta della parte B la destra deve tornare dal Si al Do centrale. Lascia il tasto sul tre e guarda già dove va il pollice. Ripeti solo questo punto, dieci volte.', { min: 4 }),
+            { ...LS(['E4', 'G4', 'C5', 'B4', 'A4', 'G4', 'F4', 'A4', 'C5', 'B4', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'F4', 'E4', 'D4', 'C4'], 'Parte B, mano destra', 'Solo la destra: con due mani insieme Atlas non distingue bene le note. Il Si a metà (la decima nota) dura tre lampeggi.', 66, 85), beats: 3 },
+            EX('Tutto il minuetto', 'Parte A, poi parte B, senza fermarti. Scegli la velocità a cui non inciampi, anche se è lentissima.', { bpm: 60, min: 12, beats: 3 }),
+            EX('Prova generale', 'Rifai le prove della verifica: scala con ogni mano, scala a mani insieme, i tre accordi, il minuetto. Segna quello che non va ancora e lavora solo su quello.', { min: 12 }),
+            TIP('Registrati con il telefono e riascoltati il giorno dopo. Sentirai cose che mentre suoni non puoi sentire.')
+          ],
+          check: [M('Quante note per battuta suona la sinistra nella parte A?', ['Una', 'Due', 'Tre'], 0), M('Con quale dito la destra comincia la parte B, sul Mi?', ['Pollice', 'Medio', 'Mignolo'], 0), M('Con che cosa si chiude il brano?', ['Con l\'accordo di Do', 'Con l\'accordo di Sol', 'Con la scala'], 0), M('Prima della verifica conviene ripassare…', ['solo quello che riesce già', 'i punti che non vanno ancora', 'solo il primo brano'], 1)] }
+      ],
+        test: { quiz: [M('Nella scala con la destra, il pollice passa dopo…', ['il Mi', 'il Sol', 'il Si'], 0), M('Nella scala con la sinistra, salendo, il medio scavalca il pollice per suonare…', ['il Fa', 'il La', 'il Do'], 1), M('Nella scala a mani insieme, i due medi si incontrano su…', ['Do e Fa', 'Mi e La', 'Sol e Si'], 1), M('In chiave di violino, il Do5 sta…', ['nel terzo spazio', 'sulla prima linea', 'sotto il pentagramma'], 0), M('Una minima col punto dura…', ['2 tempi', '3 tempi', '4 tempi'], 1), M('Fa, La, Do è l\'accordo di…', ['Do', 'Fa', 'Sol'], 1)],
+          drill: { clef: 'mix', pool: ['F4', 'G4', 'A4', 'B4', 'C5', 'F3', 'G3', 'A3', 'B3', 'E3'], n: 10, min: 8 },
+          listen: [LS(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'B4', 'A4', 'G4', 'F4', 'E4', 'D4', 'C4'], 'Scala di Do, mano destra', 'A tempo, dopo il conto.', 66, 85), LS(['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4', 'B3', 'A3', 'G3', 'F3', 'E3', 'D3', 'C3'], 'Scala di Do, mano sinistra', 'A tempo, dopo il conto.', 60, 85), LC(['Do', 'Fa', 'Do', 'Sol', 'Do'], 'I tre accordi', 'Uno alla volta, nell\'ordine.', 80)],
+          practical: ['Scala di Do a mani insieme, moto contrario, 3 volte a 50 bpm senza errori', 'Scala di Do a mani insieme, moto parallelo, salendo, 2 volte senza fermarti', '«Ah! vous dirai-je, maman» con almeno i bassi alla sinistra, dall\'inizio alla fine', 'Minuetto in Do completo, a mani insieme, senza fermarti'] } },
       { t: 'Mani indipendenti e crome', g: 'Ritmi diversi tra le mani, crome e punto, brani a due voci.' },
       { t: 'Tonalità di Sol e Fa', g: 'Diesis e bemolle, scale di Sol e Fa, brani in nuove tonalità.' },
       { t: 'Accordi rivoltati e accompagnamento', g: 'Rivolti, giri armonici pop, accompagnare una melodia cantata.' },
