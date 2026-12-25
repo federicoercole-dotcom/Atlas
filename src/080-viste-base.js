@@ -3,6 +3,7 @@
 const memo=(k,f)=>{const M=S.memo||(S.memo={});return k in M?M[k]:(M[k]=f())};
 function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true);
   const app=S.phase==='app';
+  if(rec&&!(app&&S.view==='home'))micStop();
   document.getElementById('nav').hidden=!app;
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
