@@ -194,6 +194,9 @@ body.sheet-open .toast{bottom:auto;top:calc(env(safe-area-inset-top) + 12px)}
 .rowmeta{grid-column:1/-1;font-size:13px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .menu .am{font-size:22px;color:var(--muted)}
 .quick{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:16px;background:var(--soft)}
+.quick .chips.scroll{flex:none;margin:0 -12px;padding:0 12px}.quick .chips.scroll .chip{white-space:nowrap}
+.qk{display:flex;align-items:center;gap:9px;width:100%;min-height:46px;padding:5px 13px;text-align:left;font-size:15px;border:1px solid var(--line);background:var(--panel);border-radius:14px}
+.qk .dot,.qk b{flex:none}.qk b{white-space:nowrap}.qk .qt{flex:1;min-width:0}.qk .qt>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qk small{font-size:13px;color:var(--muted)}
 .lnk{background:none;border:0;color:var(--olive);font-weight:700;text-decoration:underline;padding:6px 0;min-height:44px;cursor:pointer}
 button.alert{font:inherit;color:inherit;cursor:pointer}
 .chart.y12 .bars div{border-radius:5px 5px 2px 2px}
