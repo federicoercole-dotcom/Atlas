@@ -64,7 +64,7 @@ document.addEventListener('click',e=>{
     if(ev==='fsave'){saveForm();return}if(ev==='fdel'){delForm();return}
     if(ev==='copytok'){navigator.clipboard.writeText(S.newToken||'').then(()=>toast('Gettone copiato'),()=>toast('Tieni premuto sul gettone e scegli Copia'));return}
     if(ev==='propwhy'){const f=document.getElementById('f1');if(f)f.value=b.dataset.v;return}
-    if(ev==='propnosave'){const id=F&&F.id,r=(document.getElementById('f1')?.value||'').trim().slice(0,200);closeSheet();propFinish(id,'no',r).then(()=>toast('Scartata: gli agenti ne terranno conto'));return}
+    if(ev==='propnosave'){const id=F&&F.id,r=(document.getElementById('f1')?.value||'').trim().slice(0,200);closeSheet();propFinish(id,'no',r).then(()=>toast(squadLearns()?'Scartata: gli agenti ne terranno conto':'Scartata'));return}
     if(ev==='qexp'){closeSheet();openEntry();return}if(ev==='qinc'){closeSheet();openEntry(null,{type:'inc'});return}
     if(ev==='qev'){closeSheet();openForm('ev',null,{});return}if(ev==='qtask'){closeSheet();openForm('task',null,{});return}
     if(ev==='qread'){const us=itemsOf('util').filter(u=>(UTIL_KINDS[u.kind]||[])[2]||u.unit);closeSheet();if(!us.length){toast('Aggiungi prima un\'utenza in Casa');go('cute');return}if(us.length===1){openForm('reading',null,{uid:us[0].id});return}
