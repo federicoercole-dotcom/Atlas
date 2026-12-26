@@ -27,11 +27,9 @@ function agHub(d){const t=todayStr(),plan=dayPlan(d),left=plan.filter(x=>!x.past
     {go:'agenda',sec:'agics',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:cal?1-pend/cal:1,val:pend?'+'+pend:'in pari',aria:pend?'voci da aggiungere al calendario del telefono':'calendario del telefono aggiornato'}]})}
 
 /* Casa: le cose che richiedono attenzione al centro */
-function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>daysTo(b.due)<0).length,
-    ut=itemsOf('util'),rd=ut.filter(u=>{const r=(u.readings||[]).map(x=>x.d).sort().pop();return r&&-daysTo(r)<=utilCycle(u)*31}).length,
-    inv=itemsOf('inv').filter(i=>warrantyEnd(i)),wok=inv.filter(i=>daysTo(warrantyEnd(i))>=0).length;
-  return hubHtml({area:'casa',big:String(n),label:lbl,say:AREA_SAY.casa(),nodes:[
+function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>b.pay!=='rid'&&daysTo(b.due)<0).length,
+    ut=itemsOf('util'),rd=ut.filter(u=>{const r=(u.readings||[]).map(x=>x.d).sort().pop();return r&&-daysTo(r)<=utilCycle(u)*31}).length;
+  return hubHtml({area:'casa',mini:true,big:String(n),label:lbl,nodes:[
     {go:'cman',label:'Interventi',ic:'wrench',col:'#E8A065',frac:cm.length?mok/cm.length:1,val:cm.length?mok+'/'+cm.length:'—',aria:'manutenzioni in regola'},
     {go:'cute',label:'Bollette',ic:'coin',col:'#E58A9A',frac:open.length?1-late/open.length:1,val:open.length?(late?late+' scad.':open.length+' aperte'):'pagate',aria:'bollette aperte non scadute'},
-    ut.length?{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:rd/ut.length,val:rd+'/'+ut.length,aria:'contatori letti nel ciclo in corso'}:{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:0,val:'aggiungi',aria:'nessuna utenza: aggiungine una'},
-    inv.length?{go:'cinv',label:'Garanzie',ic:'check',col:'#7FBF95',frac:wok/inv.length,val:wok+'/'+inv.length,aria:'elettrodomestici ancora in garanzia'}:null]})}
+    ut.length?{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:rd/ut.length,val:rd+'/'+ut.length,aria:'contatori letti nel ciclo in corso'}:{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:0,val:'aggiungi',aria:'nessuna utenza: aggiungine una'}]})}

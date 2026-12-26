@@ -7,7 +7,7 @@ const agReset=(from,to,day)=>{if((from==='ag')!==(to==='ag')){S.agDay=day||null;
 function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;const sec=opt&&opt.sec;if(sec)ls.set('fold.'+sec,'1');
   if(view===S.view){if(sec){draw();secShow(sec)}else window.scrollTo({top:0,behavior:'smooth'});return}
   const prev=S.view,from=areaOf(prev),to=areaOf(view);
-  const run=()=>{S.view=view;agReset(from,to,opt&&opt.day);if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
+  const run=()=>{S.view=view;agReset(from,to,opt&&opt.day);if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'||from==='casa'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
   if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
   if(opt&&opt.from&&from==='home'&&to!=='home'){portal(opt.from,to,run);return}
   run();if(from===to&&to!=='home'){const d=Math.sign(tabIdx(view)-tabIdx(prev))||1;animateMain('tab',d)}else animateMain(to==='home'?'out':'in')}
@@ -95,7 +95,7 @@ ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
 sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}if(F&&F.k==='acc'&&e.target.id==='f2'){const b=document.getElementById('ccbox');if(b)b.hidden=e.target.value!=='credito'}});
 document.getElementById('nav').addEventListener('click',e=>{if(!e.target.closest('[data-plus]'))return;e.stopPropagation();const ar=areaOf(S.view);
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
-  else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
+  else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?(itemsOf('util').length?'bill':'util'):'maint',null,{})}
   else if(ar==='cre'){if(S.view==='coach'||S.view==='crescita'){if(fitP()&&anaOf(fitP())){growthAct('wkstart',fitNextLetter()).then(()=>{if(S.view!=='coach')go('coach')})}else{toast('Completa prima l\'anamnesi');go('coach')}}else if(S.view==='salute'){growthAct('hkrun')}else{const ek=EDU_VIEW[S.view],s=eduState(ek);if(s.next)growthAct('lesopen',ek+'|'+s.next.id);else if(s.testReady)growthAct('lesopen',ek+'|test');else toast('Niente da aprire')}}
   else if(ar==='home')quickSheet();else openEntry()});
 function quickSheet(){F=null;E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>

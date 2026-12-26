@@ -353,8 +353,6 @@ main[data-enter] .rise{animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animatio
 .mbar{display:block;height:4px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:4px}
 .mbar i{display:block;height:100%;background:var(--a-casa);border-radius:4px}
 .mrow.bad .mbar i{background:var(--bad)}
-.util h2{align-items:center}
-.uh{display:flex;align-items:center;gap:10px}.uh svg{width:24px;height:24px;color:var(--a-casa)}.uh small{font-size:13px;color:var(--muted);font-weight:600;margin-left:4px}
 .ustats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .ustats div{background:var(--soft);border-radius:14px;padding:10px}
 .ustats span{display:block;font-size:11.5px;color:var(--muted);font-weight:600}.ustats b{font-size:15px}
@@ -772,17 +770,13 @@ textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);backgr
 .crw .crt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit}
 .crw .crt b{font-weight:600;font-size:15px;overflow-wrap:anywhere}.crw .crt em{font-style:normal;font-size:13px;color:var(--muted)}
 .crw.bad .crt em{color:var(--bad)}.crw.warn .crt em{color:var(--warn)}.crw .btn{flex:none}
-.crw.bill{border-top:0;background:var(--soft);border-radius:14px;padding:10px 12px;margin-bottom:8px}
 .costl{display:flex;flex-direction:column;gap:10px}.cl{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:8px}
 .cl>span{min-width:0}.cl>span b{display:block;font-weight:600}.cl>span em{display:block;font-style:normal;font-size:12.5px;color:var(--muted)}
 .cl>b{flex:none;font:700 15px Manrope,sans-serif}.cl>b small{font-weight:500;color:var(--muted);font-size:12px}
 .cl>i{position:absolute;left:0;bottom:0;height:3px;border-radius:3px;background:var(--sage);opacity:.7}
 .cltot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-weight:700}
-.paytop{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.paytop>div{background:var(--soft);border-radius:14px;padding:10px 12px}
-.paytop em{display:block;font:600 12px Manrope,sans-serif;font-style:normal;color:var(--muted)}.paytop b{display:block;font:700 20px Manrope,sans-serif;margin:4px 0 2px}.paytop span{display:block;font-size:12px;color:var(--muted)}
 .pm{display:flex;justify-content:space-between;font:700 13px Manrope,sans-serif;color:var(--muted);margin:12px 0 2px;text-transform:uppercase;letter-spacing:.04em}
 .ustats em{display:block;font-style:normal;font-size:11.5px;color:var(--muted);margin-top:2px}
-.util h2{flex-wrap:nowrap}.util h2 .uh{flex:1;min-width:0;display:flex;align-items:center;gap:8px}.util h2 .uh small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.util h2 .ib{flex:none}
 /* V11 · Crescita: panoramica di oggi */
 .crehero{position:relative;padding:6px 0 4px;text-align:center}
 .crecore{position:relative;width:min(232px,64vw);aspect-ratio:1;margin:4px auto 6px}
@@ -815,7 +809,6 @@ textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);backgr
 .hubsay{display:flex;align-items:flex-start;gap:8px;margin:0 0 6px}.hubsay .cresay{flex:1;margin:0 0 0 4px}.hubsay .ib{flex:none;margin-top:-2px}
 .crehero.hub{margin-bottom:10px}
 .hero.hub-sub{padding:16px 18px}.hero.hub-sub .minis{margin-top:8px}
-.hub-minis .minis{margin-bottom:0}.hub-minis .mini{background:var(--soft)}
 .crec.long b{font-size:28px}.crec span{max-width:54%;text-align:center;line-height:1.3;white-space:normal}
 /* V12.1 · verifica conto */
 .vkv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}.vkv:last-of-type{border-bottom:0}.vkv span{color:var(--muted)}
@@ -929,3 +922,7 @@ body:not([data-area=home]) .hm-todo .ap{display:none}
 .ag-todo h2:not(:first-child){margin-top:18px}
 .ag-day h2 .hx-spk{width:44px;height:44px;margin:-8px auto -8px -4px;border:0;background:none}
 @media (max-width:360px){.pl-t.nx b{font-size:12px}.ag-todo h2{flex-wrap:nowrap}.ag-todo h2 small{flex:none;width:auto}}
+/* ---------- Casa essenziale ---------- */
+.ustats.two{grid-template-columns:1fr 1fr}
+.crw .crt{min-height:44px;justify-content:center}
+.fb a{color:var(--a-casa)}
