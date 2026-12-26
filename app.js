@@ -219,6 +219,7 @@ window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flush
 const te8=s=>new TextEncoder().encode(s);
 const hexOf=buf=>[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
 const agentKeys=()=>itemsOf('agentkeys')[0]||null;
+const squadLearns=()=>{const k=agentKeys();return !!k&&k.feedback!==false};
 const PROP_T={prodotto:'Prodotto digitale',social:'Pubblico social',contenuti:'Contenuti e affiliazioni',altro:'Altro'};
 async function openSealed(priv,p){if(!p||p.v!==1)throw new Error('formato');const epk=await crypto.subtle.importKey('raw',Vault.unb64(p.epk),{name:'ECDH',namedCurve:'P-256'},false,[]);
   const bits=await crypto.subtle.deriveBits({name:'ECDH',public:epk},priv,256),hk=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveKey']);
@@ -261,7 +262,7 @@ function showToken(){const t=S.newToken;if(!t)return;F={k:'sqtoken',id:null,pre:
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
 async function propDecide(id,verdict){const p=getItem(id);if(!p)return;
   if(verdict==='no'){F={k:'propno',id,pre:{}};E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Perché la scarti?</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
-     <p class="note" style="margin-top:0">Il motivo insegna agli agenti cosa non riproporti.</p><div class="chips">${['Richiede clienti','Troppo tempo','Mercato saturo','Guadagno troppo basso','Conflitto col lavoro','Non mi interessa'].map(r=>`<button class="chip" data-e="propwhy" data-v="${r}">${r}</button>`).join('')}</div>
+     <p class="note" style="margin-top:0">${squadLearns()?'Il motivo insegna agli agenti cosa non riproporti.':'Il motivo resta solo in Atlas: il feedback agli agenti è spento.'}</p><div class="chips">${['Richiede clienti','Troppo tempo','Mercato saturo','Guadagno troppo basso','Conflitto col lavoro','Non mi interessa'].map(r=>`<button class="chip" data-e="propwhy" data-v="${r}">${r}</button>`).join('')}</div>
      ${fld('f1','Oppure scrivi tu','maxlength="200"')}<div class="btns" style="justify-content:flex-end"><button class="btn pri" data-e="propnosave">Scarta</button></div>`;
     ov.classList.add('open');document.body.classList.add('sheet-open');return}
   await propFinish(id,'ok','');openForm('opp',null);setTimeout(()=>{const set=(i,v)=>{const el=document.getElementById(i);if(el)el.value=v};set('f1',p.title.slice(0,40));set('f2',p.summary.slice(0,300));set('f5',(p.steps||[]).join('\n'))},60);
@@ -282,10 +283,10 @@ function propCard(p){const rev=p.revLow!==null||p.revHigh!==null?`${p.revLow!==n
    </div></details>`}
 function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='proposal').sort((a,b)=>(b.at||'').localeCompare(a.at||'')),nuove=ps.filter(p=>p.status==='nuova').sort((a,b)=>b.score-a.score),old=ps.filter(p=>p.status!=='nuova');
   const reps=itemsOf('prop').filter(p=>p.kind==='report').sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,3);
-  if(!k)return `<section class="panel squad"><h2>Squadra AI</h2><p style="margin:0 0 12px;font-size:15px">Scout e Analista cercano ogni settimana prodotti digitali che <b>gli agenti</b> possono creare, li valutano e te li propongono qui. Non possono leggere niente di Atlas: le proposte arrivano cifrate e solo questo telefono le apre.</p>
+  if(!k)return `<section class="panel squad"><h2>Squadra AI</h2><p style="margin:0 0 12px;font-size:15px">Quando lo chiedi, Scout e Analista cercano prodotti digitali che <b>gli agenti</b> possono creare, li valutano e te li propongono qui. Non possono leggere niente di Atlas: le proposte arrivano cifrate e solo questo telefono le apre.</p>
     <ol class="steps"><li>Esegui <code>supabase/03-agents.sql</code> su Supabase.</li><li>Tocca il pulsante qui sotto: genero le chiavi e il gettone.</li><li>Incolla il gettone su GitHub in atlas-lab.</li></ol><button class="btn pri" data-act="sqsetup">Attiva la squadra</button></section>`;
   return `<section class="panel squad"><h2>Squadra AI <span class="tag good">attiva</span></h2>
-   ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Lo Scout lavora una volta a settimana.</p>'}
+   ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Una ricerca parte solo quando la chiedi.</p>'}
    ${reps.map(r=>`<details class="prop report"><summary><span class="ptx"><b>${esc(r.title)}</b><span>Rapporto · ${esc(shortDate(r.at.slice(0,10)))}</span></span></summary><div class="pbody"><p>${esc(r.summary)}</p></div></details>`).join('')}
    ${old.length?`<details class="fold sub"><summary>Già decise (${old.length})</summary>${old.slice(0,20).map(propCard).join('')}</details>`:''}
    <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
@@ -2313,7 +2314,7 @@ document.addEventListener('click',e=>{
     if(ev==='fsave'){saveForm();return}if(ev==='fdel'){delForm();return}
     if(ev==='copytok'){navigator.clipboard.writeText(S.newToken||'').then(()=>toast('Gettone copiato'),()=>toast('Tieni premuto sul gettone e scegli Copia'));return}
     if(ev==='propwhy'){const f=document.getElementById('f1');if(f)f.value=b.dataset.v;return}
-    if(ev==='propnosave'){const id=F&&F.id,r=(document.getElementById('f1')?.value||'').trim().slice(0,200);closeSheet();propFinish(id,'no',r).then(()=>toast('Scartata: gli agenti ne terranno conto'));return}
+    if(ev==='propnosave'){const id=F&&F.id,r=(document.getElementById('f1')?.value||'').trim().slice(0,200);closeSheet();propFinish(id,'no',r).then(()=>toast(squadLearns()?'Scartata: gli agenti ne terranno conto':'Scartata'));return}
     if(ev==='qexp'){closeSheet();openEntry();return}if(ev==='qinc'){closeSheet();openEntry(null,{type:'inc'});return}
     if(ev==='qev'){closeSheet();openForm('ev',null,{});return}if(ev==='qtask'){closeSheet();openForm('task',null,{});return}
     if(ev==='qread'){const us=itemsOf('util').filter(u=>(UTIL_KINDS[u.kind]||[])[2]||u.unit);closeSheet();if(!us.length){toast('Aggiungi prima un\'utenza in Casa');go('cute');return}if(us.length===1){openForm('reading',null,{uid:us[0].id});return}
@@ -2378,7 +2379,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.26-1';
+const APP_V='2026.12.26-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
