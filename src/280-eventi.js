@@ -35,7 +35,7 @@ document.addEventListener('click',e=>{
     else if(act==='newexp')openEntry();
     else if(act==='newinc')openEntry(null,{type:'inc'});
     else if(act==='newgiro')openEntry(null,{type:'giro'});
-    else if(act==='quick0'){quickList();quickSave(0)}
+    else if(act==='quick0')quickSave(quickList()[0]);
     else if(act==='zero'){const d=a.dataset.v;mutateSettings(st=>{st.zeroDays=[...(st.zeroDays||[]).filter(x=>x>=addDays(todayStr(),-60)),d]});toast('Segnato: nessuna spesa il '+dLabel(d).toLowerCase())}
     else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
     else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
@@ -72,14 +72,15 @@ document.addEventListener('click',e=>{
     if(ev==='qreadu'){closeSheet();openForm('reading',null,{uid:b.dataset.v});return}
     if(ev==='qmaint'){closeSheet();go('cman');return}
     if(ev==='addfactor'){addFactor();return}
-    if(ev==='quick'){quickSave(Number(b.dataset.v));return}
+    if(ev==='quick'){quickSave(E&&E.ql&&E.ql[Number(b.dataset.v)]);return}
     if(ev==='delh'&&F&&F.k==='opph'){const idx=Number(b.dataset.v),oid=F.id;mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);o.hours.splice(idx,1)});openForm('opph',oid);return}
     if(ev==='verifyfactor'){sb.auth.mfa.challengeAndVerify({factorId:F.enroll,code:v('fcode').replace(/\D/g,'')}).then(({error})=>{if(error)toast(authErr(error));else{toast('Dispositivo aggiunto');openFactors()}});return}
     if(ev==='unenroll'){sb.auth.mfa.unenroll({factorId:b.dataset.v}).then(({error})=>{if(error)toast(authErr(error));else{toast('Dispositivo rimosso');openFactors()}});return}
     if(!E)return;
     if(ev==='type'){keepExtra();E.type=b.dataset.v;if(E.cat&&catById(E.cat).type!==E.type)E.cat=null;if(E.type==='giro'&&(!E.to||E.to===E.acc))E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;drawEntry()}
     else if(ev==='cat'){keepExtra();E.cat=b.dataset.v;drawEntry()}
-    else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;drawEntry()}
+    else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;E.accSel=true;drawEntry()}
+    else if(ev==='qacc'){keepExtra();E.accSel=!!b.dataset.v;if(E.accSel)E.acc=b.dataset.v;drawEntry()}
     else if(ev==='to'){keepExtra();E.to=b.dataset.v;drawEntry()}
     else if(ev==='more'){keepExtra();E.more=!E.more;drawEntry()}
     else if(ev==='pad'){if(!E.pad){keepExtra();E.pad=true;drawEntry()}}

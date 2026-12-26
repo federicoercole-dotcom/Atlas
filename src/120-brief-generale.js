@@ -20,7 +20,3 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   return out.sort((a,b)=>a.p-b.p)}
 const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa',set:'Sicurezza',cre:'Crescita'};
 function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} rise" style="--i:${i}"${lnkA(x)}><span class="bic a-${x.area}" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]||NI[x.ic]||''}</svg></span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')}
-
-/* ---------- Home ---------- */
-/* ---------- Home ATLAS (HUD) ---------- */
-function hudArc(r,frac,cls,delay){const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc ${cls}" cx="110" cy="110" r="${r}" style="--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`}

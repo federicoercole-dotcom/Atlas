@@ -60,6 +60,8 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 
 Collegamenti: ogni segnalazione (cervello, briefing, Consulente, Piano) porta al punto esatto. `openMov({cat, acc, per, type, avoid, label})` apre Movimenti già filtrati; `lnkA(x)` genera il collegamento da `x.mov` o `x.go`. Una segnalazione nuova deve avere il suo.
 
+Home: una frase, la barra con il microfono, due numeri, la lista «Da decidere» e la giornata. `homeTodo()` unisce proposte del cervello (`brainList`), segnali (`homeBrief`) e voci da mettere nel calendario, senza doppioni: una segnalazione nuova va aggiunta a una di queste fonti, non come nuovo riquadro. Le urgenze (`p<=1`) restano sempre in vista, fino a tre.
+
 ## Piano di riorganizzazione (in corso)
 
 | PR | Contenuto | Stato |

@@ -563,13 +563,11 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
-  if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';S.fxView=null;clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
+  if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
-  const entering=main.dataset.enter==='1'&&S.fxView!==S.view;
   let html=V[S.view]();const say=!html.includes('data-hub=')&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
   document.getElementById('nav').innerHTML=navHtml();
-  if(entering){S.fxView=S.view;runFx()}else if(S.view==='home'&&!S.saidOnce)runFx();
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
 }
 const monthNav=k=>`<header class="top"><button class="ib" data-act="prev" aria-label="Mese precedente">‹</button><h1><span class="kick">${k}</span>${mLabel(S.ym)}</h1><button class="ib" data-act="next" aria-label="Mese successivo" ${S.ym>=curYm()?'disabled':''}>›</button></header>`;
@@ -832,10 +830,6 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   return out.sort((a,b)=>a.p-b.p)}
 const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa',set:'Sicurezza',cre:'Crescita'};
 function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} rise" style="--i:${i}"${lnkA(x)}><span class="bic a-${x.area}" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]||NI[x.ic]||''}</svg></span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')}
-
-/* ---------- Home ---------- */
-/* ---------- Home ATLAS (HUD) ---------- */
-function hudArc(r,frac,cls,delay){const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc ${cls}" cx="110" cy="110" r="${r}" style="--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`}
 /* ===================== CERVELLO A REGOLE =====================
    Tutto sul telefono, nessuna IA esterna. Ogni regola osserva i dati e, se serve, propone UNA azione concreta:
    tu approvi o ignori. Ciò che ignori resta silenzioso per un periodo (record cifrato 'brain'). */
@@ -1034,8 +1028,7 @@ const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.s
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
-  else{const say=document.getElementById('hxsay');if(say&&!say.classList.contains('typing')&&S.view==='home'){const h=new Date().getHours(),line=hudLine(homeBrief(),userName(),h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera');if(say.textContent!==line)say.textContent=line}
-   const nx=document.getElementById('hnnx'),n=nextEvent();if(nx&&n)nx.textContent=untilTxt(n.d,n.e.time)}
+  else{const el=document.getElementById('hmline');if(el){const line=homeLine();if(el.textContent!==line)el.textContent=line}}
   S.liveSig=liveSig();S.liveView=S.view}
 setInterval(liveTick,30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(liveTick,400)});
 /* piano della giornata: impegni, attività, casa e scadenze in un'unica linea del tempo */
@@ -1057,10 +1050,11 @@ function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[
    <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
-function planHtml(d){const plan=dayPlan(d),isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
+function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.past).length:0,plan=past&&!S.planPast?all.filter(x=>!x.past):all,isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
   for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
-  return plan.length?`<div class="pl">${rows}</div>`:`<p class="pl-empty">${isT?'Giornata libera: niente impegni, attività o scadenze.':'Niente in programma.'}</p>`}
+  const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
+  return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${!isT?'Niente in programma.':only&&dayPlan(d).length?'Nient\'altro in programma oggi.':'Giornata libera: niente impegni, attività o scadenze.'}</p>`}
 function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),left=evs.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const p=[];
   if(evs.length)p.push(evs.length===1?'Oggi hai un impegno':`Oggi hai ${evs.length} impegni`+(left.length&&left.length<evs.length?(left.length===1?', ne resta uno':`, ne restano ${left.length}`):''));else p.push('Oggi non hai impegni');
@@ -1073,53 +1067,30 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   {const nb=brainList().length;if(nb)s+=` Ho ${nb===1?'una proposta':nb+' proposte'} per te.`}
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
-function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
-  const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes(),hm=nowHM();
-  const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
-  const all=homeBrief(),sig=all.filter(x=>x.area!=='ag'),shown=S.briefAll?sig:sig.slice(0,4),line=hudLine(all,name,greet);
-  const plan=dayPlan(t),cur=plan.find(x=>x.now),nx=nextEvent(),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),pend=calPending();
-  const daily=spendToday(),np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
-  const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata').length;
-  const tiles=[{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?eur0(daily):eur0(st.exp),cu:daily!==null?daily:st.exp,money:1,s:daily!==null?'puoi spendere oggi':'spesi nel mese',x:tb?'budget al '+pct(st.budExp,tb)+'%':''},
-   {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:String(dayEvents(t).length),cu:dayEvents(t).length,s:dayEvents(t).length===1?'impegno oggi':'impegni oggi',x:ot.length?ot.length+' attività aperte'+(late?' · '+late+' in ritardo':''):'nessuna attività aperta',bad:late},
-   {k:'casa',go:'casa',ic:'house',name:'Casa',v:String(dueC),cu:dueC,s:dueC===1?'cosa da fare in 7 giorni':'cose da fare in 7 giorni',x:cm.length?cm.length+' '+plur(cm.length,'manutenzione seguita','manutenzioni seguite'):'da configurare'},
-   (()=>{const p=fitP(),d=p?fitWeekDone():0,nx=EDU_KEYS.map(k=>({k,a:eduNextAppt(k)})).filter(x=>x.a).sort((a,b)=>(a.a.d+a.a.time).localeCompare(b.a.d+b.a.time))[0];return {k:'cre',go:'coach',ic:'fit',name:'Crescita',v:p?String(d):'—',cu:d,s:p?'su '+(p.target||3)+' allenamenti questa settimana':'configura il coach',x:nx?'Prossima: '+GR.edu[nx.k].n+' '+dayName(nx.a.d)+' alle '+nx.a.time:''}})(),
-   {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:String(np||opps),cu:np||opps,s:np?(np===1?'proposta nuova':'proposte nuove'):'in corso',x:np?'dalla squadra AI':''}];
-  return `<section class="hx hx2">
-   <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato${S.syncing?' · sincronizzo':''}</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
-   <div class="hx-hero">
-    <div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
-     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="100"/>${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,tdT.length?tdDone/tdT.length:0,'tsk',450)}</svg>
-     <div class="hx-center"><b class="num" id="clock">${hm}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span></div></div>
-    <div class="hx-htx"><p class="hx-date">${esc(longDay(t))}<button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></p><p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p></div>
-   </div>
-   <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività oggi ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
-  </section>
-  <section class="hx-now rise" style="--i:1">
-   <div class="hn ${cur?'on':''}"><em>Adesso</em>${cur?`<b>${esc(cur.title)}</b><span>fino alle ${cur.end}${cur.sub?' · '+esc(cur.sub):''}</span>`:`<b>Libero</b><span>${plan.filter(x=>!x.time).length?'hai cose da chiudere in giornata':'nessun impegno in corso'}</span>`}</div>
-   <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num" id="hnnx">${esc(untilTxt(nx.d,nx.e.time))}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
-  </section>
-  ${(()=>{const b=brainList();return b.length?`<section class="brief hx-brain"><div class="bh"><h2>Atlas propone</h2><span>${b.length}</span></div>${brainCards(S.brainAll?b:b.slice(0,3))}${b.length>3?`<button class="lnk" data-act="brainall">${S.brainAll?'Mostra meno':'Mostra tutte ('+b.length+')'}</button>`:''}</section>`:''})()}
-  ${pend.length?`<button class="hx-cal rise" style="--i:2" data-act="calsync">${ico('cal')}<span><b>${pend.length===1?'1 voce non è':pend.length+' voci non sono'} nel calendario dell'iPhone</b><i>Un tocco: le aggiungo con gli avvisi${pend.some(x=>x.changed)?' · alcune sono modificate':''}</i></span><em>Aggiungi</em></button>`:''}
-  <section class="hx-plan rise" style="--i:2"><div class="bh"><h2>La tua giornata</h2><button class="lnk" data-go="agenda">Agenda</button></div>
-   ${planHtml(t)}
-   <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
-  <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
-  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Chiedi o comanda: «cosa ho domani?», «pizza 18»" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
-  <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${sig.length?sig.length+' in tutto':'nessuno'}</span></div>
-   ${sig.length?briefCards(shown)+(sig.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+sig.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Conti e casa sono in ordine.</span></div></div>'}</section>`}
+
+/* Home: una frase, la barra, due numeri, una sola lista di cose da decidere, la giornata.
+   Regola: una cosa da decidere compare UNA volta sola; il dettaglio sta nella sua sezione. */
+function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent();
+  const at=nx?(nx.d===t?`alle ${nx.e.time}, ${untilTxt(nx.d,nx.e.time)}`:untilTxt(nx.d,nx.e.time)):'';
+  return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:''):nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.`:'Niente in vista.')}
+/* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
+   se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
+function homeTodo(){const sig=homeBrief().filter(x=>x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
+  for(const b of brainList()){const k=b.key.split(':'),id=['late','maint','dlm'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,t:b.t,html:()=>brainCards([b])})}
+  for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,t:deEnt(x.t),html:()=>briefCards([x])})}
+  const n=calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',t:'calendario dell\'iPhone',html:()=>briefCards([x])})}
+  return out.sort((a,b)=>a.p-b.p||(a.pay??1)-(b.pay??1))}
+function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo=homeTodo(),open=S.brainAll?todo.length:Math.max(1,Math.min(3,todo.filter(x=>x.p<=1).length)),rest=todo.slice(open),ids=new Set(todo.map(x=>x.id).filter(Boolean));
+  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
+  const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
+  return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
+  <p class="hm-line" id="hmline">${esc(homeLine())}</p>
+  <label class="say hx-cmd">${ico('spark')}<input id="say2" placeholder="Chiedi…" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
+  <div class="hm-nums">${nums.map(x=>`<button class="a-${x.k}" data-go="${x.go}" data-portal="1"><b class="num">${x.v}</b><span>${x.s}</span></button>`).join('')}</div>
+  ${todo.length?`<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||S.brainAll?`<button class="hm-more" data-act="brainall">${S.brainAll?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`:''}
+  <section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
+   ${tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
-setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
-
-/* ---------- effetti: scrittura, conteggi ---------- */
-let fxRun=0;
-function runFx(){const run=++fxRun,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const say=document.getElementById('hxsay');
-  if(say&&!S.saidOnce){const txt=say.dataset.text||'';S.saidOnce=true;if(reduce){say.textContent=txt}else{let i=0;say.classList.add('typing');const step=()=>{if(run!==fxRun||!say.isConnected){say.textContent=txt;return}i=Math.min(txt.length,i+2);say.textContent=txt.slice(0,i);if(i<txt.length)setTimeout(step,22);else say.classList.remove('typing')};setTimeout(step,450)}}
-  if(reduce)return;
-  for(const el of main.querySelectorAll('[data-cu]')){const to=Number(el.dataset.cu)||0,money=el.dataset.money==='1';if(!to)continue;const t0=performance.now(),dur=900;
-    const f=now=>{if(run!==fxRun||!el.isConnected)return;const k=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-k,3),v=to*e;el.textContent=money?eur0(Math.round(v/100)*100):String(Math.round(v));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)}}
-
 /* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
 const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
 function animateMain(kind,dir){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;main.style.opacity='0';requestAnimationFrame(()=>requestAnimationFrame(()=>{main.style.opacity='';animateMain_(kind,dir)}))}
@@ -1362,7 +1333,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -1408,8 +1379,9 @@ async function areaAct(act,val,el){
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
   if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
-  if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(document.getElementById('hxsay')?.textContent||hudLine(homeBrief(),userName(),greetNow()));return true}
+  if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
   if(act==='askq'){handleSay(val);return true}
   if(act==='vpick'){ls.set('voice',val);pickVoice();speak('Ciao, sono Atlas. Questa è la mia voce.');draw();return true}
@@ -1479,7 +1451,7 @@ oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=
      ${tb?`<div class="meter" role="img" aria-label="Speso il ${p.toFixed(0)}% del budget"><div class="fill ${p>100?'over':''}" style="width:${Math.min(100,p).toFixed(1)}%"></div><div class="pace" style="left:${Math.min(100,expPace/tb*100).toFixed(1)}%"></div></div>`:''}
      ${note?`<p class="sub">${note}${st.freeExp>0?` Più ${eur0(st.freeExp)} in categorie senza tetto.`:''}</p>`:''}
      ${TAok?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TAok.spend)}</td></tr>${TAok.outside?`<tr><td>Accantonamenti non separati</td><td class="num">−${eur(TAok.outside)}</td></tr>`:''}${TAok.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TAok.pendExp)}</td></tr>`:''}${TAok.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TAok.goalPend)}</td></tr>`:''}<tr class="tot"><td>Liberi per ${TAok.days} ${TAok.days===1?'giorno':'giorni'}</td><td class="num">${eur(TAok.value)}</td></tr>${tdAll?`<tr><td>Già speso oggi</td><td class="num">${eur(tdAll)}</td></tr>`:''}${perB!==null?`<tr><td>Budget rimasto per oggi</td><td class="num">${eur(Math.floor(perB))}</td></tr>`:''}</table><p style="margin:8px 0 0;font-size:13px;opacity:.85">Ti mostro il più basso tra budget e liquidità.</p></details>`:''}</section>`}
-  const quick=quickList()[0];
+  const quick=quickList()[0]?.t;
   return head+offlineBanner()
 
    +(hero.startsWith('<section class="crehero')?hero.replace('</section>','</section>'+`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`):`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`+hero)+briefingHtml()
@@ -2028,12 +2000,12 @@ function fmtBuf(b){if(!b)return '0';let [i,d]=b.split(',');i=grp(Number(i||0));r
 function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCatHidden(c)||c.id===E.cat).slice().sort((a,b)=>(u[b.id]||0)-(u[a.id]||0));const G=E.type==='giro';
   const accChips=(sel,ev)=>`<div class="chips">${S.settings.accounts.map(a=>`<button class="chip ${sel===a.id?'on':''}" data-e="${ev}" data-v="${a.id}">${esc(a.name)}</button>`).join('')}</div>`;
   const sumLine=G?`Giroconto · <b>${esc(accName(E.acc))}</b> → <b>${esc(accName(E.to))}</b> · ${esc(dLabel(E.date).toLowerCase())}`:`${E.type==='inc'?'Entrata':'Uscita'} · ${E.cat?`<b>${esc(catById(E.cat).name)}</b>`:'<i>scegli la categoria</i>'} · ${esc(accName(E.acc))} · ${esc(dLabel(E.date).toLowerCase())}${E.note?' · '+esc(E.note):''}`;
-  {const om=sheet.querySelector('.e-mid');if(om&&sheet.classList.contains('entry'))E.midY=om.scrollTop;else E.midY=0}
+  {const om=sheet.querySelector('.e-mid');if(om&&sheet.classList.contains('entry'))E.midY=om.scrollTop;else E.midY=0;E.qx=document.getElementById('qaccs')?.scrollLeft||0}
   sheet.classList.add('entry');
   sheet.innerHTML=`<div class="e-top"><div class="shead"><div class="seg"><button class="${E.type==='exp'?'on':''}" data-e="type" data-v="exp">Uscita</button><button class="${E.type==='inc'?'on':''}" data-e="type" data-v="inc">Entrata</button><button class="${G?'on':''}" data-e="type" data-v="giro">Giroconto</button></div>
     <button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
   <button class="amount num ${E.buf?'':'ph'}${E.pad?'':' tap'}" id="amt" data-e="pad" aria-live="polite" aria-label="Importo${E.pad?'':': tocca per modificarlo'}">€ ${fmtBuf(E.buf)}</button><p class="e-sum">${sumLine}${E.pad?'':' · <span class="mut">tocca l\'importo per cambiarlo</span>'}</p></div>
-  <div class="e-mid">${E.mode==='new'&&E.type==='exp'&&!E.cat?(()=>{const q=quickList();return q.length?`<div class="quick"><span class="note" style="margin:0">Un tocco e registri:</span><div class="chips">${q.map((t,i)=>`<button class="chip" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(t.cat).color}"></span>${esc(t.note||catById(t.cat).name)} · <b class="num">${eur(t.amount)}</b></button>`).join('')}</div></div>`:''})():''}
+  <div class="e-mid">${E.mode==='new'&&E.type==='exp'&&!E.cat?quickHtml():''}
   ${G?`<p class="note" style="margin:0">Da</p>${accChips(E.acc,'acc')}<p class="note" style="margin:0">A</p>${accChips(E.to,'to')}<p class="note" style="margin:0">Es. prelievo al bancomat (Conto → Contanti), ricarica della prepagata, versamento sul conto risparmio. Non conta come spesa.</p>`:`<div class="chips">${list.map(c=>`<button class="chip ${E.cat===c.id?'on':''}" data-e="cat" data-v="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>`}
   <button class="more" data-e="more"><span>${G?'':esc(accName(E.acc))+' · '}${dLabel(E.date)}${E.note?' · '+esc(E.note):''}${E.avoid?' · evitabile':''}</span><span>${E.more?'▴':'▾'}</span></button>
   <div class="extra ${E.more?'open':''}">${G?'':accChips(E.acc,'acc')}
@@ -2042,7 +2014,7 @@ function drawEntry(){const u=usage();const list=cats(E.type).filter(c=>!isOppCat
   ${balHint()}</div>
   <div class="e-bot">${E.pad?`<div class="pad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-k="${k}" aria-label="${k==='⌫'?'Cancella':k}">${k}</button>`).join('')}</div>`:''}
   <div class="e-act">${E.mode==='edit'?'<button class="btn del" data-e="del">Elimina</button>':''}<button class="save" data-e="save">${E.mode==='edit'?'Salva modifiche':'Registra'}</button></div></div>`;
-  const mid=sheet.querySelector('.e-mid');if(mid&&E.midY)mid.scrollTop=E.midY}
+  const mid=sheet.querySelector('.e-mid');if(mid&&E.midY)mid.scrollTop=E.midY;const qa=document.getElementById('qaccs');if(qa&&E.qx)qa.scrollLeft=E.qx}
 function balHint(){if(!E)return '';const G=E.type==='giro',amt=parseEur(E.buf)||0,ts=E.mode==='edit'?(E.ts||0):Date.now()+1;
   const legs=G?[[E.acc,-1],[E.to,1]]:[[E.acc,E.type==='inc'?1:-1]];const out=[];
   for(const [id,sg] of legs){const a=accById(id);if(!a||!a.since)continue;
@@ -2055,8 +2027,18 @@ function key(k){let b=E.buf;if(k==='⌫')b=b.slice(0,-1);else if(k===','){if(!b.
   E.buf=b;const el=document.getElementById('amt');el.textContent='€ '+fmtBuf(b);el.classList.toggle('ph',!b);refreshHint()}
 function refreshHint(){const h=document.getElementById('balhint'),n=balHint();if(h)h.outerHTML=n||'';else if(n)document.querySelector('#sheet .e-mid')?.insertAdjacentHTML('beforeend',n)}
 function keepExtra(){const ne=document.getElementById('enote'),de=document.getElementById('edate'),ae=document.getElementById('eavoid'),dt=document.getElementById('edetr');if(ne)E.note=ne.value;if(de&&de.value)E.date=de.value;if(ae)E.avoid=ae.checked;if(dt)E.detr=dt.checked}
-let QL=[];function quickList(){const since=addDays(todayStr(),-90),m={};for(const t of S.tx.values()){if(t.type!=='exp'||isGiro(t)||t.rec||t.date<since||catById(t.cat).fund||catById(t.cat).debt)continue;const k=[t.cat,t.acc,t.amount,(t.note||'').trim().toLowerCase()].join('|');(m[k]=m[k]||{t,n:0}).n++}QL=Object.values(m).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||b.t.ts-a.t.ts).slice(0,3).map(x=>x.t);return QL}
-function quickSave(i){const q=QL[i];if(!q)return;const t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:q.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+(t.note||catById(t.cat).name),()=>saveRows([],[t]))})}
+/* scorciatoie: spese ripetute negli ultimi 90 giorni. Ognuna porta il conto su cui verrà registrata:
+   quello scelto (acc) oppure quello abituale. Un conto cancellato non si propone: si usa l'ultimo conto usato. */
+function quickList(acc){const since=addDays(todayStr(),-90),m={};
+  for(const t of S.tx.values()){if(t.type!=='exp'||isGiro(t)||t.rec||t.date<since||catById(t.cat).fund||catById(t.cat).debt)continue;
+    const a=acc||(accById(t.acc)?t.acc:E_defaultAcc()),k=[t.cat,a,t.amount,quickName(t).toLowerCase()].join('|');(m[k]=m[k]||{t,acc:a,n:0}).n++}
+  return Object.values(m).filter(x=>x.n>=2).sort((a,b)=>b.n-a.n||b.t.ts-a.t.ts).slice(0,3)}
+const quickName=t=>(t.note||'').trim()||catById(t.cat).name;
+function quickHtml(){const q=E.ql=quickList(E.accSel?E.acc:null),A=S.settings.accounts;if(!q.length)return '';
+  const acc=(id,l)=>`<button class="chip ${(E.accSel?E.acc:'')===id?'on':''}" data-e="qacc" data-v="${id}" aria-pressed="${(E.accSel?E.acc:'')===id}">${esc(l)}</button>`;
+  return `<div class="quick"><span class="note" style="margin:0">Un tocco e registri${A.length>1?', pagando con:':':'}</span>${A.length>1?`<div class="chips scroll" id="qaccs">${acc('','Abituale')}${A.map(a=>acc(a.id,a.name)).join('')}</div>`:''}
+   ${q.map((x,i)=>`<button class="qk" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(x.t.cat).color}"></span><span class="qt"><span>${esc(quickName(x.t))}</span><small>${esc(accName(x.acc))}</small></span><b class="num">${eur(x.t.amount)}</b></button>`).join('')}</div>`}
+function quickSave(x){if(!x)return;const q=x.t,t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:x.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+quickName(t)+' · '+accName(t.acc),()=>saveRows([],[t]))})}
 function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
@@ -2303,7 +2285,7 @@ document.addEventListener('click',e=>{
     else if(act==='newexp')openEntry();
     else if(act==='newinc')openEntry(null,{type:'inc'});
     else if(act==='newgiro')openEntry(null,{type:'giro'});
-    else if(act==='quick0'){quickList();quickSave(0)}
+    else if(act==='quick0')quickSave(quickList()[0]);
     else if(act==='zero'){const d=a.dataset.v;mutateSettings(st=>{st.zeroDays=[...(st.zeroDays||[]).filter(x=>x>=addDays(todayStr(),-60)),d]});toast('Segnato: nessuna spesa il '+dLabel(d).toLowerCase())}
     else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
     else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
@@ -2340,14 +2322,15 @@ document.addEventListener('click',e=>{
     if(ev==='qreadu'){closeSheet();openForm('reading',null,{uid:b.dataset.v});return}
     if(ev==='qmaint'){closeSheet();go('cman');return}
     if(ev==='addfactor'){addFactor();return}
-    if(ev==='quick'){quickSave(Number(b.dataset.v));return}
+    if(ev==='quick'){quickSave(E&&E.ql&&E.ql[Number(b.dataset.v)]);return}
     if(ev==='delh'&&F&&F.k==='opph'){const idx=Number(b.dataset.v),oid=F.id;mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);o.hours.splice(idx,1)});openForm('opph',oid);return}
     if(ev==='verifyfactor'){sb.auth.mfa.challengeAndVerify({factorId:F.enroll,code:v('fcode').replace(/\D/g,'')}).then(({error})=>{if(error)toast(authErr(error));else{toast('Dispositivo aggiunto');openFactors()}});return}
     if(ev==='unenroll'){sb.auth.mfa.unenroll({factorId:b.dataset.v}).then(({error})=>{if(error)toast(authErr(error));else{toast('Dispositivo rimosso');openFactors()}});return}
     if(!E)return;
     if(ev==='type'){keepExtra();E.type=b.dataset.v;if(E.cat&&catById(E.cat).type!==E.type)E.cat=null;if(E.type==='giro'&&(!E.to||E.to===E.acc))E.to=S.settings.accounts.find(a=>a.id!==E.acc)?.id;drawEntry()}
     else if(ev==='cat'){keepExtra();E.cat=b.dataset.v;drawEntry()}
-    else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;drawEntry()}
+    else if(ev==='acc'){keepExtra();E.acc=b.dataset.v;E.accSel=true;drawEntry()}
+    else if(ev==='qacc'){keepExtra();E.accSel=!!b.dataset.v;if(E.accSel)E.acc=b.dataset.v;drawEntry()}
     else if(ev==='to'){keepExtra();E.to=b.dataset.v;drawEntry()}
     else if(ev==='more'){keepExtra();E.more=!E.more;drawEntry()}
     else if(ev==='pad'){if(!E.pad){keepExtra();E.pad=true;drawEntry()}}
@@ -2396,7 +2379,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.25-2';
+const APP_V='2026.12.26-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2799,6 +2782,8 @@ function eduRec(k){const r=itemsOf('edu').find(x=>x.id==='edu-'+k);const base={_
 function eduState(k){const C=GR.edu[k],r=eduRec(k),m=Math.min(r.m||0,C.modules.length-1),mod=C.modules[m],ls=mod.lessons||[];
   const next=ls.find(l=>!r.done[l.id]),est=C.modules.reduce((a,x)=>a+(x.lessons?x.lessons.length:C.perWeek*4),0),doneN=C.modules.reduce((a,x)=>a+(x.lessons||[]).filter(l=>r.done[l.id]).length,0);
   return {C,r,m,mod,ls,next,locked:!mod.lessons,testReady:!!mod.lessons&&!next,pct:Math.round(doneN/est*100),doneN,modDone:ls.filter(l=>r.done[l.id]).length}}
+/* una lezione di qualunque modulo già aperto: quelle dei moduli superati restano rileggibili */
+function eduFind(k,lid){const ms=GR.edu[k].modules;for(let mi=0;mi<ms.length;mi++){const idx=(ms[mi].lessons||[]).findIndex(l=>l.id===lid);if(idx>=0)return {mi,idx,ls:ms[mi].lessons,L:ms[mi].lessons[idx]}}return null}
 function eduNextAppt(k){const r=eduRec(k);let best=null;for(const s of r.sched||[]){for(let i=0;i<8;i++){const d=addDays(todayStr(),i);if(new Date(d+'T12:00:00').getDay()!==Number(s.wd))continue;if(i===0&&s.time<=nowHM())continue;const x={d,time:s.time};if(!best||x.d+x.time<best.d+best.time)best=x;break}}return best}
 function eduSay(k){const s=eduState(k),a=eduNextAppt(k);if(s.locked)return `${s.C.teacher.name}: hai finito i moduli scritti finora, il prossimo è in preparazione.`;
   return `Modulo ${s.m+1}, «${s.mod.t}»: ${s.modDone} ${plur(s.modDone,'lezione','lezioni')} su ${s.ls.length}. ${s.testReady?'È il momento della verifica del modulo.':'Prossima: '+s.next.t+'.'}${a?' Appuntamento '+dayName(a.d)+' alle '+a.time+'.':''}`}
@@ -2807,6 +2792,7 @@ function teacherSays(k,s){const T=s.C.teacher,last=Object.values(s.r.done).sort(
   if(s.locked)return `Bravo: hai completato tutto quello che ho preparato finora. Sto scrivendo il modulo ${s.m+1}, «${s.mod.t}».`;
   if(s.testReady)return `Hai finito tutte le lezioni del modulo ${s.m+1}. Ripassa quello che ti sembra più debole e, quando ti senti pronto, fai la verifica: è lì che vedo davvero i tuoi progressi.`;
   if(gap!==null&&gap>=7)return `Non ci vediamo da ${gap} giorni. Nessun problema: ripassa due minuti la lezione precedente e poi riprendiamo con «${s.next.t}».`;
+  if(!s.modDone)return `Si comincia il modulo ${s.m+1}, «${s.mod.t}». La prima lezione è «${s.next.t}»: con calma, come sempre.`;
   return `Ottimo ritmo: ${s.modDone} ${plur(s.modDone,'lezione','lezioni')} su ${s.ls.length} in questo modulo. Oggi ti aspetta «${s.next.t}».`}
 /* ---------- disegni ---------- */
 function svgKb(from,to,marks){const W='CDEFGAB',a=noteIdx(from),b=noteIdx(to),keys=[];for(let i=a;i<=b;i++)keys.push(W[i%7]+Math.floor(i/7));
@@ -2814,12 +2800,38 @@ function svgKb(from,to,marks){const W='CDEFGAB',a=noteIdx(from),b=noteIdx(to),ke
     if(n[0]==='C'&&n!==from)wh+='';if('CDFGA'.includes(n[0])&&i<keys.length-1)bl+=`<rect x="${i*kw+kw-7}" y=".5" width="14" height="${kh*.6}" rx="2" class="kb"/>`});
   keys.forEach((n,i)=>{if(n[0]==='C')wh+=`<text x="${i*kw+kw/2}" y="${kh+14}" class="kc">Do${n.slice(-1)}</text>`});
   return `<svg class="dkb" viewBox="0 0 ${w+1} ${kh+18}" role="img" aria-label="Tastiera">${wh}${bl}</svg>`}
-function svgStaff(clef,notes,names,hl){const ref=clef==='bass'?noteIdx('G2'):noteIdx('E4'),n=notes.length,x0=58,dx=40,w=x0+n*dx+10,B=78,H=5;let s='';
+function svgStaff(clef,notes,names,hl,cols){const ref=clef==='bass'?noteIdx('G2'):noteIdx('E4'),n=notes.length,x0=58,dx=40,w=x0+(cols||n)*dx+10,B=78,H=5;let s='';
   for(let i=0;i<5;i++)s+=`<line x1="6" x2="${w-4}" y1="${B-i*10}" y2="${B-i*10}" class="sl"/>`;
   s+=clef==='bass'?`<circle cx="22" cy="${B-30}" r="9" class="cl"/><text x="22" y="${B-26.5}" class="clt">Fa</text><circle cx="36" cy="${B-34}" r="2" class="cld"/><circle cx="36" cy="${B-26}" r="2" class="cld"/>`:`<circle cx="22" cy="${B-10}" r="9" class="cl"/><text x="22" y="${B-6.5}" class="clt">Sol</text>`;
   notes.forEach((nt,i)=>{const d=noteIdx(nt)-ref,x=x0+i*dx+dx/2,y=B-d*H;for(let k=-2;k>=d;k-=2)s+=`<line x1="${x-11}" x2="${x+11}" y1="${B-k*H}" y2="${B-k*H}" class="sl"/>`;for(let k=10;k<=d;k+=2)s+=`<line x1="${x-11}" x2="${x+11}" y1="${B-k*H}" y2="${B-k*H}" class="sl"/>`;
     s+=`<ellipse cx="${x}" cy="${y}" rx="6.5" ry="4.8" transform="rotate(-20 ${x} ${y})" class="nh${hl?' hl':''}"/>`;if(names)s+=`<text x="${x}" y="${B+30}" class="nn">${noteName(nt)}</text>`});
   return `<svg class="dst" viewBox="0 0 ${w} ${B+(names?40:22)}" role="img" aria-label="Pentagramma">${s}</svg>`}
+/* spartito a una o due mani: le note che suonano insieme sono incolonnate. Formato delle note: vedi SC in courses.js */
+const scParse=s=>s.split('|').map(bar=>bar.trim().split(/\s+/).map(tok=>{const m=/^([A-G]\d(?:\+[A-G]\d)*)(?:_(\d))?(?::(\d))?$/.exec(tok);return {n:m[1].split('+'),d:Number(m[2]||1),f:m[3]||''}}));
+function svgScore(ts,rh,lh){const beats=Number(ts.split('/')[0]),R=rh&&scParse(rh),L=lh&&scParse(lh),N=(R||L).length,dx=beats===3?38:33,x0=62,gap=12,bw=beats*dx+gap,H=5,out=[];
+  const staves=[R&&{bars:R,clef:'treble',B:70},L&&{bars:L,clef:'bass',B:R?164:70}].filter(Boolean),last=staves[staves.length-1],h=last.B+(L?40:24),top=staves[0].B-40;
+  for(let r=0;r<N;r+=2){const w=x0+2*bw+8,nb=Math.min(2,N-r),xe=x0+nb*bw;let s='';
+    for(const st of staves){const B=st.B,bass=st.clef==='bass',ref=noteIdx(bass?'G2':'E4');
+      for(let i=0;i<5;i++)s+=`<line x1="6" x2="${xe}" y1="${B-i*10}" y2="${B-i*10}" class="sl"/>`;
+      s+=bass?`<circle cx="22" cy="${B-30}" r="9" class="cl"/><text x="22" y="${B-26.5}" class="clt">Fa</text><circle cx="35" cy="${B-34}" r="2" class="cld"/><circle cx="35" cy="${B-26}" r="2" class="cld"/>`:`<circle cx="22" cy="${B-10}" r="9" class="cl"/><text x="22" y="${B-6.5}" class="clt">Sol</text>`;
+      if(!r)s+=ts.split('/').map((t,i)=>`<text x="48" y="${B-22+i*20}" class="tsn">${t}</text>`).join('');
+      for(let j=0;j<nb;j++){let t=0;for(const e of st.bars[r+j]){const x=x0+j*bw+14+t*dx,ds=e.n.map(n=>noteIdx(n)-ref),ys=ds.map(d=>B-d*H),hi=Math.min(...ys),lo=Math.max(...ys),up=(hi+lo)/2>B-20;
+          for(let k=-2;k>=Math.min(...ds);k-=2)s+=`<line x1="${x-11}" x2="${x+11}" y1="${B-k*H}" y2="${B-k*H}" class="sl"/>`;for(let k=10;k<=Math.max(...ds);k+=2)s+=`<line x1="${x-11}" x2="${x+11}" y1="${B-k*H}" y2="${B-k*H}" class="sl"/>`;
+          ys.forEach((y,i)=>{s+=`<ellipse cx="${x}" cy="${y}" rx="6.2" ry="4.6" transform="rotate(-20 ${x} ${y})" class="nh${e.d>1?' open':''}"/>`;if(e.d===3)s+=`<circle cx="${x+12}" cy="${ds[i]%2?y:y-5}" r="2" class="nd"/>`});
+          if(e.d<4)s+=up?`<path class="stem" d="M${x+5.7} ${lo-1}V${hi-30}"/>`:`<path class="stem" d="M${x-5.7} ${hi+1}V${lo+30}"/>`;
+          if(e.f)s+=`<text x="${x}" y="${bass?B+34:B-54}" class="nn">${e.f}</text>`;t+=e.d}}}
+    s+=`<line x1="6" x2="6" y1="${top}" y2="${last.B}" class="sl"/>`;for(let j=1;j<=nb;j++)s+=`<line x1="${x0+j*bw}" x2="${x0+j*bw}" y1="${top}" y2="${last.B}" class="sl"/>`;
+    if(r+nb===N)s+=`<line x1="${xe-4}" x2="${xe-4}" y1="${top}" y2="${last.B}" class="sl"/>`;
+    out.push(`<svg class="dst dsc" viewBox="0 0 ${w} ${h}" role="img" aria-label="Spartito, battute ${r+1}-${r+nb}">${s}</svg>`)}
+  return out.join('')}
+/* ascolto dello spartito: stesso sintetizzatore della teoria; si ferma cambiando lezione o quando Atlas ascolta */
+const SCP={key:null,out:null,t:null};
+const scBtn=()=>{const b=SCP.key&&main.querySelector(`[data-g=scplay][data-v="${CSS.escape(SCP.key)}"]`);if(b){b.classList.remove('on');b.querySelector('b').textContent='Ascolta'}};
+function scStop(){clearTimeout(SCP.t);scBtn();if(SCP.out)SCP.out.disconnect();SCP.key=null;SCP.out=null}
+function scPlay(key,btn){const same=SCP.key===key;scStop();if(same)return;const [k,lid,bi]=key.split('|'),f=eduFind(k,lid),b=f&&f.L.blocks[bi],ctx=b&&tAC();if(!ctx)return;metroStop();lisStop(true);
+  const out=ctx.createGain();out.connect(ctx.destination);const via={createGain:()=>ctx.createGain(),createOscillator:()=>ctx.createOscillator(),destination:out},beat=60/b.bpm,t0=ctx.currentTime+.1;let end=0;
+  for(const [h,vol] of [[b.rh,.32],[b.lh,.17]]){if(!h)continue;let t=0;for(const e of scParse(h).flat()){for(const n of e.n)tTone(via,midiOfNote(n),t0+t*beat,e.d*beat*.98,vol);t+=e.d}end=Math.max(end,t)}
+  SCP.key=key;SCP.out=out;btn.classList.add('on');btn.querySelector('b').textContent='Stop';SCP.t=setTimeout(scStop,(end*beat+.4)*1000)}
 function svgChord(name,frets,fingers){const x=i=>18+i*17,y=f=>34+f*24;let s=`<text x="60.5" y="14" class="cn">${esc(name)}</text><line x1="${x(0)}" x2="${x(5)}" y1="${y(0)}" y2="${y(0)}" class="nut"/>`;
   for(let f=1;f<=4;f++)s+=`<line x1="${x(0)}" x2="${x(5)}" y1="${y(f)}" y2="${y(f)}" class="fr"/>`;for(let i=0;i<6;i++)s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(0)}" y2="${y(4)}" class="gs"/>`;
   frets.forEach((f,i)=>{if(f<0)s+=`<text x="${x(i)}" y="${y(0)-6}" class="xo">×</text>`;else if(f===0)s+=`<circle cx="${x(i)}" cy="${y(0)-9}" r="4" class="op"/>`;else s+=`<circle cx="${x(i)}" cy="${(y(f-1)+y(f))/2}" r="7" class="dot"/>${fingers&&fingers[i]?`<text x="${x(i)}" y="${(y(f-1)+y(f))/2+3.5}" class="fn">${fingers[i]}</text>`:''}`});
@@ -2831,8 +2843,8 @@ function speakEn(txt){if(!('speechSynthesis' in window))return;speechSynthesis.c
 let AC=null;const metro={on:false,bpm:60,t:null,n:0,btn:null};
 function click(acc){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=acc?1500:1000;g.gain.setValueAtTime(.0001,AC.currentTime);g.gain.exponentialRampToValueAtTime(.6,AC.currentTime+.002);g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+.06);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+.07)}catch(e){}}
 function metroStop(){clearInterval(metro.t);metro.on=false;if(metro.btn){metro.btn.classList.remove('on');metro.btn.querySelector('b').textContent='Metronomo'}metro.btn=null}
-function metroToggle(btn){const bpm=Number(btn.dataset.bpm)||60;if(metro.on&&metro.btn===btn){metroStop();return}metroStop();metro.on=true;metro.btn=btn;metro.n=0;btn.classList.add('on');btn.querySelector('b').textContent='Stop';
-  const tick=()=>{click(metro.n%4===0);btn.classList.toggle('beat',metro.n%2===0);metro.n++};tick();metro.t=setInterval(tick,60000/bpm)}
+function metroToggle(btn){const bpm=Number(btn.dataset.bpm)||60,beats=Number(btn.dataset.beats)||4;if(metro.on&&metro.btn===btn){metroStop();return}metroStop();metro.on=true;metro.btn=btn;metro.n=0;btn.classList.add('on');btn.querySelector('b').textContent='Stop';
+  const tick=()=>{click(metro.n%beats===0);btn.classList.toggle('beat',metro.n%2===0);metro.n++};tick();metro.t=setInterval(tick,60000/bpm)}
 function timerRun(btn,sec,done){if(btn.dataset.run){clearInterval(Number(btn.dataset.run));delete btn.dataset.run;btn.querySelector('b').textContent=btn.dataset.lbl;return}
   let n=sec;btn.dataset.lbl=btn.dataset.lbl||btn.querySelector('b').textContent;const f=()=>{btn.querySelector('b').textContent=Math.floor(n/60)+':'+pad(n%60);if(n--<=0){clearInterval(id);delete btn.dataset.run;btn.querySelector('b').textContent='Tempo!';click(true);setTimeout(()=>click(true),180);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}done&&done()}};const id=setInterval(f,1000);btn.dataset.run=id;f()}
 /* ---------- rendering dei blocchi ---------- */
@@ -2849,6 +2861,7 @@ function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];if(b.k==
   case 'table':return `<div class="blk">${b.h?`<h3>${esc(b.h)}</h3>`:''}<table class="ltab">${b.rows.map((row,i)=>`<tr>${row.map(c=>i?`<td>${mdl(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div>`;
   case 'kb':return `<figure class="blk fig">${svgKb(b.from,b.to,b.marks)}${b.cap?`<figcaption>${esc(b.cap)}</figcaption>`:''}</figure>`;
   case 'staff':return `<figure class="blk fig">${svgStaff(b.clef,b.notes,b.names)}${b.cap?`<figcaption>${esc(b.cap)}</figcaption>`:''}</figure>`;
+  case 'score':{const key=k+'|'+L.id+'|'+bi,on=SCP.key===key;return `<figure class="blk fig spart"><h3>${esc(b.t)}</h3><p>${mdl(b.x)}</p>${svgScore(b.ts,b.rh,b.lh)}<div class="exbtn"><button class="btn${on?' on':''}" data-g="scplay" data-v="${key}">${ico('vol')}<b>${on?'Stop':'Ascolta'}</b></button></div></figure>`}
   case 'chord':return `<figure class="blk fig ch">${svgChord(b.name,b.frets,b.fingers)}${b.cap?`<figcaption>${mdl(b.cap)}</figcaption>`:''}</figure>`;
   case 'chords':return `<div class="blk chgrid">${b.list.map(c=>`<figure class="fig ch">${svgChord(c[0],c[1],c[2])}</figure>`).join('')}</div>`;
   case 'say':return `<div class="blk say"><button class="spk" data-g="en" data-v="${esc(b.en)}" aria-label="Ascolta">${ico('vol')}</button><div><b lang="en">${esc(b.en)}</b><span>${esc(b.it)}</span></div></div>`;
@@ -2861,7 +2874,7 @@ function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];if(b.k==
       <div class="exbtn"><button class="btn tim" data-g="tim" data-v="60">${ico('play')}<b>Avvia 1 minuto</b></button><input type="number" inputmode="numeric" placeholder="cambi" data-om="${key}" class="omin"><button class="btn sm" data-g="omsave" data-v="${key}|${k}|${L.id}|${bi}">Salva</button></div>
       ${hist.length?`<p class="note">Ultimo: ${hist[hist.length-1].n} · migliore: ${best} · obiettivo ${b.goal}${best>=b.goal?' ✓':''}</p>`:''}</div>`}
   case 'ex':return `<div class="blk exb${exd?' done':''}"><h3>${esc(b.t)}${b.min?` <small>${b.min} min</small>`:''}</h3><p>${mdl(b.x)}</p><div class="exbtn">
-      ${b.bpm?`<button class="btn met" data-g="met" data-bpm="${b.bpm}">${ico('music')}<b>Metronomo</b><em>${b.bpm} bpm</em></button>`:''}${b.min?`<button class="btn tim" data-g="tim" data-v="${b.min*60}">${ico('play')}<b>Timer ${b.min} min</b></button>`:''}
+      ${b.bpm?`<button class="btn met" data-g="met" data-bpm="${b.bpm}"${b.beats?` data-beats="${b.beats}"`:''}>${ico('music')}<b>Metronomo</b><em>${b.bpm} bpm</em></button>`:''}${b.min?`<button class="btn tim" data-g="tim" data-v="${b.min*60}">${ico('play')}<b>Timer ${b.min} min</b></button>`:''}
       <button class="btn sm exdone${exd?' on':''}" data-g="exdone" data-v="${k}|${L.id}|${bi}">${exd?'✓ Fatto':'Segna fatto'}</button></div></div>`;
   default:return ''}}
 function checkHtml(k,L,list,key,title){const Q=(S.chk=S.chk||{})[key]||{a:{}};
@@ -2874,13 +2887,14 @@ const fillOk=(q,a)=>!!a&&q.fill.split('|').some(x=>nrm(x)===nrm(a));
 /* ---------- ascolto: esercizi in cui Atlas ti sente suonare ---------- */
 const CH_CANDS=[['Mi',4,'maj'],['La',9,'maj'],['Re',2,'maj'],['Sol',7,'maj'],['Do',0,'maj'],['Fa',5,'maj'],['Mi-',4,'min'],['La-',9,'min'],['Re-',2,'min']].map(([n,root,kind])=>({n,root,kind}));
 const CH_TIPS={'Re':'nel Re non suonare la 6ª e la 5ª corda: parti dalla corda di Re','Do':'nel Do la 6ª corda non si suona e l\'anulare deve stare sulla 5ª','Sol':'nel Sol controlla che il Si (2ª corda) suoni a vuoto, senza essere toccato','La':'nel La le tre dita stanno strette nel 2° tasto: l\'anulare spesso spegne la 1ª corda','Mi':'nel Mi suonano tutte e sei le corde: controlla che l\'indice non tocchi il Sol a vuoto','Mi-':'nel Mi- suonano tutte le corde: medio e anulare sul 2° tasto, punte delle dita','La-':'nel La- non suonare la 6ª corda; l\'indice al 1° tasto del Si','Re-':'nel Re- suonano solo le prime 4 corde','Fa':'nel Fa semplificato l\'indice deve premere bene Si e Mi cantino insieme, sul lato osseo'};
+const CH_TIPS_P={'Do':'Do è Do-Mi-Sol','Fa':'Fa è Fa-La-Do','Sol':'Sol è Sol-Si-Re'};
 const LIS={cur:null};
 const midiOfNote=n=>12*(Number(n.slice(-1))+1)+[0,2,4,5,7,9,11]['CDEFGAB'.indexOf(n[0])];
 function lisKey(lid,bi){return lid+':L'+bi}
 function lisHtml(k,key,b,inTest){const r=eduRec(k),hist=((r.lis||{})[key])||[],last=hist[hist.length-1],best=hist.length?Math.max(...hist.map(x=>x.score)):null,T=GR.edu[k].teacher;(S.lisDef=S.lisDef||{})[key]={...b,k};
   const live=LIS.cur&&LIS.cur.key===key;
   const what=b.mode==='seq'?`${b.notes.length} note${b.bpm?' a '+b.bpm+' bpm':''}`:b.mode==='chords'?`${b.chords.length} accordi`:b.mode==='rhythm'?`${b.beats} ${b.sub===2?'ottavi':'battiti'} a ${b.bpm} bpm`:b.mode==='play'?`${b.n} note da suonare`:'';
-  let fig='';if(b.mode==='seq'&&!b.hideStaff){const tre=b.notes.every(n=>midiOfNote(n)>=60),bas=b.notes.every(n=>midiOfNote(n)<60);if(tre||bas)fig=svgStaff(tre?'treble':'bass',b.notes,true).replace('<svg ','<svg data-seqfig="1" ')}
+  let fig='';if(b.mode==='seq'&&!b.hideStaff){const tre=b.notes.every(n=>midiOfNote(n)>=60),bas=!tre&&b.notes.every(n=>midiOfNote(n)<=60);if(tre||bas){const n=b.notes.length,per=n>8?Math.ceil(n/Math.ceil(n/8)):n,rows=[];for(let i=0;i<n;i+=per)rows.push(svgStaff(tre?'treble':'bass',b.notes.slice(i,i+per),true,false,per));fig=`<div data-seqfig="1">${rows.join('')}</div>`}}
   if(b.mode==='chords')fig=`<div class="lchs">${b.chords.map((c,i)=>`<span data-ci="${i}">${esc(c)}</span>`).join('')}</div>`;
   return `<div class="blk lis${live?' on':''}" data-lk="${esc(key)}"><h3>${b.mode==='tuner'?'Accordatore':'Atlas ti ascolta'} <small>${what}</small></h3>${b.t?`<p><b>${esc(b.t)}</b></p>`:''}${b.x?`<p>${mdl(b.x)}</p>`:''}
    ${fig?`<div class="lfig">${fig}</div>`:''}
@@ -2888,14 +2902,14 @@ function lisHtml(k,key,b,inTest){const r=eduRec(k),hist=((r.lis||{})[key])||[],l
    <div class="exbtn"><button class="btn pri lgo" data-g="lgo" data-v="${esc(key)}">${ico('mic')}<b>${live?'Stop':b.mode==='tuner'?'Accorda':'Ascoltami'}</b></button>${best!=null&&b.mode!=='tuner'?`<span class="note">Migliore: ${best}% · ultimo: ${last.score}%</span>`:''}</div>
    ${last&&last.judge&&!live?`<div class="tipb lj"><span class="tav">${esc(T.name[0])}</span><p>${mdl(last.judge)}</p></div>`:''}${inTest&&S.lisRes&&S.lisRes[key]!=null?`<p class="lres ${S.lisRes[key]>=b.pass?'ok':'ko'}">${S.lisRes[key]}% · ${S.lisRes[key]>=b.pass?'superata':'serve almeno '+b.pass+'%'}</p>`:''}</div>`}
 function lisEl(key,sel){const box=main.querySelector(`[data-lk="${CSS.escape(key)}"]`);return box?(sel?box.querySelector(sel):box):null}
-async function lisStart(key){if(LIS.cur){const same=LIS.cur.key===key;lisStop(true);if(same)return}
+async function lisStart(key){scStop();if(LIS.cur){const same=LIS.cur.key===key;lisStop(true);if(same)return}
   const b=S.lisDef[key];if(!b)return;const st={key,b,k:b.k,phase:'count',t0:0,played:[],errs:[],idx:0,on:[],hold:null,holdN:0,lastMidi:null,chroma:null,chN:0,waitCh:0,silentSince:0};LIS.cur=st;
   lisEl(key)?.classList.add('on');const btn=lisEl(key,'.lgo b');if(btn)btn.textContent='Stop';
   try{await Ear.start(f=>lisFrame(st,f))}catch(e){LIS.cur=null;lisEl(key)?.classList.remove('on');if(btn)btn.textContent='Ascoltami';toast(e&&e.name==='NotAllowedError'?'Permesso del microfono negato: abilitalo in Impostazioni › Safari › Microfono':'Microfono non disponibile: '+(e.message||e));return}
   const ctx=Ear.ctx,msg=t=>{const m=lisEl(key,'[data-lm]');if(m)m.textContent=t};
   if(b.mode==='tuner'||b.mode==='play'||!b.bpm){st.phase='listen';st.t0=ctx.currentTime;msg(b.mode==='tuner'?'Suona una corda alla volta':b.mode==='play'?'Suona la nota che vedi':'Suona quando vuoi: ti seguo');if(b.mode==='play')lisPlayNext(st);return}
-  const beat=60/b.bpm;msg('Conto: 1, 2, 3, 4…');for(let i=0;i<4;i++)setTimeout(()=>{if(LIS.cur!==st)return;click(i===0);lisPulse(st)},i*beat*1000);
-  setTimeout(()=>{if(LIS.cur!==st)return;st.phase='listen';st.t0=Ear.ctx.currentTime;msg('Vai! Segui il lampeggio');st.pulse=setInterval(()=>lisPulse(st),beat*1000/(b.sub||1));lisPulse(st)},4*beat*1000)}
+  const beat=60/b.bpm,nc=b.mode==='seq'&&b.beats||4;msg(nc===3?'Conto: 1, 2, 3…':'Conto: 1, 2, 3, 4…');for(let i=0;i<nc;i++)setTimeout(()=>{if(LIS.cur!==st)return;click(i===0);lisPulse(st)},i*beat*1000);
+  setTimeout(()=>{if(LIS.cur!==st)return;st.phase='listen';st.t0=Ear.ctx.currentTime;msg('Vai! Segui il lampeggio');st.pulse=setInterval(()=>lisPulse(st),beat*1000/(b.sub||1));lisPulse(st)},nc*beat*1000)}
 function lisPulse(st){const el=lisEl(st.key,'[data-lb]');if(!el)return;el.classList.remove('p');void el.offsetWidth;el.classList.add('p')}
 function lisStop(silent){const st=LIS.cur;if(!st)return;clearInterval(st.pulse);Ear.stop();LIS.cur=null;const box=lisEl(st.key);box&&box.classList.remove('on');const btn=lisEl(st.key,'.lgo b');if(btn)btn.textContent=st.b.mode==='tuner'?'Accorda':'Ascoltami';if(!silent&&st.b.mode!=='tuner')lisFinish(st)}
 function lisPlayNext(st){const b=st.b;st.target=b.pool[Math.floor(Math.random()*b.pool.length)];const el=lisEl(st.key,'[data-pf]');if(el)el.innerHTML=svgStaff(midiOfNote(st.target)>=60?'treble':'bass',[st.target],false,true)+`<p class="note">${st.idx+1} di ${b.n}</p>`}
@@ -2930,9 +2944,9 @@ function lisJudge(st){const b=st.b;let score=0,j='';
     j=(score>=95?'Pulito. ':score>=80?'Buono. ':'Ci siamo quasi. ')+parts.join(' ')+(score>=95&&b.bpm?` La prossima volta prova a ${b.bpm+5} bpm.`:'')}
   else if(b.mode==='play'){const ok=st.played.filter(p=>p.ok).length;score=Math.round(ok/b.n*100);const wrong=st.played.filter(p=>!p.ok).map(p=>noteName(p.exp));
     j=score===100?'Tutte giuste: occhio e mani parlano la stessa lingua.':`${ok} su ${b.n}. ${wrong.length?'Ripassa '+[...new Set(wrong)].join(', ')+': ritrova le note àncora e conta da lì.':''}`}
-  else if(b.mode==='chords'){const ok=st.played.filter(p=>p.ok).length,n=b.chords.length;score=Math.round(ok/n*100);const bad=[...new Set(st.played.filter(p=>!p.ok).map(p=>p.exp))];
-    j=score===100?'Tutti gli accordi riconosciuti. Ora lavora sulla velocità dei cambi.':`${ok} ${plur(ok,'accordo','accordi')} su ${n} ${plur(ok,'riconosciuto','riconosciuti')}.${st.played.length<n?' Alcuni non li ho sentiti: pennella deciso, una volta, e lascia suonare.':''} ${bad.map(c=>CH_TIPS[c]?cap(CH_TIPS[c])+'.':'').join(' ')}`;
-    j+=' Ricorda: io sento quali note suonano, non come le suoni. Il controllo corda per corda resta tuo.'}
+  else if(b.mode==='chords'){const pf=st.k==='piano',tips=pf?CH_TIPS_P:CH_TIPS,ok=st.played.filter(p=>p.ok).length,n=b.chords.length;score=Math.round(ok/n*100);const bad=[...new Set(st.played.filter(p=>!p.ok).map(p=>p.exp))];
+    j=score===100?'Tutti gli accordi riconosciuti. Ora lavora sulla velocità dei cambi.':`${ok} ${plur(ok,'accordo','accordi')} su ${n} ${plur(ok,'riconosciuto','riconosciuti')}.${st.played.length<n?(pf?' Alcuni non li ho sentiti: suona le tre note insieme, decise, e lasciale suonare.':' Alcuni non li ho sentiti: pennella deciso, una volta, e lascia suonare.'):''} ${bad.map(c=>tips[c]?cap(tips[c])+'.':'').join(' ')}${pf&&bad.length?' Controlla che ci sia un tasto bianco libero tra un dito e l\'altro.':''}`;
+    j+=' Ricorda: io sento quali note suonano, non come le suoni. '+(pf?'Dita e postura le controlli tu.':'Il controllo corda per corda resta tuo.')}
   else if(b.mode==='rhythm'){const beat=60/b.bpm/(b.sub||1),dev=st.on.map(t0=>{const t=t0-0.06,g=Math.round(t/beat);return (t-g*beat)*1000}),good=dev.filter(d=>Math.abs(d)<=60).length,bias=dev.length?dev.reduce((a,x)=>a+x,0)/dev.length:0;
     score=Math.round(good/Math.max(b.beats,dev.length)*100);
     j=`${good} colpi su ${b.beats} a tempo (entro 60 ms).`+(dev.length<b.beats*0.8?' Ne ho sentiti pochi: pennella più deciso o avvicina il telefono.':'')+(bias>70?' Sei leggermente in ritardo sul battito.':bias<-70?' Tendi ad anticipare il battito.':'')+(score>=85?' Solido: prossima volta +5 bpm.':' Rallenta di 10 bpm finché non superi l\'85%.')}
@@ -3071,8 +3085,8 @@ async function duoFinish(){const D=S.duo,r=duoRec(),t=todayStr(),srs={...r.srs};
   S.duoEnd=true;S.quiet=true;await saveItems([{...r,xp:(r.xp||0)+xp,days:{...r.days,[t]:(r.days[t]||0)+xp},srs,sk,seen}]);S.quiet=false;scrollTo(0,0)}
 
 /* ---------- viste ---------- */
-function lessonHtml(k,lid){const s=eduState(k),C=s.C,L=s.ls.find(x=>x.id===lid);if(!L)return '';const idx=s.ls.indexOf(L),done=s.r.done[L.id];
-  return `<header class="top"><button class="ib" data-g="lesclose" aria-label="Indietro">‹</button><h1><span class="kick">Modulo ${s.m+1} · lezione ${idx+1} di ${s.ls.length}</span>${esc(L.t)}</h1><span style="width:44px"></span></header>
+function lessonHtml(k,lid){const s=eduState(k),C=s.C,f=eduFind(k,lid);if(!f)return '';const {L,idx}=f,done=s.r.done[L.id];
+  return `<header class="top"><button class="ib" data-g="lesclose" aria-label="Indietro">‹</button><h1><span class="kick">Modulo ${f.mi+1} · lezione ${idx+1}/${f.ls.length}</span>${esc(L.t)}</h1><span style="width:44px"></span></header>
   <div class="tbub"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)}</em><p>${mdl(L.intro)}</p></div></div>
   <p class="note" style="margin:0 2px 12px">Durata: circa ${L.min} minuti · fai gli esercizi con calma, poi il controllo finale.${C.n==='Inglese'?' Tocca 🔊 per ascoltare.':' Per sentire il metronomo togli la modalità silenziosa.'}</p>
   <section class="panel lesson-body">${L.blocks.map((b,i)=>blockHtml(k,L,b,i)).join('')}</section>
@@ -3101,7 +3115,7 @@ function eduBody(k,s,C,r,a){
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
     <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
   ${C.modules.map((M,mi)=>{const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
-      return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${(cur&&s.testReady)||past?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
+      return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${cur&&s.testReady?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
       :`<p class="note" style="margin:0">${esc(M.g)}</p><p class="note">${C.teacher.name} sta preparando le lezioni: arriveranno prima che tu ci arrivi.</p>`;
     return fold('emod_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur)}).join('')}
   ${fold('esched_'+k,'Appuntamenti settimanali',`${(r.sched||[]).map((x,i)=>`<div class="grid2 sch"><label class="field">Giorno<select data-ge="wd" data-k="${k}" data-i="${i}">${WDN.map((n,j)=>`<option value="${j}"${j===Number(x.wd)?' selected':''}>${n}</option>`).join('')}</select></label><label class="field">Ora<input type="time" data-ge="time" data-k="${k}" data-i="${i}" value="${x.time}"></label></div>`).join('')}
@@ -3177,9 +3191,10 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='bpsave'){const s=parseInt(document.getElementById('bps').value),d=parseInt(document.getElementById('bpd').value),h=parseInt(document.getElementById('bph').value);
     if(!(s>=70&&s<=250&&d>=40&&d<=150&&s>d)){toast('Controlla i valori: massima e minima');return}await saveItems([{_k:'bp',id:nid(),date:t,time:nowHM(),sys:s,dia:d,hr:h>=30&&h<=200?h:null}]);toast('Pressione registrata');return}
   if(g==='lgo'){lisStart(v);return}
-  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();lisStop(true);S.lisRes={};const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
-  if(g==='lesclose'){S.les=null;metroStop();lisStop(true);draw();scrollTo(0,0);return}
+  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();scStop();lisStop(true);S.lisRes={};const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
+  if(g==='lesclose'){S.les=null;metroStop();scStop();lisStop(true);draw();scrollTo(0,0);return}
   if(g==='met'){metroToggle(el);return}
+  if(g==='scplay'){scPlay(v,el);return}
   if(g==='tim'){timerRun(el,Number(v));return}
   if(g==='en'){speakEn(v);return}
   if(g==='exdone'){const [k,lid,bi]=v.split('|'),r=eduRec(k),ex={...r.ex,[lid]:{...(r.ex[lid]||{}),[bi]:!((r.ex[lid]||{})[bi])}};S.quiet=true;await saveItems([{...r,ex}]);S.quiet=false;return}
@@ -3193,10 +3208,10 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='ca'){const [key,i,j]=v.split('|');S.chk=S.chk||{};const Q=S.chk[key]=S.chk[key]||{a:{}};if(Q.done)return;Q.a[Number(i)]=Number(j);el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));return}
   if(g==='cretry'){S.chk[v]={a:{}};S.quiet=true;draw();S.quiet=false;return}
   if(g==='csend'){const [k,...rest]=v.split('|'),key=rest.join('|'),s=eduState(k);S.chk=S.chk||{};const Q=S.chk[key]=S.chk[key]||{a:{}};
-    const isL=key.startsWith('L:'),L=isL?s.ls.find(x=>x.id===key.split(':')[2]):null,list=isL?L.check:s.mod.test.quiz;
+    const isL=key.startsWith('L:'),f=isL?eduFind(k,key.split(':')[2]):null,L=f&&f.L,list=isL?L.check:s.mod.test.quiz;
     if(Object.keys(Q.a).filter(i=>Q.a[i]!==''&&Q.a[i]!=null).length<list.length){toast('Rispondi a tutte le domande');return}
     const ok=list.filter((q,i)=>q.o?Q.a[i]===q.a:fillOk(q,Q.a[i])).length;Q.score=Math.round(ok/list.length*100);Q.pass=ok>=Math.ceil(list.length*2/3);Q.done=true;
-    if(isL&&Q.pass){const r=eduRec(k);S.quiet=true;await saveItems([{...r,done:{...r.done,[L.id]:r.done[L.id]||t},checks:{...r.checks,[L.id]:Q.score}}]);S.quiet=false;toast(s.ls.indexOf(L)===s.ls.length-1?'Lezione completata! Ora c\'è la verifica del modulo':'Lezione completata! Si è sbloccata la prossima')}
+    if(isL&&Q.pass){const r=eduRec(k),again=!!r.done[L.id];S.quiet=true;await saveItems([{...r,done:{...r.done,[L.id]:r.done[L.id]||t},checks:{...r.checks,[L.id]:Q.score}}]);S.quiet=false;toast(again?'Ripasso completato':f.idx===f.ls.length-1?'Lezione completata! Ora c\'è la verifica del modulo':'Lezione completata! Si è sbloccata la prossima')}
     else{S.quiet=true;draw();S.quiet=false}return}
   if(g==='pc'){const [key,i]=v.split('|');S.prac=S.prac||{};const P=S.prac[key]=S.prac[key]||{};P[i]=!P[i];el.classList.toggle('on',!!P[i]);el.querySelector('span').innerHTML=P[i]?ico('check'):'';return}
   if(g==='tsend'){const k=v,s=eduState(k),T=s.mod.test,key='T:'+k+':'+s.m,Q=(S.chk||{})[key],D=(S.drill||{})[key+':d'],P=(S.prac||{})[key]||{};

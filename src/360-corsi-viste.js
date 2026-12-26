@@ -1,6 +1,6 @@
 /* ---------- viste ---------- */
-function lessonHtml(k,lid){const s=eduState(k),C=s.C,L=s.ls.find(x=>x.id===lid);if(!L)return '';const idx=s.ls.indexOf(L),done=s.r.done[L.id];
-  return `<header class="top"><button class="ib" data-g="lesclose" aria-label="Indietro">‹</button><h1><span class="kick">Modulo ${s.m+1} · lezione ${idx+1} di ${s.ls.length}</span>${esc(L.t)}</h1><span style="width:44px"></span></header>
+function lessonHtml(k,lid){const s=eduState(k),C=s.C,f=eduFind(k,lid);if(!f)return '';const {L,idx}=f,done=s.r.done[L.id];
+  return `<header class="top"><button class="ib" data-g="lesclose" aria-label="Indietro">‹</button><h1><span class="kick">Modulo ${f.mi+1} · lezione ${idx+1}/${f.ls.length}</span>${esc(L.t)}</h1><span style="width:44px"></span></header>
   <div class="tbub"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)}</em><p>${mdl(L.intro)}</p></div></div>
   <p class="note" style="margin:0 2px 12px">Durata: circa ${L.min} minuti · fai gli esercizi con calma, poi il controllo finale.${C.n==='Inglese'?' Tocca 🔊 per ascoltare.':' Per sentire il metronomo togli la modalità silenziosa.'}</p>
   <section class="panel lesson-body">${L.blocks.map((b,i)=>blockHtml(k,L,b,i)).join('')}</section>
@@ -29,7 +29,7 @@ function eduBody(k,s,C,r,a){
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
     <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
   ${C.modules.map((M,mi)=>{const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
-      return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${(cur&&s.testReady)||past?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
+      return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${cur&&s.testReady?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
       :`<p class="note" style="margin:0">${esc(M.g)}</p><p class="note">${C.teacher.name} sta preparando le lezioni: arriveranno prima che tu ci arrivi.</p>`;
     return fold('emod_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur)}).join('')}
   ${fold('esched_'+k,'Appuntamenti settimanali',`${(r.sched||[]).map((x,i)=>`<div class="grid2 sch"><label class="field">Giorno<select data-ge="wd" data-k="${k}" data-i="${i}">${WDN.map((n,j)=>`<option value="${j}"${j===Number(x.wd)?' selected':''}>${n}</option>`).join('')}</select></label><label class="field">Ora<input type="time" data-ge="time" data-k="${k}" data-i="${i}" value="${x.time}"></label></div>`).join('')}
@@ -105,9 +105,10 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='bpsave'){const s=parseInt(document.getElementById('bps').value),d=parseInt(document.getElementById('bpd').value),h=parseInt(document.getElementById('bph').value);
     if(!(s>=70&&s<=250&&d>=40&&d<=150&&s>d)){toast('Controlla i valori: massima e minima');return}await saveItems([{_k:'bp',id:nid(),date:t,time:nowHM(),sys:s,dia:d,hr:h>=30&&h<=200?h:null}]);toast('Pressione registrata');return}
   if(g==='lgo'){lisStart(v);return}
-  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();lisStop(true);S.lisRes={};const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
-  if(g==='lesclose'){S.les=null;metroStop();lisStop(true);draw();scrollTo(0,0);return}
+  if(g==='lesopen'){const [k,id]=v.split('|');S.les={k,id};metroStop();scStop();lisStop(true);S.lisRes={};const view=Object.keys(EDU_VIEW).find(x=>EDU_VIEW[x]===k);if(S.view!==view){go(view);}else{draw();}scrollTo(0,0);return}
+  if(g==='lesclose'){S.les=null;metroStop();scStop();lisStop(true);draw();scrollTo(0,0);return}
   if(g==='met'){metroToggle(el);return}
+  if(g==='scplay'){scPlay(v,el);return}
   if(g==='tim'){timerRun(el,Number(v));return}
   if(g==='en'){speakEn(v);return}
   if(g==='exdone'){const [k,lid,bi]=v.split('|'),r=eduRec(k),ex={...r.ex,[lid]:{...(r.ex[lid]||{}),[bi]:!((r.ex[lid]||{})[bi])}};S.quiet=true;await saveItems([{...r,ex}]);S.quiet=false;return}
@@ -121,10 +122,10 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='ca'){const [key,i,j]=v.split('|');S.chk=S.chk||{};const Q=S.chk[key]=S.chk[key]||{a:{}};if(Q.done)return;Q.a[Number(i)]=Number(j);el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));return}
   if(g==='cretry'){S.chk[v]={a:{}};S.quiet=true;draw();S.quiet=false;return}
   if(g==='csend'){const [k,...rest]=v.split('|'),key=rest.join('|'),s=eduState(k);S.chk=S.chk||{};const Q=S.chk[key]=S.chk[key]||{a:{}};
-    const isL=key.startsWith('L:'),L=isL?s.ls.find(x=>x.id===key.split(':')[2]):null,list=isL?L.check:s.mod.test.quiz;
+    const isL=key.startsWith('L:'),f=isL?eduFind(k,key.split(':')[2]):null,L=f&&f.L,list=isL?L.check:s.mod.test.quiz;
     if(Object.keys(Q.a).filter(i=>Q.a[i]!==''&&Q.a[i]!=null).length<list.length){toast('Rispondi a tutte le domande');return}
     const ok=list.filter((q,i)=>q.o?Q.a[i]===q.a:fillOk(q,Q.a[i])).length;Q.score=Math.round(ok/list.length*100);Q.pass=ok>=Math.ceil(list.length*2/3);Q.done=true;
-    if(isL&&Q.pass){const r=eduRec(k);S.quiet=true;await saveItems([{...r,done:{...r.done,[L.id]:r.done[L.id]||t},checks:{...r.checks,[L.id]:Q.score}}]);S.quiet=false;toast(s.ls.indexOf(L)===s.ls.length-1?'Lezione completata! Ora c\'è la verifica del modulo':'Lezione completata! Si è sbloccata la prossima')}
+    if(isL&&Q.pass){const r=eduRec(k),again=!!r.done[L.id];S.quiet=true;await saveItems([{...r,done:{...r.done,[L.id]:r.done[L.id]||t},checks:{...r.checks,[L.id]:Q.score}}]);S.quiet=false;toast(again?'Ripasso completato':f.idx===f.ls.length-1?'Lezione completata! Ora c\'è la verifica del modulo':'Lezione completata! Si è sbloccata la prossima')}
     else{S.quiet=true;draw();S.quiet=false}return}
   if(g==='pc'){const [key,i]=v.split('|');S.prac=S.prac||{};const P=S.prac[key]=S.prac[key]||{};P[i]=!P[i];el.classList.toggle('on',!!P[i]);el.querySelector('span').innerHTML=P[i]?ico('check'):'';return}
   if(g==='tsend'){const k=v,s=eduState(k),T=s.mod.test,key='T:'+k+':'+s.m,Q=(S.chk||{})[key],D=(S.drill||{})[key+':d'],P=(S.prac||{})[key]||{};
