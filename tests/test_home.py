@@ -55,3 +55,11 @@ def test_microfono_nella_prima_schermata(browser, width, height):
         app.click('.hm-more')
     assert not app.errors, app.errors
     app.ctx.close()
+
+
+def test_pulsanti_dentro_le_carte_agiscono(app):
+    """La carta porta alla sezione, ma il suo pulsante deve fare quello che dice."""
+    giornata(app); app.click('.hm-more')
+    app.click('.hm-todo [data-act=dlpaid][data-v=d1]', 700)
+    assert app.js('__t.S.view') == 'home' and app.js("__t.S.settings.deadlines.length") == 0
+    assert app.js("[...__t.S.tx.values()].some(t=>t.note==='TARI')") is True

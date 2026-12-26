@@ -1,7 +1,11 @@
 /* ================= eventi ================= */
-function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;if(view===S.view){window.scrollTo({top:0,behavior:'smooth'});return}
+/* conti, ricorrenti e categorie stanno in Altro ma servono a Finanze: aperti da lì, «indietro» riporta lì */
+const FIN_SET=['xconti','xric','xcat'];
+const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-80))};
+function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;const sec=opt&&opt.sec;if(sec)ls.set('fold.'+sec,'1');
+  if(view===S.view){if(sec){draw();secShow(sec)}else window.scrollTo({top:0,behavior:'smooth'});return}
   const prev=S.view,from=areaOf(prev),to=areaOf(view);
-  const run=()=>{S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);draw();window.scrollTo(0,0)};
+  const run=()=>{S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
   if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
   if(opt&&opt.from&&from==='home'&&to!=='home'){portal(opt.from,to,run);return}
   run();if(from===to&&to!=='home'){const d=Math.sign(tabIdx(view)-tabIdx(prev))||1;animateMain('tab',d)}else animateMain(to==='home'?'out':'in')}
@@ -14,7 +18,8 @@ document.addEventListener('click',e=>{
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
     if(k==='copysecret'){navigator.clipboard?.writeText(S.enroll.secret).then(()=>toast('Chiave copiata'),()=>{});return}
     S.auth.mode=k;S.auth.err='';S.auth.msg='';draw();return}
-  const g=e.target.closest('[data-go]');if(g&&!sheet.contains(g)){go(g.dataset.go,{from:g.dataset.portal?g:null});return}
+  const g=e.target.closest('[data-go]'),inner=e.target.closest('[data-act],[data-g]'); /* un pulsante dentro una scheda cliccabile vince sulla scheda */
+  if(g&&!sheet.contains(g)&&!(inner&&inner!==g&&g.contains(inner))){go(g.dataset.go,{from:g.dataset.portal?g:null,sec:g.dataset.sec});return}
   const a=e.target.closest('[data-act]');
   if(a&&AREA_ACTS.has(a.dataset.act)&&(main.contains(a)||sheet.contains(a))){areaAct(a.dataset.act,a.dataset.v,a);return}
   if(a&&main.contains(a)){const act=a.dataset.act;
@@ -37,13 +42,11 @@ document.addEventListener('click',e=>{
     else if(act==='newgiro')openEntry(null,{type:'giro'});
     else if(act==='quick0')quickSave(quickList()[0]);
     else if(act==='zero'){const d=a.dataset.v;mutateSettings(st=>{st.zeroDays=[...(st.zeroDays||[]).filter(x=>x>=addDays(todayStr(),-60)),d]});toast('Segnato: nessuna spesa il '+dLabel(d).toLowerCase())}
-    else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
     else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
     else if(MOV_ACTS.has(act))movAct(act,a)
     else if(TEO_ACTS.has(act))teoAct(act,a)
-    else if(act==='dldone'){const id=a.dataset.v;const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return;const nx=nextDate(x.date,x.repeat);
-      mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
-    else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false})}
+    else if(act==='dldone'){const nx=dlClose(a.dataset.v);if(nx!==undefined)toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
+    else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false,dl:x.id})}
     else if(act==='dlics')calAdd(calEntries().filter(e=>e.kind==='dl').map(e=>e.uid),true);
     else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');icsDaily(k,t)}
     else if(act==='fundpay'){const f=S.settings.funds.find(x=>x.id===a.dataset.id);if(f)openEntry(null,{type:'exp',cat:f.cat,note:f.name,more:true})}

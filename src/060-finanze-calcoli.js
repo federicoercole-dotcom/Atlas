@@ -40,7 +40,7 @@ function trueAvailable(){const B=balances();if(!B.any)return null;const ym=curYm
   const outside=Math.max(0,fundsReserved()-sav);
   const pend=S.settings.recurring.filter(r=>(r.start||'0000-00')<=ym&&Math.min(r.day,D)>day);
   const nextInc=pend.filter(r=>r.type==='inc').sort((a,b)=>a.day-b.day)[0],until=nextInc?Math.min(nextInc.day,D)-1:D;
-  const lim=ym+'-'+pad(Math.max(day,until)),billPend=billsOpen().filter(b=>b.due<=lim).reduce((s,b)=>s+b.amount,0)+(S.settings.deadlines||[]).filter(x=>x.amount&&x.date>=todayStr()&&x.date<=lim).reduce((s,x)=>s+x.amount,0);
+  const lim=ym+'-'+pad(Math.max(day,until)),billPend=billsOpen().filter(b=>b.due<=lim).reduce((s,b)=>s+b.amount,0)+(S.settings.deadlines||[]).filter(x=>x.amount&&x.date<=lim).reduce((s,x)=>s+x.amount,0);
   const pendExp=pend.filter(r=>r.type!=='inc'&&Math.min(r.day,D)<=until).reduce((s,r)=>s+r.amount,0)+billPend;
   let goalPend=0;for(const g of S.settings.goals){if(!g.acc)continue;const q=goalQuota(g);if(!q)continue;const inM=(S.byM[ym]||[]).filter(t=>t.acc===g.acc&&t.type==='inc'&&isGiro(t)).reduce((s,t)=>s+t.amount,0);goalPend+=Math.max(0,q-inM)}
   const value=spend-outside-pendExp-goalPend,days=Math.max(1,until-day+1);
