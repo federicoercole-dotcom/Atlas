@@ -1,7 +1,7 @@
 /* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
 const plur=(n,a,b)=>n===1?a:b;
 const AREA_SAY={
- agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return `${cap(shortDate(d))}: ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+(ev[0].time?', il primo alle '+ev[0].time:''):'nessun impegno'}.`;
+ agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return ''; /* degli altri giorni parla già l'elenco */
   const left=ev.filter(e=>e.time&&e.time>hm),cur=ev.filter(e=>e.time&&e.time<=hm&&evEnd(e)>hm),timed=ev.filter(e=>e.time).length,ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const st=[cur.length?(cur.length===1&&ev.length===1?'in corso adesso':cur.length+' in corso'):'',left.length?left.length+' ancora da fare':''].filter(Boolean).join(', ');
   let s=ev.length?`Oggi ${ev.length} ${plur(ev.length,'impegno','impegni')}${st?', '+st:timed?plur(ev.length,', già passato',', tutti alle spalle'):''}.`:'Oggi nessun impegno.';
@@ -32,21 +32,27 @@ function dayPlan(d){const t=todayStr(),hm=nowHM(),out=[];
   for(const e of dayEvents(d)){const c=EVCAT[e.cat||'personale']||EVCAT.altro;out.push({k:'ev',time:e.time||'',end:e.time?evEnd(e):'',title:e.title,sub:[e.place,c[0]].filter(Boolean).join(' · '),col:c[1],id:e.id,past:d===t&&e.time&&evEnd(e)<=hm,now:d===t&&e.time&&e.time<=hm&&evEnd(e)>hm})}
   if(d!==t)for(const k of openTasks())if(k.due===d)out.push({k:'task',time:'',title:k.title,sub:'Da fare',prio:k.prio,id:k.id});
   if(d===t){for(const k of openTasks()){if(!k.due||k.due>t)continue;out.push({k:'task',time:'',title:k.title,sub:k.due<t?'In ritardo · era '+shortDate(k.due):'Da fare oggi',late:k.due<t,prio:k.prio,id:k.id})}
-    for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>t)continue;out.push({k:'maint',time:'',title:m.name,sub:nd<t?'Manutenzione in ritardo':'Manutenzione di oggi',late:nd<t,id:m.id})}}
-  for(const x of S.settings.deadlines||[])if(x.date===d)out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):''),id:x.id});
+    }
+  /* manutenzioni, scadenze e bollette: nel loro giorno; se passate restano su oggi finché non le chiudi */
+  const on=x=>x===d||d===t&&x<t,was=x=>x<t?' · era '+shortDate(x):'';
+  for(const m of itemsOf('maint')){if(!m.last||maintTask(m.id))continue;const nd=maintNext(m);if(on(nd))out.push({k:'maint',time:'',title:m.name,sub:'Manutenzione'+was(nd),late:nd<t,id:m.id})}
+  for(const x of S.settings.deadlines||[])if(on(x.date))out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):'')+was(x.date),late:x.date<t,id:x.id,ok:!x.amount?'dldone':x.area==='casa'?'dlpaid':'dlpay'});
+  for(const b of billsOpen())if(on(b.due)){const rid=b.pay==='rid';out.push({k:'bill',time:'',title:(rid?'Addebito ':'Bolletta ')+billName(b),sub:eur(b.amount)+was(b.due),late:b.due<t&&!rid,id:b.id,ok:rid&&b.due>t?'':'billpay'})}
   return out.sort((a,b)=>(a.time?1:0)-(b.time?1:0)||(a.time||'').localeCompare(b.time||'')||(b.late?1:0)-(a.late?1:0))}
 function nextEvent(){const t=todayStr(),hm=nowHM();
   for(let i=0;i<14;i++){const d=addDays(t,i);for(const e of dayEvents(d)){if(!e.time)continue;if(i===0&&e.time<=hm)continue;return {e,d}}}return null}
 const untilTxt=(d,time)=>{const ms=new Date(d+'T'+time+':00')-new Date(),m=Math.round(ms/6e4);if(m<60)return 'tra '+Math.max(1,m)+' min';if(m<24*60)return 'tra '+Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':'');return shortDate(d)+' alle '+time};
-function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[x.k];
-  const act=x.k==='ev'?`data-act="form" data-k="ev" data-id="${x.id}"`:x.k==='task'?`data-act="form" data-k="task" data-id="${x.id}"`:x.k==='maint'?`data-go="cman"`:`data-go="xprom"`;
-  const chk=x.k==='task'?`<button class="pl-chk" data-act="tdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:x.k==='maint'?`<button class="pl-chk" data-act="mdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:'';
+const planDay=d=>{const n=daysTo(d);return n===0?'Oggi':n===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric'}))};
+/* toccare la riga apre la voce; il cerchio la chiude (attività, manutenzioni, pagamenti). `next`: la prima colonna dice il giorno */
+function planRow(x,i,d,next){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin',bill:'bolt'}[x.k];
+  const act=`data-act="form" data-k="${x.k}" data-id="${x.id}"${x.k==='ev'?` data-v="${d}"`:''}`;
+  const ok=x.k==='task'?'tdone':x.k==='maint'?'mdone':x.ok,chk=ok?`<button class="pl-chk" data-act="${ok}" data-v="${x.id}" aria-label="${/pay|paid/.test(ok)?'Segna pagata':'Segna fatta'}: ${esc(x.title)}">${ico('check')}</button>`:'';
   return `<div class="pl-row k-${x.k}${x.past?' past':''}${x.now?' now':''}${x.late?' late':''} rise" style="--i:${i}${x.col?';--c:'+x.col:''}">
-   <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
+   <span class="pl-t${next?' nx':''}">${next?`<b>${planDay(d)}</b>${x.time?`<i class="num">${x.time}</i>`:''}`:x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':`<b>${planDay(d)}</b>`}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
 function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.past).length:0,plan=past&&!S.planPast?all.filter(x=>!x.past):all,isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
-  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
+  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++,d)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
   const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
   return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${!isT?'Niente in programma.':only&&dayPlan(d).length?'Nient\'altro in programma oggi.':'Giornata libera: niente impegni, attività o scadenze.'}</p>`}
@@ -79,7 +85,7 @@ const todoOpen=todo=>S.brainAll===S.view?todo.length:Math.max(1,Math.min(3,todo.
 function todoHtml(todo){if(!todo.length)return '';const all=S.brainAll===S.view,open=todoOpen(todo),rest=todo.slice(open);
   return `<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||all&&todo.length>1?`<button class="hm-more" data-act="brainall">${all?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`}
 function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo=todoList(),ids=new Set(todo.map(x=>x.id).filter(Boolean));
-  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
+  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(['dl','bill'].includes(x.k)&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
   const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
   return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
   <p class="hm-line" id="hmline">${esc(homeLine())}</p>

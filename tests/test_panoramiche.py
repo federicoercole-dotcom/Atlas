@@ -11,7 +11,7 @@ def test_ogni_area_ha_la_panoramica(app):
         assert app.pg.locator(f'[data-hub={area}] .crecore').count() == 1, view
         assert app.pg.locator(f'[data-hub={area}] .cnode').count() >= 3, view
         assert app.pg.locator('#asay').count() == 0, view          # il brief non è ripetuto sotto l'intestazione
-        if area == 'fin':                                          # Finanze: il brief si ascolta, non ripete i numeri a parole
+        if area in ('fin', 'ag'):                                  # Finanze e Agenda: il brief si ascolta, non ripete i numeri a parole
             assert app.pg.locator('.cresay').count() == 0 and app.pg.locator('[data-act=hubspeak]').count() == 1
         else:
             assert len(app.text(f'[data-hub={area}] .cresay')) > 10, view

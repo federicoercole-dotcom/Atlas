@@ -64,6 +64,8 @@ Home: una frase, la barra con il microfono, due numeri, la lista «Da decidere»
 
 Finanze: ogni informazione ha una sola scheda. Riepilogo = oggi e prossimi 10 giorni; Movimenti = elenco e cose da controllare; Piano = tetti, quote, scadenze, debiti; Consulente = consigli e confronti. I riquadri chiusi mostrano la cifra nel titolo.
 
+Agenda: `dayPlan(d)` è l'unica fonte di ciò che riguarda un giorno (impegni, attività, manutenzioni, scadenze, bollette) per Home, Giornata e Calendario; `planRow` è l'unica riga: toccarla apre la voce, il cerchio la chiude. `S.agDay` nullo significa oggi e si azzera entrando o uscendo dall'area (`agReset`). `taskClose` chiude anche la manutenzione da cui nasce un'attività (`mref`).
+
 ## Piano di riorganizzazione (in corso)
 
 | PR | Contenuto | Stato |

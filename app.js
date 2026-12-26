@@ -659,15 +659,13 @@ function finHub(st,tb,TAok,day,D){const left=tb-st.budExp,A=analyze(),em=A.emMon
     {go:'consulente',label:'Salute',ic:'bars',col:'#8FC7B5',frac:clamp01(A.score/100),val:A.score+'/100'}]})}
 
 /* Agenda di oggi: quello che resta della giornata al centro */
-function agHub(d){const t=todayStr(),plan=dayPlan(d),evs=dayEvents(d),timed=evs.filter(e=>e.time),past=plan.filter(x=>x.k==='ev'&&x.past).length,
-    left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
+function agHub(d){const t=todayStr(),plan=dayPlan(d),left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
     cal=calEntries().length,pend=calPending().length;
-  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&e.time>='18:00'))free++;
-  return hubHtml({area:'ag',big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',say:AREA_SAY.agenda(),nodes:[
-    {go:'agcal',label:'Impegni',ic:'cal',col:'#8FADDE',frac:timed.length?past/timed.length:1,val:timed.length?past+'/'+timed.length:'nessuno',aria:'impegni di oggi già passati'},
-    {go:'agtodo',label:'Attività',ic:'check',col:'#B4C8EC',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
+  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&evEnd(e)>'18:00'))free++;
+  return hubHtml({area:'ag',mini:true,big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',nodes:[
+    {go:'agtodo',label:'Attività',ic:'check',col:'#8FADDE',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
     {go:'agcal',label:'Sere libere',ic:'sun',col:'#E8A065',frac:free/7,val:free+'/7',aria:'sere senza impegni nei prossimi 7 giorni'},
-    cal?{go:'agcal',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:1-pend/cal,val:pend?pend+' da agg.':'in pari',aria:'voci sincronizzate con il calendario del telefono'}:null]})}
+    {go:'agenda',sec:'agics',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:cal?1-pend/cal:1,val:pend?'+'+pend:'in pari',aria:pend?'voci da aggiungere al calendario del telefono':'calendario del telefono aggiornato'}]})}
 
 /* Casa: le cose che richiedono attenzione al centro */
 function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>daysTo(b.due)<0).length,
@@ -686,13 +684,16 @@ function occursOn(e,d){if(d<e.date)return false;if(e.until&&d>e.until)return fal
   if(r==='yearly')return d.slice(5)===e.date.slice(5)||(e.date.slice(5)==='02-29'&&d.slice(5)==='02-28'&&dim(d.slice(0,7))===28);return false}
 const dayEvents=d=>itemsOf('ev').filter(e=>occursOn(e,d)).sort((a,b)=>(a.time||'00:00').localeCompare(b.time||'00:00'));
 const openTasks=()=>itemsOf('task').filter(t=>!t.done);
+/* un'attività nata da una manutenzione («Metti per sabato») la chiude quando la spunti: restituisce le voci da salvare */
+function taskClose(t){const m=!t.done&&t.mref&&getItem(t.mref),d=todayStr();
+  return [{...t,done:!t.done,doneAt:t.done?'':d},...(m?[{...m,last:d,hist:[...(m.hist||[]).filter(h=>h.d!==d),{d}].slice(-30)}]:[])]}
+const maintTask=id=>openTasks().some(x=>x.mref===id);
 const taskRank=t=>(t.due?(t.due<todayStr()?0:t.due===todayStr()?1:2):3)*10-(t.prio||0);
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
-function evRow(e,d){const c=EVCAT[e.cat||'personale']||EVCAT.altro,past=d===todayStr()&&e.time&&(e.end||e.time)<nowHM();
-  return `<button class="evrow${past?' past':''}" data-act="form" data-k="ev" data-id="${e.id}"><span class="evt">${e.time?`<b>${e.time}</b>${e.end?`<i>${e.end}</i>`:''}`:'<b>Tutto</b><i>il giorno</i>'}</span><span class="evbar" style="background:${c[1]}"></span><span class="evx"><b>${esc(e.title)}</b><span>${[e.place?esc(e.place):'',e.rep&&e.rep!=='none'?{daily:'ogni giorno',weekly:'ogni settimana',monthly:'ogni mese',yearly:'ogni anno'}[e.rep]:''].filter(Boolean).join(' · ')||c[0]}</span></span></button>`}
-function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done;
+function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done,
+    sub=[t.done?(t.doneAt?'Fatta '+shortDate(t.doneAt):''):od?'Scaduta '+shortDate(t.due):t.due&&t.due>todayStr()?'Entro '+shortDate(t.due):'',t.area==='casa'?'Casa':t.area==='fin'?'Finanze':''].filter(Boolean).join(' · ');
   return `<div class="task${t.done?' done':''}${od?' late':''}"><button class="tchk" data-act="tdone" data-v="${t.id}" aria-label="${t.done?'Segna da fare':'Segna fatta'}" aria-pressed="${!!t.done}">${ico('check')}</button>
-   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${t.due||t.area&&t.area!=='ag'?`<span>${t.due?(od?'Scaduta '+shortDate(t.due):'Entro '+shortDate(t.due)):''}${t.area==='casa'?(t.due?' · ':'')+'Casa':t.area==='fin'?(t.due?' · ':'')+'Finanze':''}</span>`:''}</button></div>`}
+   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${sub?`<span>${sub}</span>`:''}</button></div>`}
 function agDayNav(d){return `<header class="top"><button class="ib" data-act="agday" data-v="${addDays(d,-1)}" aria-label="Giorno precedente">‹</button><h1><span class="kick">Agenda</span>${d===todayStr()?'Oggi':d===addDays(todayStr(),1)?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))}</h1><button class="ib" data-act="agday" data-v="${addDays(d,1)}" aria-label="Giorno successivo">›</button></header>`}
 function upcomingDue(days){const out=[];
   for(const x of S.settings.deadlines||[]){const n=daysTo(x.date);if(n<=days)out.push({d:x.date,t:x.name+(x.amount?' · '+eur0(x.amount):''),a:x.area==='casa'?'casa':'fin',go:x.area==='casa'?'casa':'piano'})}
@@ -818,7 +819,7 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   if(late.length)out.push({area:'ag',p:1,tone:'bad',ic:'check',t:late.length===1?'1 attività in ritardo':late.length+' attività in ritardo',s:late.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   if(due.length)out.push({area:'ag',p:2,tone:'warn',ic:'check',t:due.length===1?'1 attività per oggi':due.length+' attività per oggi',s:due.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   {const np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;if(np)out.push({area:'fin',p:3,tone:'info',ic:'alert',t:np===1?'1 proposta dalla squadra AI':np+' proposte dalla squadra AI',s:'Approva o scarta in Opportunità.',go:'opportunita'})}
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7)continue;
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7||maintTask(m.id))continue; /* già messa tra le attività: compare lì */
     out.push({area:'casa',go:'cman',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
   for(const b of billsOpen()){const n=daysTo(b.due);if(n>5)continue;const rid=b.pay==='rid';
     out.push({area:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${rid?'Addebito':'Bolletta'} ${esc(billName(b))}: ${eur(b.amount)}`,s:rid?(n>0?`Addebito automatico ${inDays(n)}: tieni i soldi sul conto.`:`Addebito previsto ${n===0?'oggi':inDays(n)}: confermi che è passato?`):(n<0?`Scaduta ${inDays(n)}: pagala per evitare more.`:`Da pagare ${inDays(n)}.`),...(rid&&n>0?{go:'cute'}:{btn:['billpay',b.id,rid?'Addebitata':'Pagata']})})}
@@ -848,7 +849,7 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
     out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
       acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
   /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(ot.some(x=>x.mref===m.id))continue;const sat=nextSat(addDays(t,-1));
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(maintTask(m.id))continue;const sat=nextSat(addDays(t,-1));
     out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
       acts:[['Metti per '+dayName(sat),{do:'maintask',id:m.id,date:sat}],['Già fatta',{do:'mdone',id:m.id}],['Ignora',{do:'mute',days:14}]]})}
   /* 4. domani è pieno: alleggerisco */
@@ -893,11 +894,11 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='mov'){openMov(a);return}
   if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
   if(a.do==='due'){const k=getItem(a.id);if(k&&await saveItems([{...k,due:a.date}]))calOffer('task-'+k.id,'Spostata a '+dayName(a.date));return}
-  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems([{...k,done:true,doneAt:todayStr()}]);toast('Fatta');return}
+  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems(taskClose(k));toast('Fatta');return}
   if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
   if(a.do==='openev'){openForm('ev',a.id);return}
-  if(a.do==='agday'){S.agDay=a.date;go('agenda');return}
+  if(a.do==='agday'){go('agenda',{day:a.date});return}
   if(a.do==='go'){go(a.view);return}
   if(a.do==='backup'){await backupExport();return}
   if(a.do==='growth'){await growthAct(a.g,a.v);return}}
@@ -1005,7 +1006,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
 const plur=(n,a,b)=>n===1?a:b;
 const AREA_SAY={
- agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return `${cap(shortDate(d))}: ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+(ev[0].time?', il primo alle '+ev[0].time:''):'nessun impegno'}.`;
+ agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return ''; /* degli altri giorni parla già l'elenco */
   const left=ev.filter(e=>e.time&&e.time>hm),cur=ev.filter(e=>e.time&&e.time<=hm&&evEnd(e)>hm),timed=ev.filter(e=>e.time).length,ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const st=[cur.length?(cur.length===1&&ev.length===1?'in corso adesso':cur.length+' in corso'):'',left.length?left.length+' ancora da fare':''].filter(Boolean).join(', ');
   let s=ev.length?`Oggi ${ev.length} ${plur(ev.length,'impegno','impegni')}${st?', '+st:timed?plur(ev.length,', già passato',', tutti alle spalle'):''}.`:'Oggi nessun impegno.';
@@ -1036,21 +1037,27 @@ function dayPlan(d){const t=todayStr(),hm=nowHM(),out=[];
   for(const e of dayEvents(d)){const c=EVCAT[e.cat||'personale']||EVCAT.altro;out.push({k:'ev',time:e.time||'',end:e.time?evEnd(e):'',title:e.title,sub:[e.place,c[0]].filter(Boolean).join(' · '),col:c[1],id:e.id,past:d===t&&e.time&&evEnd(e)<=hm,now:d===t&&e.time&&e.time<=hm&&evEnd(e)>hm})}
   if(d!==t)for(const k of openTasks())if(k.due===d)out.push({k:'task',time:'',title:k.title,sub:'Da fare',prio:k.prio,id:k.id});
   if(d===t){for(const k of openTasks()){if(!k.due||k.due>t)continue;out.push({k:'task',time:'',title:k.title,sub:k.due<t?'In ritardo · era '+shortDate(k.due):'Da fare oggi',late:k.due<t,prio:k.prio,id:k.id})}
-    for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>t)continue;out.push({k:'maint',time:'',title:m.name,sub:nd<t?'Manutenzione in ritardo':'Manutenzione di oggi',late:nd<t,id:m.id})}}
-  for(const x of S.settings.deadlines||[])if(x.date===d)out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):''),id:x.id});
+    }
+  /* manutenzioni, scadenze e bollette: nel loro giorno; se passate restano su oggi finché non le chiudi */
+  const on=x=>x===d||d===t&&x<t,was=x=>x<t?' · era '+shortDate(x):'';
+  for(const m of itemsOf('maint')){if(!m.last||maintTask(m.id))continue;const nd=maintNext(m);if(on(nd))out.push({k:'maint',time:'',title:m.name,sub:'Manutenzione'+was(nd),late:nd<t,id:m.id})}
+  for(const x of S.settings.deadlines||[])if(on(x.date))out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):'')+was(x.date),late:x.date<t,id:x.id,ok:!x.amount?'dldone':x.area==='casa'?'dlpaid':'dlpay'});
+  for(const b of billsOpen())if(on(b.due)){const rid=b.pay==='rid';out.push({k:'bill',time:'',title:(rid?'Addebito ':'Bolletta ')+billName(b),sub:eur(b.amount)+was(b.due),late:b.due<t&&!rid,id:b.id,ok:rid&&b.due>t?'':'billpay'})}
   return out.sort((a,b)=>(a.time?1:0)-(b.time?1:0)||(a.time||'').localeCompare(b.time||'')||(b.late?1:0)-(a.late?1:0))}
 function nextEvent(){const t=todayStr(),hm=nowHM();
   for(let i=0;i<14;i++){const d=addDays(t,i);for(const e of dayEvents(d)){if(!e.time)continue;if(i===0&&e.time<=hm)continue;return {e,d}}}return null}
 const untilTxt=(d,time)=>{const ms=new Date(d+'T'+time+':00')-new Date(),m=Math.round(ms/6e4);if(m<60)return 'tra '+Math.max(1,m)+' min';if(m<24*60)return 'tra '+Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':'');return shortDate(d)+' alle '+time};
-function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[x.k];
-  const act=x.k==='ev'?`data-act="form" data-k="ev" data-id="${x.id}"`:x.k==='task'?`data-act="form" data-k="task" data-id="${x.id}"`:x.k==='maint'?`data-go="cman"`:`data-go="xprom"`;
-  const chk=x.k==='task'?`<button class="pl-chk" data-act="tdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:x.k==='maint'?`<button class="pl-chk" data-act="mdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:'';
+const planDay=d=>{const n=daysTo(d);return n===0?'Oggi':n===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric'}))};
+/* toccare la riga apre la voce; il cerchio la chiude (attività, manutenzioni, pagamenti). `next`: la prima colonna dice il giorno */
+function planRow(x,i,d,next){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin',bill:'bolt'}[x.k];
+  const act=`data-act="form" data-k="${x.k}" data-id="${x.id}"${x.k==='ev'?` data-v="${d}"`:''}`;
+  const ok=x.k==='task'?'tdone':x.k==='maint'?'mdone':x.ok,chk=ok?`<button class="pl-chk" data-act="${ok}" data-v="${x.id}" aria-label="${/pay|paid/.test(ok)?'Segna pagata':'Segna fatta'}: ${esc(x.title)}">${ico('check')}</button>`:'';
   return `<div class="pl-row k-${x.k}${x.past?' past':''}${x.now?' now':''}${x.late?' late':''} rise" style="--i:${i}${x.col?';--c:'+x.col:''}">
-   <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
+   <span class="pl-t${next?' nx':''}">${next?`<b>${planDay(d)}</b>${x.time?`<i class="num">${x.time}</i>`:''}`:x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':`<b>${planDay(d)}</b>`}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
 function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.past).length:0,plan=past&&!S.planPast?all.filter(x=>!x.past):all,isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
-  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
+  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++,d)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
   const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
   return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${!isT?'Niente in programma.':only&&dayPlan(d).length?'Nient\'altro in programma oggi.':'Giornata libera: niente impegni, attività o scadenze.'}</p>`}
@@ -1083,7 +1090,7 @@ const todoOpen=todo=>S.brainAll===S.view?todo.length:Math.max(1,Math.min(3,todo.
 function todoHtml(todo){if(!todo.length)return '';const all=S.brainAll===S.view,open=todoOpen(todo),rest=todo.slice(open);
   return `<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||all&&todo.length>1?`<button class="hm-more" data-act="brainall">${all?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`}
 function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo=todoList(),ids=new Set(todo.map(x=>x.id).filter(Boolean));
-  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
+  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(['dl','bill'].includes(x.k)&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
   const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
   return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
   <p class="hm-line" id="hmline">${esc(homeLine())}</p>
@@ -1146,33 +1153,33 @@ function handleAtlasText(t){const list=parseAtlasClip(t);if(!list.length){toast(
 async function clipImport(){let t='';try{t=await navigator.clipboard.readText()}catch(e){toast('iPhone non ha dato il permesso: tieni premuto nella barra e scegli Incolla');return}
   if(handleAtlasText(t)){try{await navigator.clipboard.writeText('')}catch(e){}}}
 
-/* ---------- viste Agenda ---------- */
+/* ---------- viste Agenda ----------
+   Giornata = oggi e la settimana che arriva; Calendario = il mese; Attività = tutto l'elenco.
+   L'impegno si aggiunge con il «+» in basso, che usa il giorno mostrato. */
+const agTools=d=>`<span class="btns">${d===todayStr()?'':`<button class="btn sm" data-act="agday" data-v="${todayStr()}">Oggi</button>`}<button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span>`;
+/* i 7 giorni dopo oggi in un solo elenco: impegni, attività, scadenze, bollette, manutenzioni. Ciò che si ripete compare una volta */
+function agNext(){const t=todayStr(),seen=new Set(),all=[];for(let i=1;i<=7;i++){const d=addDays(t,i);for(const x of dayPlan(d)){if(seen.has(x.id))continue;seen.add(x.id);all.push({x,d})}}
+  if(!all.length)return '';const rest=all.length-6;
+  return `<section class="panel rise ag-next" style="--i:2"><h2>Prossimi 7 giorni</h2><div class="pl">${all.slice(0,6).map(({x,d},i)=>planRow(x,i,d,true)).join('')}</div>${rest>0?`<button class="lnk" data-go="agcal">${rest===1?'Un\'altra voce':'Altre '+rest+' voci'} nel Calendario</button>`:''}</section>`}
 const AGV={
-agenda(){const d=S.agDay||todayStr(),t=todayStr(),isT=d===t;
-  const ot=openTasks(),tl=ot.filter(x=>x.due&&x.due<=d&&(isT||x.due===d)).sort((a,b)=>taskRank(a)-taskRank(b)),free=isT?ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,4):[];
-  const up=[];for(let i=1;i<=7;i++){const dd=addDays(d,i);for(const e of dayEvents(dd))up.push({dd,e})}
-  const dues=isT?upcomingDue(7):[];
-  return agDayNav(d)+(isT?agHub(d):'')+`<section class="panel rise ag-day" style="--i:1"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>
-   ${free.length?`<section class="panel rise" style="--i:1"><h2>Quando hai tempo <small>senza data</small></h2>${free.map(taskRow).join('')}${ot.length>tl.length+free.length?`<button class="lnk" data-go="agtodo">Tutte le attività (${ot.length})</button>`:''}</section>`:''}
-   ${dues.length?`<section class="panel rise" style="--i:2"><h2>In scadenza</h2>${dues.map(x=>`<button class="tx" data-go="${x.go}"><span class="ic a-${x.a}">${ico(x.a==='casa'?'house':'coin')}</span><span><span class="t1">${esc(x.t)}</span><span class="t2">${AREA_LBL[x.a]}</span></span><span class="am">${daysTo(x.d)<0?'<span class="tag bad">scaduta</span>':shortDate(x.d)}</span></button>`).join('')}</section>`:''}
-   ${up.length?`<section class="panel rise" style="--i:3"><h2>Prossimi giorni</h2>${up.slice(0,8).map(({dd,e})=>`<button class="tx" data-act="agday" data-v="${dd}"><span class="ic" style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}">${ico('cal')}</span><span><span class="t1">${esc(e.title)}</span><span class="t2">${esc(cap(shortDate(dd)))}${e.time?' · '+e.time:''}</span></span></button>`).join('')}</section>`:''}
-   <details class="panel fold" data-fold="agics"${ls.get('fold.agics')==='1'?' open':''}><summary><h2>Calendario del telefono</h2></summary><div class="fb"><p class="note" style="margin-top:0">Atlas tiene il conto di impegni, attività, manutenzioni e scadenze non ancora nel calendario dell'iPhone e li aggiunge con gli avvisi. Puoi anche importare un file .ics (es. da Google Calendar).</p>
-     <div class="btns"><label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn pri" data-act="calsync">Aggiungi le voci mancanti${calPending().length?' ('+calPending().length+')':''}</button><button class="btn" data-act="evicsall">Riesporta tutto</button></div></div></details>`},
-agcal(){const ym=S.agYm||curYm(),D=dim(ym),first=(new Date(ym+'-01T12:00:00').getDay()+6)%7,sel=S.agDay&&S.agDay.slice(0,7)===ym?S.agDay:(ym===curYm()?todayStr():ym+'-01');let cells='';
+agenda(){const t=todayStr(),d=S.agDay||t,isT=d===t,free=isT?openTasks().filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)):[],pn=isT?calPending().length:0;
+  return agDayNav(d)+(isT?agHub(d):'')+`<section class="panel rise ag-day" style="--i:1"><h2>${isT?`La giornata <button class="hx-spk" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button>`:'Programma'} ${agTools(d)}</h2>${planHtml(d,isT?dayPlan(d):null)}</section>
+   ${free.length?`<button class="hm-more ag-free" data-go="agtodo"><b>${free.length} senza data</b><span>${esc(free.map(x=>x.title).join(' · '))}</span></button>`:''}
+   ${isT?agNext()+fold('agics',`Calendario dell'iPhone <small>${pn?pn+' da aggiungere':'in pari'}</small>`,`<p class="note" style="margin-top:0">Atlas prepara un file con impegni, attività, manutenzioni e scadenze, avvisi compresi: tu lo confermi sul telefono.</p>
+     <div class="btns">${pn?`<button class="btn pri" data-act="calsync">Aggiungi le voci mancanti</button>`:''}<label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn" data-act="evicsall">Riesporta tutto</button></div>`):''}`},
+agcal(){const t=todayStr(),ym=S.agYm||(S.agDay||t).slice(0,7),D=dim(ym),first=(new Date(ym+'-01T12:00:00').getDay()+6)%7,sel=S.agDay||t;let cells='';
   for(let i=0;i<first;i++)cells+='<span aria-hidden="true"></span>';
-  for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),ev=dayEvents(ds),tk=openTasks().filter(x=>x.due===ds).length;
-    cells+=`<button class="agd${ds===todayStr()?' td':''}${ds===sel?' sel':''}" data-act="agpick" data-v="${ds}" aria-label="${d}, ${ev.length} impegni"><b>${d}</b><span class="dots">${ev.slice(0,3).map(e=>`<i style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}"></i>`).join('')}${tk?'<i class="tk"></i>':''}</span></button>`}
-  const ev=dayEvents(sel),tk=openTasks().filter(x=>x.due===sel);
+  for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),pl=dayPlan(ds),ev=pl.filter(x=>x.k==='ev'),n=pl.length-ev.length;
+    cells+=`<button class="agd${ds===t?' td':''}${ds===sel?' sel':''}" data-act="agpick" data-v="${ds}" aria-label="${d}, ${ev.length} ${plur(ev.length,'impegno','impegni')}${n?', '+n+' da fare':''}"><b>${d}</b><span class="dots">${ev.slice(0,3).map(e=>`<i style="background:${e.col}"></i>`).join('')}${n?'<i class="tk"></i>':''}</span></button>`}
   return `<header class="top"><button class="ib" data-act="agym" data-v="${addM(ym,-1)}" aria-label="Mese precedente">‹</button><h1><span class="kick">Calendario</span>${mLabel(ym)}</h1><button class="ib" data-act="agym" data-v="${addM(ym,1)}" aria-label="Mese successivo">›</button></header>
    <section class="panel rise" style="--i:0"><div class="agcal"><div class="wk">${['L','M','M','G','V','S','D'].map(x=>`<span>${x}</span>`).join('')}</div><div class="grid">${cells}</div></div></section>
-   <section class="panel rise" style="--i:1"><h2>${esc(longDay(sel))} <button class="btn sm" data-act="form" data-k="ev" data-v="${sel}">+ Impegno</button></h2>${ev.length?`<div class="timeline">${ev.map(e=>evRow(e,sel)).join('')}</div>`:'<p class="empty-s">Nessun impegno.</p>'}${tk.map(taskRow).join('')}</section>`},
-agtodo(){const all=itemsOf('task'),done=S.agDone;const list=all.filter(x=>!!x.done===!!done);
-  const g=done?[['Completate',list.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,60)]]:[['In ritardo',list.filter(x=>x.due&&x.due<todayStr())],['Oggi',list.filter(x=>x.due===todayStr())],['Prossime',list.filter(x=>x.due&&x.due>todayStr())],['Senza data',list.filter(x=>!x.due)]].map(([n,l])=>[n,l.sort((a,b)=>taskRank(a)-taskRank(b)||(a.due||'').localeCompare(b.due||''))]);
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Agenda</span>Attività</h1><span style="width:44px"></span></header>
-   <form id="fTask" class="say rise" style="--i:0">${ico('check')}<input id="tnew" placeholder="Nuova attività… (es. «chiamare idraulico venerdì»)" autocomplete="off" enterkeyhint="done"><button class="go" aria-label="Aggiungi">+</button></form>
+   <section class="panel rise ag-day" style="--i:1"><h2>${planDay(sel)} ${agTools(sel)}</h2>${planHtml(sel)}</section>`},
+agtodo(){const t=todayStr(),all=itemsOf('task'),done=S.agDone,list=all.filter(x=>!!x.done===!!done);
+  const g=done?[['Completate',list.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,60)]]:[['In ritardo',list.filter(x=>x.due&&x.due<t)],['Oggi',list.filter(x=>x.due===t)],['Prossime',list.filter(x=>x.due&&x.due>t)],['Senza data',list.filter(x=>!x.due)]].map(([n,l])=>[n,l.sort((a,b)=>taskRank(a)-taskRank(b)||(a.due||'').localeCompare(b.due||''))]);
+  const full=g.filter(([,l])=>l.length);
+  return `<form id="fTask" class="say rise ag-new" style="--i:0">${ico('check')}<input id="tnew" placeholder="«idraulico venerdì»" aria-label="Nuova attività" autocomplete="off" enterkeyhint="done"><button class="go" aria-label="Aggiungi">+</button></form>
    <div class="seg3 rise" style="--i:1"><button class="${done?'':'on'}" data-act="agdone" data-v="">Da fare · ${all.filter(x=>!x.done).length}</button><button class="${done?'on':''}" data-act="agdone" data-v="1">Completate</button></div>
-   ${g.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i+2}"><h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}</section>`).join('')||`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}`}};
-
+   ${full.length?`<section class="panel rise ag-todo" style="--i:2">${full.map(([n,l])=>`<h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}`).join('')}</section>`:`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}`}};
 /* ---------- viste Casa ---------- */
 const CASAV={
 casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
@@ -1247,8 +1254,8 @@ const AF={
    +`<div class="grid2">${fld('f2','Data',`type="date" value="${x.date||todayStr()}"`)}<label class="field">Categoria${sel('f8',Object.entries(EVCAT).map(([k,v])=>[k,v[0]]),x.cat||'personale')}</label></div>`
    +`<div class="grid2">${fld('f3','Inizio',`type="time" value="${x.time||''}"`)}${fld('f4','Fine',`type="time" value="${x.end||''}"`)}</div><p class="note" style="margin:-4px 0 10px">Senza ora di inizio l'impegno dura tutto il giorno.</p>`
    +fld('f5','Luogo',`value="${esc(x.place||'')}" maxlength="80"`)
-   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','Nessuno'],['10','10 min prima'],['30','30 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert||'')}</label></div>`
-   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&S.agDay?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${S.agDay}">Salta solo il ${esc(shortDate(S.agDay))}</button>`:''}</div>`:''),
+   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','30 min prima'],['no','Nessuno'],['10','10 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert==='30'?'':x.alert||'')}</label></div>`
+   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&F.pre&&F.pre.date&&occursOn(x,F.pre.date)?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${F.pre.date}">Salta solo ${esc(dayName(F.pre.date))}</button>`:''}</div>`:''),
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
      const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim()};
@@ -1332,18 +1339,19 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${def.title(x)}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${def.html(x)}
    <div class="btns" style="justify-content:space-between">${id&&!def.noDel?'<button class="btn del" data-e="fdel">Elimina</button>':'<span></span>'}<button class="btn pri" data-e="fsave">${k==='readings'?'Chiudi':'Salva'}</button></div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open');setTimeout(()=>{const f=document.getElementById('f1');if(f&&!id&&f.tagName==='INPUT'&&!f.value)f.focus()},80)}
-async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
+async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
 const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
-function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
+function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
-  if(act==='agday'){S.agDay=val;draw();return true}
-  if(act==='agpick'){S.agDay=val;draw();return true}
-  if(act==='agym'){S.agYm=val;S.agDay=null;draw();return true}
+  /* agDay nullo = oggi: così a mezzanotte la giornata avanza da sola */
+  if(act==='agday'){S.agDay=val===todayStr()?null:val;S.agYm=null;draw();return true}
+  if(act==='agpick'){S.agDay=val===todayStr()?null:val;draw();return true}
+  if(act==='agym'){S.agYm=val;S.agDay=val===curYm()?null:val+'-01';draw();return true}
   if(act==='agdone'){S.agDone=!!val;draw();return true}
-  if(act==='tdone'){const t=getItem(val);if(!t)return true;const o={...t,done:!t.done,doneAt:t.done?'':todayStr()};el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems([o]).then(ok=>{if(ok&&o.done)toast('Fatta: '+t.title,()=>saveItems([t]))}),o.done?260:0);return true}
+  if(act==='tdone'){const t=getItem(val);if(!t)return true;const l=taskClose(t),old=[t,...l.slice(1).map(x=>getItem(x.id))];el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems(l).then(ok=>{if(ok&&l[0].done)toast('Fatta: '+t.title+(l[1]?' · prossima '+shortDate(maintNext(l[1])):''),()=>saveItems(old))}),l[0].done?260:0);return true}
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
@@ -1370,7 +1378,7 @@ async function areaAct(act,val,el){
   if(act==='casadl'){const [n,rp]=val.split('|');openForm('dl',null,{name:n,repeat:rp,area:'casa',date:n==='IMU'?(todayStr()<=todayStr().slice(0,4)+'-06-16'?todayStr().slice(0,4)+'-06-16':todayStr()<=todayStr().slice(0,4)+'-12-16'?todayStr().slice(0,4)+'-12-16':(Number(todayStr().slice(0,4))+1)+'-06-16'):addDays(todayStr(),30)});return true}
   if(act==='evics'){calAdd(['ev-'+val],true);return true}
   if(act==='evicsall'){calAdd(null,true);return true}
-  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
+  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato '+dayName(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
   if(act==='clip'){clipImport();return true}
@@ -1394,15 +1402,16 @@ async function areaAct(act,val,el){
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
   else{lines.push('DTSTART;VALUE=DATE:'+dd,'DTEND;VALUE=DATE:'+icsDate(addDays(e.date,1)))}
-  if(e.rep&&e.rep!=='none')lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]);
+  if(e.rep&&e.rep!=='none'){lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]+(e.until?';UNTIL='+icsDate(e.until)+(e.time?'T235959':''):''));
+    for(const d of e.skip||[])lines.push(e.time?'EXDATE:'+icsDate(d)+'T'+e.time.replace(':','')+'00':'EXDATE;VALUE=DATE:'+icsDate(d))}
   if(e.place)lines.push('LOCATION:'+icsEsc(e.place));
-  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
+  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.alert==='no'?[]:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
 /* ===== calendario del telefono: tutto ciò che ha una data, con avvisi, in un tocco =====
    Atlas non può scrivere da sola nel calendario dell'iPhone: prepara un file .ics e ricorda cosa ci hai già messo. */
 const calSig=a=>{const s=JSON.stringify(a);let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
 const calRec=()=>itemsOf('calsync')[0]||{_k:'calsync',id:'calsync',m:{}};
 function calEntries(){const t=todayStr(),out=[];
-  for(const e of itemsOf('ev')){if(!(e.date>=t||(e.rep&&e.rep!=='none')))continue;out.push({...evToIcs(e),kind:'ev',d:e.date,sig:calSig([e.date,e.time,e.end,e.title,e.place,e.rep,e.alert])})}
+  for(const e of itemsOf('ev')){if(!(e.date>=t||(e.rep&&e.rep!=='none')))continue;out.push({...evToIcs(e),kind:'ev',d:e.date,sig:calSig([e.date,e.time,e.end,e.title,e.place,e.rep,e.alert,...(e.until||(e.skip||[]).length?[e.until||'',e.skip||[]]:[])])})}
   for(const k of openTasks()){if(!k.due||k.due<t)continue;out.push({uid:'task-'+k.id,kind:'task',d:k.due,title:'Atlas · '+k.title,desc:'Attività da completare.',lines:['DTSTART:'+icsDate(k.due)+'T090000','DURATION:PT15M'],triggers:['-PT15H','PT0M'],sig:calSig([k.due,k.title])})}
   for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd<t)continue;out.push({uid:'maint-'+m.id+'-'+nd,kind:'maint',d:nd,title:'Casa · '+m.name,desc:'Manutenzione da Atlas. Segnala "Fatto" nell\'app.',lines:['DTSTART:'+icsDate(nd)+'T090000','DURATION:PT15M'],triggers:['-P2DT15H','PT0M'],sig:calSig([nd,m.name])})}
   for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
@@ -1425,12 +1434,13 @@ function parseIcs(txt){const raw=txt.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g
     const i=line.indexOf(':');if(i<0)continue;const key=line.slice(0,i).split(';')[0].toUpperCase(),val=line.slice(i+1);
     if(key==='SUMMARY')cur.title=un(val).slice(0,80);else if(key==='LOCATION')cur.place=un(val).slice(0,80);else if(key==='UID')cur.uid=val.slice(0,120);
     else if(key==='DTSTART'){const d=dt(key,val);if(d){cur.date=d.date;cur.time=d.time}}else if(key==='DTEND'){const d=dt(key,val);if(d&&d.time)cur.end=d.time}
-    else if(key==='RRULE'){const f=(val.match(/FREQ=(\w+)/)||[])[1];cur.rep={DAILY:'daily',WEEKLY:'weekly',MONTHLY:'monthly',YEARLY:'yearly'}[f]||'none'}}
+    else if(key==='RRULE'){const f=(val.match(/FREQ=(\w+)/)||[])[1];cur.rep={DAILY:'daily',WEEKLY:'weekly',MONTHLY:'monthly',YEARLY:'yearly'}[f]||'none';const u=val.match(/UNTIL=(\d{4})(\d{2})(\d{2})/);if(u)cur.until=u[1]+'-'+u[2]+'-'+u[3]}
+    else if(key==='EXDATE')for(const x of val.split(',')){const d=dt(key,x);if(d)(cur.skip=cur.skip||[]).push(d.date)}}
   return out}
 async function importIcs(file){const list=parseIcs(await file.text()),from=addDays(todayStr(),-30);
-  const keep=list.filter(e=>e.date>=from||(e.rep&&e.rep!=='none')).slice(0,500);if(!keep.length){toast('Nessun impegno recente nel file');return}
+  const keep=list.filter(e=>e.date>=from||(e.rep&&e.rep!=='none'&&(!e.until||e.until>=from))).slice(0,500);if(!keep.length){toast('Nessun impegno recente nel file');return}
   const ids=new Set(itemsOf('ev').map(e=>e.id));const items=[];for(const e of keep){let h=0;const s=(e.uid||'')+e.date+e.title;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;const id='ics-'+(h>>>0).toString(36);
-    items.push({...(getItem(id)||{}),_k:'ev',id,title:e.title,date:e.date,time:e.time||'',end:e.end||'',place:e.place||'',rep:e.rep||'none',cat:'personale',imported:true})}
+    items.push({...(getItem(id)||{}),_k:'ev',id,title:e.title,date:e.date,time:e.time||'',end:e.end||'',place:e.place||'',rep:e.rep||'none',...(e.until?{until:e.until}:{}),...(e.skip?{skip:e.skip}:{}),cat:'personale',imported:true})}
   const nw=items.filter(i=>!ids.has(i.id)).length;if(await saveItems(items))toast(plur(items.length,'Importato 1 impegno','Importati '+items.length+' impegni')+' ('+nw+' '+plur(nw,'nuovo','nuovi')+')')}
 
 const V={
@@ -2233,10 +2243,12 @@ let tt=0;function toast(msg,undo,label){const el=document.getElementById('toast'
 /* conti, ricorrenti e categorie stanno in Altro ma servono a Finanze: aperti da lì, «indietro» riporta lì */
 const FIN_SET=['xconti','xric','xcat'];
 const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-80))};
+/* entrando in Agenda (o uscendone) si riparte da oggi, salvo che si chieda un giorno preciso */
+const agReset=(from,to,day)=>{if((from==='ag')!==(to==='ag')){S.agDay=day||null;S.agYm=null}};
 function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;const sec=opt&&opt.sec;if(sec)ls.set('fold.'+sec,'1');
   if(view===S.view){if(sec){draw();secShow(sec)}else window.scrollTo({top:0,behavior:'smooth'});return}
   const prev=S.view,from=areaOf(prev),to=areaOf(view);
-  const run=()=>{S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
+  const run=()=>{S.view=view;agReset(from,to,opt&&opt.day);if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
   if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
   if(opt&&opt.from&&from==='home'&&to!=='home'){portal(opt.from,to,run);return}
   run();if(from===to&&to!=='home'){const d=Math.sign(tabIdx(view)-tabIdx(prev))||1;animateMain('tab',d)}else animateMain(to==='home'?'out':'in')}
@@ -2344,7 +2356,7 @@ main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('v
   else if(t.dataset.bud){const val=parseEur(t.value);if(isNaN(val)){toast('Importo non valido');t.value='';return}const id=t.dataset.bud;
     if((catById(id).budget||0)!==val)mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=val})}});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
-window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){S.view=h;draw()}});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){agReset(areaOf(S.view),areaOf(h));S.view=h;draw()}});
 {let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h))S.view=h}
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
@@ -2363,7 +2375,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.26-2';
+const APP_V='2026.12.26-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

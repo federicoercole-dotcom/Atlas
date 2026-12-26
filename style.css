@@ -316,13 +316,6 @@ main[data-enter] .rise{animation:rise .5s cubic-bezier(.2,.8,.2,1) both;animatio
 .qbtn{display:flex;align-items:center;gap:10px;padding:14px;border-radius:18px;border:1px solid var(--line);background:var(--panel);font:700 15px Manrope,sans-serif;color:var(--ink);min-height:58px;text-align:left}
 .qbtn svg{width:22px;height:22px;color:var(--ac);flex:none}
 /* Agenda */
-.timeline{display:flex;flex-direction:column}
-.evrow{display:grid;grid-template-columns:54px 4px minmax(0,1fr);gap:12px;align-items:stretch;width:100%;text-align:left;background:none;border:0;padding:10px 0;border-top:1px solid var(--line);color:var(--ink)}
-.evrow:first-child{border-top:0}
-.evrow.past{opacity:.5}
-.evt{display:flex;flex-direction:column;font-size:15px}.evt b{font-weight:800}.evt i{font-style:normal;font-size:12.5px;color:var(--muted)}
-.evbar{border-radius:4px}
-.evx{display:flex;flex-direction:column;gap:2px}.evx b{font-size:16px}.evx span{font-size:13px;color:var(--muted)}
 .nowline{position:relative;height:0;border-top:2px solid var(--bad);margin:4px 0}
 .nowline span{position:absolute;left:0;top:-11px;background:var(--bad);color:#fff;font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px}
 .task{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:6px;border-top:1px solid var(--line);transition:opacity .3s,transform .3s}
@@ -927,3 +920,12 @@ body:not([data-area=home]) .hm-todo .ap{display:none}
 .advb{margin-top:10px}.advb .advgo{margin-top:0}
 .fold>summary h2 small{white-space:nowrap}
 @media (max-width:360px){.advb{gap:6px}.advb .btn{padding-left:11px;padding-right:11px}.prow1 .binput{width:88px}.mini-hub{grid-template-columns:132px 1fr;gap:12px}.mini-hub .crecore{width:132px}.mini-hub .crec b{font-size:23px}.mini-hub .crec span{font-size:8.5px;max-width:74px}.mini-hub .cnode{padding:6px 8px;gap:6px;font-size:12px}.mini-hub .cnode i{width:24px;height:24px}.mini-hub .cnode em{font-size:12px}}
+/* ---------- Agenda essenziale ---------- */
+.ag-day h2 .btns .btn{white-space:nowrap}
+.pl-t.nx b{font-size:13px;white-space:nowrap}.pl-t.nx i{font-size:12px}
+.k-bill .pl-dot{color:#E29A6B}
+.ag-free{width:100%;margin-bottom:12px}
+.ag-new{margin-top:12px}
+.ag-todo h2:not(:first-child){margin-top:18px}
+.ag-day h2 .hx-spk{width:44px;height:44px;margin:-8px auto -8px -4px;border:0;background:none}
+@media (max-width:360px){.pl-t.nx b{font-size:12px}.ag-todo h2{flex-wrap:nowrap}.ag-todo h2 small{flex:none;width:auto}}
