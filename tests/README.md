@@ -30,7 +30,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_core.py` | tutte le schermate si aprono; la barra capisce date e ore; **sul server arriva solo testo cifrato**; i dati tornano identici dopo blocco e sblocco; il backup è cifrato e ripristina; la carta di credito non duplica i movimenti |
 | `test_faceid.py` | sblocco con Face ID (autenticatore virtuale), import da Apple Pay tramite appunti |
 | `test_intents.py` | ogni domanda alla barra ha una risposta; le proposte del cervello sono valide e non duplicate |
-| `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo |
+| `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo, ogni pagamento una volta sola, attività senza data non urgenti |
 | `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
 | `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
 | `test_home.py` | la Home non ripete la stessa cosa, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |

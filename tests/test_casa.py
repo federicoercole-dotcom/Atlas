@@ -1,5 +1,6 @@
 """Casa: bollette, pagamenti collegati a Finanze, costi, agenda della casa, promemoria."""
-from conftest import iso
+import pytest
+from conftest import iso, open_app
 
 def seed_casa(app):
     app.js("(()=>{const S=__t.S;S.settings.accounts.forEach(a=>{a.initial=1234567;a.since='2026-11-01';a.sinceTs=0});S.settings.home={setup:true}})()")
@@ -64,3 +65,43 @@ def test_manutenzione_con_costo(app):
 def test_avviso_doppio_conteggio(app):
     seed_casa(app); app.go('casa')
     assert 'contata due volte' in app.text()
+
+
+def test_ogni_pagamento_una_volta_e_piu_apre_la_bolletta(app):
+    seed_casa(app); app.go('cute')
+    app.js("()=>document.querySelectorAll('main details').forEach(d=>d.open=true)")
+    assert app.pg.locator('[data-act=billpay][data-v=b6]').count() == 1
+    app.click('#fab'); assert app.text('#sheet h2') == 'Nuova bolletta'
+    app.js("__t.closeSheet()"); app.js("()=>{for(const [k,x] of __t.S.items)if(x._k==='util')__t.S.items.delete(k);__t.draw()}")
+    app.click('#fab'); assert app.text('#sheet h2') == 'Nuova utenza'
+
+
+def test_attivita_senza_data_non_e_urgente(app):
+    app.js("__t.S.settings.home={setup:true}")
+    app.seed([{'_k': 'task', 'id': 't1', 'title': 'Montare la mensola', 'due': '', 'area': 'casa', 'created': 1},
+              {'_k': 'maint', 'id': 'm9', 'name': 'Filtri', 'every': 1, 'last': iso(-45)},
+              {'_k': 'task', 'id': 't2', 'title': 'Filtri', 'due': iso(1), 'area': 'casa', 'mref': 'm9', 'created': 1}])
+    app.go('casa')
+    assert app.text('[data-hub=casa] .crec b') == '1'                   # solo «Filtri»: la mensola non ha fretta
+    assert app.js("[...document.querySelectorAll('.crw .crt b')].map(e=>e.textContent)") == ['Filtri', 'Montare la mensola']
+    app.click('.crw .crt'); assert app.text('#sheet h2') == 'Modifica attività'
+
+
+def test_ricorrenti_doppie_e_ritorno_in_casa(app):
+    seed_casa(app); app.go('casa'); app.click('[data-go=xric]', 400)
+    assert app.js('__t.S.view') == 'xric' and 'CASA' in app.text('.top h1').upper()
+    app.click('.top .ib[data-go]', 400); assert app.js('__t.S.view') == 'casa'
+
+
+@pytest.mark.parametrize('width', [320, 390])
+def test_impaginazione_casa(browser, width):
+    app = open_app(browser, width=width, height=844); seed_casa(app); bad = {}
+    app.seed([{'_k': 'maint', 'id': 'm2', 'name': 'Cappa: lavaggio filtri antigrasso', 'every': 3, 'last': ''},
+              {'_k': 'inv', 'id': 'i1', 'name': 'Lavastoviglie', 'room': 'Cucina', 'bought': iso(-400), 'warrantyM': 24}])
+    for v in ['casa', 'cman', 'cute', 'cinv']:
+        app.go(v, 350); app.js("()=>document.querySelectorAll('main details').forEach(d=>d.open=true)"); app.pg.wait_for_timeout(200)
+        o = app.overflow() + app.overlap()
+        if o: bad[v] = o
+    assert not bad, bad
+    assert not app.errors, app.errors
+    app.ctx.close()

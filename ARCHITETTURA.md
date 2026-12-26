@@ -66,6 +66,8 @@ Finanze: ogni informazione ha una sola scheda. Riepilogo = oggi e prossimi 10 gi
 
 Agenda: `dayPlan(d)` è l'unica fonte di ciò che riguarda un giorno (impegni, attività, manutenzioni, scadenze, bollette) per Home, Giornata e Calendario; `planRow` è l'unica riga: toccarla apre la voce, il cerchio la chiude. `S.agDay` nullo significa oggi e si azzera entrando o uscendo dall'area (`agReset`). `taskClose` chiude anche la manutenzione da cui nasce un'attività (`mref`).
 
+Casa: Stato = cosa fare nei prossimi 14 giorni (`casaAgenda`, `casaRow`: toccare apre, il pulsante chiude); Interventi = tutte le manutenzioni; Utenze = pagamenti aperti, poi un riquadro chiuso per utenza con il costo nel titolo. Una bolletta aperta compare solo in «Da pagare».
+
 ## Piano di riorganizzazione (in corso)
 
 | PR | Contenuto | Stato |

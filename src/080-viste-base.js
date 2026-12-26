@@ -47,6 +47,6 @@ function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).fil
 const fold=(key,title,body,def)=>{const open=(ls.get('fold.'+key)??(def?'1':'0'))==='1';return `<details class="panel fold" data-fold="${key}" ${open?'open':''}><summary><h2>${title}</h2></summary><div class="fb">${body}</div></details>`};
 const linkUses=id=>{if(!id)return 0;let n=S.settings.emergencyAcc===id?1:0;for(const g of S.settings.goals)if(g.acc===id)n++;return n};
 const dupNote=id=>linkUses(id)>1?` <b style="color:var(--warn)">· conto usato anche altrove: i soldi sono contati due volte</b>`:'';
-const finBackNav=title=>backNav(S.finBack?'Finanze':'Altro',title,S.finBack||'altro');
+const finBackNav=title=>backNav(S.finBack?AREAS[areaOf(S.finBack)].name:'Altro',title,S.finBack||'altro');
 const backNav=(kick,title,to='altro')=>`<header class="top"><button class="ib" data-go="${to}" aria-label="${to==='altro'?'Torna ad Altro':'Indietro'}">‹</button><h1><span class="kick">${kick}</span>${title}</h1><span style="width:44px"></span></header>`;
 
