@@ -23,8 +23,7 @@ const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.s
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
-  else{const say=document.getElementById('hxsay');if(say&&!say.classList.contains('typing')&&S.view==='home'){const h=new Date().getHours(),line=hudLine(homeBrief(),userName(),h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera');if(say.textContent!==line)say.textContent=line}
-   const nx=document.getElementById('hnnx'),n=nextEvent();if(nx&&n)nx.textContent=untilTxt(n.d,n.e.time)}
+  else{const el=document.getElementById('hmline');if(el){const line=homeLine();if(el.textContent!==line)el.textContent=line}}
   S.liveSig=liveSig();S.liveView=S.view}
 setInterval(liveTick,30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(liveTick,400)});
 /* piano della giornata: impegni, attività, casa e scadenze in un'unica linea del tempo */
@@ -46,10 +45,11 @@ function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[
    <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
-function planHtml(d){const plan=dayPlan(d),isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
+function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.past).length:0,plan=past&&!S.planPast?all.filter(x=>!x.past):all,isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
   for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
-  return plan.length?`<div class="pl">${rows}</div>`:`<p class="pl-empty">${isT?'Giornata libera: niente impegni, attività o scadenze.':'Niente in programma.'}</p>`}
+  const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
+  return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${isT?'Giornata libera: niente impegni, attività o scadenze.':'Niente in programma.'}</p>`}
 function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),left=evs.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const p=[];
   if(evs.length)p.push(evs.length===1?'Oggi hai un impegno':`Oggi hai ${evs.length} impegni`+(left.length&&left.length<evs.length?(left.length===1?', ne resta uno':`, ne restano ${left.length}`):''));else p.push('Oggi non hai impegni');
@@ -62,41 +62,31 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   {const nb=brainList().length;if(nb)s+=` Ho ${nb===1?'una proposta':nb+' proposte'} per te.`}
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
-function homeView(){const h=new Date().getHours(),greet=h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera',name=userName();
-  const t=todayStr(),st=stats(curYm()),tb=totBudget(),now=new Date(),mins=now.getHours()*60+now.getMinutes(),hm=nowHM();
-  const tdT=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),tdDone=tdT.filter(x=>x.done).length;
-  const all=homeBrief(),sig=all.filter(x=>x.area!=='ag'),shown=S.briefAll?sig:sig.slice(0,4),line=hudLine(all,name,greet);
-  const plan=dayPlan(t),cur=plan.find(x=>x.now),nx=nextEvent(),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),pend=calPending();
-  const daily=spendToday(),np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;
-  const ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,cm=itemsOf('maint'),dueC=cm.filter(m=>m.last&&maintState(m).n<=7).length,opps=(S.settings.opps||[]).filter(o=>o.status!=='archiviata').length;
-  const tiles=[{k:'fin',go:'oggi',ic:'coin',name:'Finanze',v:daily!==null?eur0(daily):eur0(st.exp),cu:daily!==null?daily:st.exp,money:1,s:daily!==null?'puoi spendere oggi':'spesi nel mese',x:tb?'budget al '+pct(st.budExp,tb)+'%':''},
-   {k:'ag',go:'agenda',ic:'cal',name:'Agenda',v:String(dayEvents(t).length),cu:dayEvents(t).length,s:dayEvents(t).length===1?'impegno oggi':'impegni oggi',x:ot.length?ot.length+' attività aperte'+(late?' · '+late+' in ritardo':''):'nessuna attività aperta',bad:late},
-   {k:'casa',go:'casa',ic:'house',name:'Casa',v:String(dueC),cu:dueC,s:dueC===1?'cosa da fare in 7 giorni':'cose da fare in 7 giorni',x:cm.length?cm.length+' '+plur(cm.length,'manutenzione seguita','manutenzioni seguite'):'da configurare'},
-   (()=>{const p=fitP(),d=p?fitWeekDone():0,nx=EDU_KEYS.map(k=>({k,a:eduNextAppt(k)})).filter(x=>x.a).sort((a,b)=>(a.a.d+a.a.time).localeCompare(b.a.d+b.a.time))[0];return {k:'cre',go:'coach',ic:'fit',name:'Crescita',v:p?String(d):'—',cu:d,s:p?'su '+(p.target||3)+' allenamenti questa settimana':'configura il coach',x:nx?'Prossima: '+GR.edu[nx.k].n+' '+dayName(nx.a.d)+' alle '+nx.a.time:''}})(),
-   {k:'opp',go:'opportunita',ic:'star',name:'Opportunità',v:String(np||opps),cu:np||opps,s:np?(np===1?'proposta nuova':'proposte nuove'):'in corso',x:np?'dalla squadra AI':''}];
-  return `<section class="hx hx2">
-   <header class="hx-top"><div><span class="hx-logo">ATLAS</span><span class="hx-st"><i></i>${S.offline?'offline':'online'} · cifrato${S.syncing?' · sincronizzo':''}</span></div><button class="hx-av" data-go="altro" aria-label="Impostazioni">${esc((name||'A')[0].toUpperCase())}</button></header>
-   <div class="hx-hero">
-    <div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
-     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="100"/>${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,tdT.length?tdDone/tdT.length:0,'tsk',450)}</svg>
-     <div class="hx-center"><b class="num" id="clock">${hm}</b><span class="hx-sec num" id="clocks">${pad(now.getSeconds())}</span></div></div>
-    <div class="hx-htx"><p class="hx-date">${esc(longDay(t))}<button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></p><p class="hx-say" id="hxsay" data-text="${esc(line)}">${S.saidOnce?esc(line):''}</p></div>
-   </div>
-   <div class="hx-legend"><span><i class="day"></i>giorno ${Math.round(mins/14.4)}%</span><span><i class="bud"></i>budget ${tb?pct(st.budExp,tb)+'%':'—'}</span><span><i class="tsk"></i>attività oggi ${tdT.length?tdDone+'/'+tdT.length:'—'}</span></div>
-  </section>
-  <section class="hx-now rise" style="--i:1">
-   <div class="hn ${cur?'on':''}"><em>Adesso</em>${cur?`<b>${esc(cur.title)}</b><span>fino alle ${cur.end}${cur.sub?' · '+esc(cur.sub):''}</span>`:`<b>Libero</b><span>${plan.filter(x=>!x.time).length?'hai cose da chiudere in giornata':'nessun impegno in corso'}</span>`}</div>
-   <button class="hn nx" ${nx?`data-act="form" data-k="ev" data-id="${nx.e.id}"`:'data-act="form" data-k="ev"'}><em>Prossimo</em>${nx?`<b>${esc(nx.e.title)}</b><span class="num" id="hnnx">${esc(untilTxt(nx.d,nx.e.time))}</span>`:'<b>Niente in vista</b><span>tocca per aggiungere</span>'}</button>
-  </section>
-  ${(()=>{const b=brainList();return b.length?`<section class="brief hx-brain"><div class="bh"><h2>Atlas propone</h2><span>${b.length}</span></div>${brainCards(S.brainAll?b:b.slice(0,3))}${b.length>3?`<button class="lnk" data-act="brainall">${S.brainAll?'Mostra meno':'Mostra tutte ('+b.length+')'}</button>`:''}</section>`:''})()}
-  ${pend.length?`<button class="hx-cal rise" style="--i:2" data-act="calsync">${ico('cal')}<span><b>${pend.length===1?'1 voce non è':pend.length+' voci non sono'} nel calendario dell'iPhone</b><i>Un tocco: le aggiungo con gli avvisi${pend.some(x=>x.changed)?' · alcune sono modificate':''}</i></span><em>Aggiungi</em></button>`:''}
-  <section class="hx-plan rise" style="--i:2"><div class="bh"><h2>La tua giornata</h2><button class="lnk" data-go="agenda">Agenda</button></div>
-   ${planHtml(t)}
-   <p class="pl-tom">${tom.length?`Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}`:'Domani: nessun impegno.'}</p></section>
-  <section class="hx-tiles">${tiles.map((x,j)=>`<button class="ht a-${x.k} rise" style="--i:${j+3}" data-go="${x.go}" data-portal="1"><span class="ht-h">${ico(x.ic)}<em>${x.name}</em></span><b class="num" data-cu="${x.cu}"${x.money?' data-money="1"':''}>${x.v}</b><span class="ht-s">${x.s}</span>${x.x?`<span class="ht-x${x.bad?' bad':''}">${esc(x.x)}</span>`:''}</button>`).join('')}</section>
-  <label class="say hx-cmd rise" style="--i:7">${ico('spark')}<input id="say2" placeholder="Chiedi o comanda: «cosa ho domani?», «pizza 18»" enterkeyhint="go" autocomplete="off"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
-  <section class="brief hx-brief"><div class="bh"><h2>Segnali</h2><span>${sig.length?sig.length+' in tutto':'nessuno'}</span></div>
-   ${sig.length?briefCards(shown)+(sig.length>4?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutto ('+sig.length+')'}</button>`:''):'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Conti e casa sono in ordine.</span></div></div>'}</section>`}
+
+function homeCore(){const t=todayStr(),st=stats(curYm()),tb=totBudget(),d=new Date(),mins=d.getHours()*60+d.getMinutes(),T=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),dn=T.filter(x=>x.done).length;
+  return `<div class="hm-hero"><div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true">${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,T.length?dn/T.length:0,'tsk',450)}</svg><div class="hx-center"><b class="num" id="clock">${nowHM()}</b></div></div>`}
+/* Home: una frase, la barra, due numeri, una sola lista di cose da decidere, la giornata.
+   Regola: ogni cosa compare UNA volta sola; il dettaglio sta nella sua sezione. */
+function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent();
+  const at=nx?(nx.d===t?`alle ${nx.e.time}, ${untilTxt(nx.d,nx.e.time)}`:untilTxt(nx.d,nx.e.time)):'';
+  return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:''):nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.`:'Niente in vista.')}
+/* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
+   se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
+function homeTodo(){const sig=homeBrief().filter(x=>x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
+  for(const b of brainList()){const k=b.key.split(':'),id=['late','maint','dlm'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,t:b.t,html:()=>brainCards([b])})}
+  for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,t:deEnt(x.t),html:()=>briefCards([x])})}
+  const n=calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',t:'calendario dell\'iPhone',html:()=>briefCards([x])})}
+  return out.sort((a,b)=>a.p-b.p||(a.pay??1)-(b.pay??1))}
+function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo=homeTodo(),open=S.brainAll?todo.length:Math.max(1,Math.min(3,todo.filter(x=>x.p<=1).length)),rest=todo.slice(open),ids=new Set(todo.map(x=>x.id).filter(Boolean));
+  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
+  const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
+  return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
+  ${window.__core?homeCore():''}<p class="hm-line" id="hmline">${esc(homeLine())}</p>${window.__core?'</div>':''}
+  <label class="say hx-cmd">${ico('spark')}<input id="say2" placeholder="Chiedi…" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
+  <div class="hm-nums">${nums.map(x=>`<button class="a-${x.k}" data-go="${x.go}" data-portal="1"><b class="num">${x.v}</b><span>${x.s}</span></button>`).join('')}</div>
+  ${todo.length?`<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||S.brainAll?`<button class="hm-more" data-act="brainall">${S.brainAll?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`:''}
+  <section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
+   ${tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
 setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
 

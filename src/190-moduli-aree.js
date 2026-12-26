@@ -94,7 +94,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -140,8 +140,9 @@ async function areaAct(act,val,el){
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
   if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
-  if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(document.getElementById('hxsay')?.textContent||hudLine(homeBrief(),userName(),greetNow()));return true}
+  if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
   if(act==='askq'){handleSay(val);return true}
   if(act==='vpick'){ls.set('voice',val);pickVoice();speak('Ciao, sono Atlas. Questa è la mia voce.');draw();return true}
