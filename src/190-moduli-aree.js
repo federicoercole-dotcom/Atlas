@@ -141,7 +141,7 @@ async function areaAct(act,val,el){
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
-  if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
+  if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
   if(act==='askq'){handleSay(val);return true}

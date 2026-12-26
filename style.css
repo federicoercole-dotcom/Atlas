@@ -913,3 +913,17 @@ body[data-area=home] main{background:radial-gradient(120% 340px at 50% 0,rgba(47
 .pl-old{display:block;width:100%;min-height:44px;border:0;background:none;text-align:left;font-size:13px;color:rgba(233,239,233,.6);padding:0}
 .hm-plan .bh{margin-bottom:4px}
 @media (max-width:360px){.hm-line{font-size:18px}.hm-todo .bcard.br .bbtn .btn{padding:8px 10px;font-size:13px}}
+
+/* ---------- Finanze essenziale ---------- */
+.mini-hub{display:grid;grid-template-columns:168px 1fr;gap:18px;align-items:center;padding:0;margin-bottom:24px!important}
+.mini-hub .crecore{width:168px;margin:0}.mini-hub .crec b{font-size:28px}.mini-hub .crec span{font-size:9.5px;max-width:92px;line-height:1.25}
+.mini-hub .crenodes{flex-direction:column;flex-wrap:nowrap;gap:6px;margin:0}
+.mini-hub .cnode{flex-direction:row;gap:9px;min-height:48px;padding:6px 10px;font-size:13px;text-align:left}.mini-hub .cnode span{flex:1}.mini-hub .cnode em{font-size:13px;white-space:nowrap}
+.hub-sub{padding:14px 16px!important}.hub-sub .minis{margin-top:0!important}
+.acts.three{grid-template-columns:repeat(3,minmax(0,1fr))}.acts.three button{min-height:62px}
+body:not([data-area=home]) .hm-todo .ap{display:none}
+.fb .week{margin:0 0 18px}.fh3{margin:18px 0 8px;font-size:14px}
+.prow1 .lnk{min-height:44px;padding:0;text-align:left;text-decoration:none;color:var(--ink)!important;font-weight:600}.prow1 .lnk small{display:block;font-size:12.5px;font-weight:500;color:var(--muted)}
+.advb{margin-top:10px}.advb .advgo{margin-top:0}
+.fold>summary h2 small{white-space:nowrap}
+@media (max-width:360px){.advb{gap:6px}.advb .btn{padding-left:11px;padding-right:11px}.prow1 .binput{width:88px}.mini-hub{grid-template-columns:132px 1fr;gap:12px}.mini-hub .crecore{width:132px}.mini-hub .crec b{font-size:23px}.mini-hub .crec span{font-size:8.5px;max-width:74px}.mini-hub .cnode{padding:6px 8px;gap:6px;font-size:12px}.mini-hub .cnode i{width:24px;height:24px}.mini-hub .cnode em{font-size:12px}}
