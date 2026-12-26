@@ -33,6 +33,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo |
 | `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
 | `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
+| `test_home.py` | la Home non ripete la stessa cosa, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |
 | `test_layout.py` | a 390 pt e, per margine, a 320 pt, in ogni schermata, filtro e foglio: niente fuori schermo, testo tagliato, sovrapposizioni, etichette che escono dal pulsante |
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_scorciatoie.py` | «Un tocco e registri»: conto visibile, scelta prima del tocco, conto cancellato, impaginazione |

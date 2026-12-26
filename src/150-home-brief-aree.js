@@ -49,7 +49,7 @@ function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.p
   for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
   const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
-  return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${isT?'Giornata libera: niente impegni, attività o scadenze.':'Niente in programma.'}</p>`}
+  return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${!isT?'Niente in programma.':only&&dayPlan(d).length?'Nient\'altro in programma oggi.':'Giornata libera: niente impegni, attività o scadenze.'}</p>`}
 function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),left=evs.filter(e=>e.time&&e.time>hm),ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const p=[];
   if(evs.length)p.push(evs.length===1?'Oggi hai un impegno':`Oggi hai ${evs.length} impegni`+(left.length&&left.length<evs.length?(left.length===1?', ne resta uno':`, ne restano ${left.length}`):''));else p.push('Oggi non hai impegni');
@@ -63,10 +63,8 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
 
-function homeCore(){const t=todayStr(),st=stats(curYm()),tb=totBudget(),d=new Date(),mins=d.getHours()*60+d.getMinutes(),T=itemsOf('task').filter(x=>x.due===t||(x.done&&x.doneAt===t)),dn=T.filter(x=>x.done).length;
-  return `<div class="hm-hero"><div class="hx-core"><div class="hx-glow"></div><div class="hx-ring r1"></div><svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true">${hudArc(86,mins/1440,'day',150)}${hudArc(72,tb?st.budExp/tb:0,'bud',300)}${hudArc(58,T.length?dn/T.length:0,'tsk',450)}</svg><div class="hx-center"><b class="num" id="clock">${nowHM()}</b></div></div>`}
 /* Home: una frase, la barra, due numeri, una sola lista di cose da decidere, la giornata.
-   Regola: ogni cosa compare UNA volta sola; il dettaglio sta nella sua sezione. */
+   Regola: una cosa da decidere compare UNA volta sola; il dettaglio sta nella sua sezione. */
 function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent();
   const at=nx?(nx.d===t?`alle ${nx.e.time}, ${untilTxt(nx.d,nx.e.time)}`:untilTxt(nx.d,nx.e.time)):'';
   return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:''):nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.`:'Niente in vista.')}
@@ -81,21 +79,10 @@ function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo
   const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
   const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
   return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
-  ${window.__core?homeCore():''}<p class="hm-line" id="hmline">${esc(homeLine())}</p>${window.__core?'</div>':''}
+  <p class="hm-line" id="hmline">${esc(homeLine())}</p>
   <label class="say hx-cmd">${ico('spark')}<input id="say2" placeholder="Chiedi…" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
   <div class="hm-nums">${nums.map(x=>`<button class="a-${x.k}" data-go="${x.go}" data-portal="1"><b class="num">${x.v}</b><span>${x.s}</span></button>`).join('')}</div>
   ${todo.length?`<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||S.brainAll?`<button class="hm-more" data-act="brainall">${S.brainAll?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`:''}
   <section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
    ${tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
-setInterval(()=>{const c=document.getElementById('clock');if(!c)return;const d=new Date();c.textContent=nowHM();const s=document.getElementById('clocks');if(s)s.textContent=pad(d.getSeconds())},1000);
-
-/* ---------- effetti: scrittura, conteggi ---------- */
-let fxRun=0;
-function runFx(){const run=++fxRun,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const say=document.getElementById('hxsay');
-  if(say&&!S.saidOnce){const txt=say.dataset.text||'';S.saidOnce=true;if(reduce){say.textContent=txt}else{let i=0;say.classList.add('typing');const step=()=>{if(run!==fxRun||!say.isConnected){say.textContent=txt;return}i=Math.min(txt.length,i+2);say.textContent=txt.slice(0,i);if(i<txt.length)setTimeout(step,22);else say.classList.remove('typing')};setTimeout(step,450)}}
-  if(reduce)return;
-  for(const el of main.querySelectorAll('[data-cu]')){const to=Number(el.dataset.cu)||0,money=el.dataset.money==='1';if(!to)continue;const t0=performance.now(),dur=900;
-    const f=now=>{if(run!==fxRun||!el.isConnected)return;const k=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-k,3),v=to*e;el.textContent=money?eur0(Math.round(v/100)*100):String(Math.round(v));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f)}}
-
