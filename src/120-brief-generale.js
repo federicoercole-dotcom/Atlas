@@ -9,7 +9,7 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   if(late.length)out.push({area:'ag',p:1,tone:'bad',ic:'check',t:late.length===1?'1 attività in ritardo':late.length+' attività in ritardo',s:late.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   if(due.length)out.push({area:'ag',p:2,tone:'warn',ic:'check',t:due.length===1?'1 attività per oggi':due.length+' attività per oggi',s:due.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   {const np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;if(np)out.push({area:'fin',p:3,tone:'info',ic:'alert',t:np===1?'1 proposta dalla squadra AI':np+' proposte dalla squadra AI',s:'Approva o scarta in Opportunità.',go:'opportunita'})}
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7)continue;
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7||maintTask(m.id))continue; /* già messa tra le attività: compare lì */
     out.push({area:'casa',go:'cman',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
   for(const b of billsOpen()){const n=daysTo(b.due);if(n>5)continue;const rid=b.pay==='rid';
     out.push({area:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${rid?'Addebito':'Bolletta'} ${esc(billName(b))}: ${eur(b.amount)}`,s:rid?(n>0?`Addebito automatico ${inDays(n)}: tieni i soldi sul conto.`:`Addebito previsto ${n===0?'oggi':inDays(n)}: confermi che è passato?`):(n<0?`Scaduta ${inDays(n)}: pagala per evitare more.`:`Da pagare ${inDays(n)}.`),...(rid&&n>0?{go:'cute'}:{btn:['billpay',b.id,rid?'Addebitata':'Pagata']})})}

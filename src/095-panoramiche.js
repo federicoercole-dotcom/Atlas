@@ -18,15 +18,13 @@ function finHub(st,tb,TAok,day,D){const left=tb-st.budExp,A=analyze(),em=A.emMon
     {go:'consulente',label:'Salute',ic:'bars',col:'#8FC7B5',frac:clamp01(A.score/100),val:A.score+'/100'}]})}
 
 /* Agenda di oggi: quello che resta della giornata al centro */
-function agHub(d){const t=todayStr(),plan=dayPlan(d),evs=dayEvents(d),timed=evs.filter(e=>e.time),past=plan.filter(x=>x.k==='ev'&&x.past).length,
-    left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
+function agHub(d){const t=todayStr(),plan=dayPlan(d),left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
     cal=calEntries().length,pend=calPending().length;
-  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&e.time>='18:00'))free++;
-  return hubHtml({area:'ag',big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',say:AREA_SAY.agenda(),nodes:[
-    {go:'agcal',label:'Impegni',ic:'cal',col:'#8FADDE',frac:timed.length?past/timed.length:1,val:timed.length?past+'/'+timed.length:'nessuno',aria:'impegni di oggi già passati'},
-    {go:'agtodo',label:'Attività',ic:'check',col:'#B4C8EC',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
+  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&evEnd(e)>'18:00'))free++;
+  return hubHtml({area:'ag',mini:true,big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',nodes:[
+    {go:'agtodo',label:'Attività',ic:'check',col:'#8FADDE',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
     {go:'agcal',label:'Sere libere',ic:'sun',col:'#E8A065',frac:free/7,val:free+'/7',aria:'sere senza impegni nei prossimi 7 giorni'},
-    cal?{go:'agcal',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:1-pend/cal,val:pend?pend+' da agg.':'in pari',aria:'voci sincronizzate con il calendario del telefono'}:null]})}
+    {go:'agenda',sec:'agics',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:cal?1-pend/cal:1,val:pend?'+'+pend:'in pari',aria:pend?'voci da aggiungere al calendario del telefono':'calendario del telefono aggiornato'}]})}
 
 /* Casa: le cose che richiedono attenzione al centro */
 function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>daysTo(b.due)<0).length,

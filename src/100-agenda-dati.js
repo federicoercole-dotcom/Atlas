@@ -6,13 +6,16 @@ function occursOn(e,d){if(d<e.date)return false;if(e.until&&d>e.until)return fal
   if(r==='yearly')return d.slice(5)===e.date.slice(5)||(e.date.slice(5)==='02-29'&&d.slice(5)==='02-28'&&dim(d.slice(0,7))===28);return false}
 const dayEvents=d=>itemsOf('ev').filter(e=>occursOn(e,d)).sort((a,b)=>(a.time||'00:00').localeCompare(b.time||'00:00'));
 const openTasks=()=>itemsOf('task').filter(t=>!t.done);
+/* un'attività nata da una manutenzione («Metti per sabato») la chiude quando la spunti: restituisce le voci da salvare */
+function taskClose(t){const m=!t.done&&t.mref&&getItem(t.mref),d=todayStr();
+  return [{...t,done:!t.done,doneAt:t.done?'':d},...(m?[{...m,last:d,hist:[...(m.hist||[]).filter(h=>h.d!==d),{d}].slice(-30)}]:[])]}
+const maintTask=id=>openTasks().some(x=>x.mref===id);
 const taskRank=t=>(t.due?(t.due<todayStr()?0:t.due===todayStr()?1:2):3)*10-(t.prio||0);
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
-function evRow(e,d){const c=EVCAT[e.cat||'personale']||EVCAT.altro,past=d===todayStr()&&e.time&&(e.end||e.time)<nowHM();
-  return `<button class="evrow${past?' past':''}" data-act="form" data-k="ev" data-id="${e.id}"><span class="evt">${e.time?`<b>${e.time}</b>${e.end?`<i>${e.end}</i>`:''}`:'<b>Tutto</b><i>il giorno</i>'}</span><span class="evbar" style="background:${c[1]}"></span><span class="evx"><b>${esc(e.title)}</b><span>${[e.place?esc(e.place):'',e.rep&&e.rep!=='none'?{daily:'ogni giorno',weekly:'ogni settimana',monthly:'ogni mese',yearly:'ogni anno'}[e.rep]:''].filter(Boolean).join(' · ')||c[0]}</span></span></button>`}
-function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done;
+function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done,
+    sub=[t.done?(t.doneAt?'Fatta '+shortDate(t.doneAt):''):od?'Scaduta '+shortDate(t.due):t.due&&t.due>todayStr()?'Entro '+shortDate(t.due):'',t.area==='casa'?'Casa':t.area==='fin'?'Finanze':''].filter(Boolean).join(' · ');
   return `<div class="task${t.done?' done':''}${od?' late':''}"><button class="tchk" data-act="tdone" data-v="${t.id}" aria-label="${t.done?'Segna da fare':'Segna fatta'}" aria-pressed="${!!t.done}">${ico('check')}</button>
-   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${t.due||t.area&&t.area!=='ag'?`<span>${t.due?(od?'Scaduta '+shortDate(t.due):'Entro '+shortDate(t.due)):''}${t.area==='casa'?(t.due?' · ':'')+'Casa':t.area==='fin'?(t.due?' · ':'')+'Finanze':''}</span>`:''}</button></div>`}
+   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${sub?`<span>${sub}</span>`:''}</button></div>`}
 function agDayNav(d){return `<header class="top"><button class="ib" data-act="agday" data-v="${addDays(d,-1)}" aria-label="Giorno precedente">‹</button><h1><span class="kick">Agenda</span>${d===todayStr()?'Oggi':d===addDays(todayStr(),1)?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))}</h1><button class="ib" data-act="agday" data-v="${addDays(d,1)}" aria-label="Giorno successivo">›</button></header>`}
 function upcomingDue(days){const out=[];
   for(const x of S.settings.deadlines||[]){const n=daysTo(x.date);if(n<=days)out.push({d:x.date,t:x.name+(x.amount?' · '+eur0(x.amount):''),a:x.area==='casa'?'casa':'fin',go:x.area==='casa'?'casa':'piano'})}
