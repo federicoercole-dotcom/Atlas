@@ -50,7 +50,7 @@ document.addEventListener('click',e=>{
     else if(act==='dldone'){const nx=dlClose(a.dataset.v);if(nx!==undefined)toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
     else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false,dl:x.id})}
     else if(act==='dlics')calAdd(calEntries().filter(e=>e.kind==='dl').map(e=>e.uid),true);
-    else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');icsDaily(k,t)}
+    else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');ls.set('ics.'+k,t);icsDaily(k,t)}
     else if(act==='fundpay'){const f=S.settings.funds.find(x=>x.id===a.dataset.id);if(f)openEntry(null,{type:'exp',cat:f.cat,note:f.name,more:true})}
     else if(act==='debtpay'){const d=S.settings.debts.find(x=>x.id===a.dataset.id);if(d)openEntry(null,{type:'exp',cat:d.cat,note:'Rata '+d.name,buf:d.payment?toIn(d.payment).replace(/,00$/,''):''})}
     else if(act==='goalgiro'){const g=S.settings.goals.find(x=>x.id===a.dataset.id);if(g){const from=S.settings.accounts.find(x=>x.id!==g.acc&&kindOf(x)==='conto')||S.settings.accounts.find(x=>x.id!==g.acc);openEntry(null,{type:'giro',to:g.acc,acc:from?.id,note:g.name,buf:goalQuota(g)?toIn(goalQuota(g)).replace(/,00$/,''):''})}}
