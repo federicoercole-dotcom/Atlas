@@ -939,3 +939,12 @@ body:not([data-area=home]) .hm-todo .ap{display:none}
 .panel>.fold.sub>summary h2{font-size:14.5px}.duo-top .cont+.cont{margin-top:8px}
 @media (max-width:360px){body[data-area=cre] .fold>summary h2{flex-wrap:nowrap}body[data-area=cre] .fold>summary h2 small{flex:none;width:auto;margin-top:0}.mini-hub[data-hub=cre] .cnode{gap:4px;padding-left:6px}.mini-hub[data-hub=cre] .cnode i{width:22px;height:22px}}
 body[data-area=cre] .note .tag:first-child{margin-left:0}body[data-area=cre] .grid3 input{padding-left:10px;padding-right:8px;appearance:textfield;-moz-appearance:textfield}body[data-area=cre] .grid3 input::-webkit-inner-spin-button{display:none}
+/* ---------- Altro essenziale ---------- */
+.menu .tx .ic{background:color-mix(in srgb,var(--brass) 14%,transparent);color:var(--brass)}.menu h2{margin-bottom:2px}.menu h2+.tx{border-top:0}.menu .t2.w{color:var(--warn)}
+.ver .btn{flex:none;white-space:nowrap}.ver b{white-space:nowrap}
+.wrap2 .tx .t2{white-space:normal}.wrap2 .tx .am{white-space:nowrap}
+.prow.one{flex-wrap:nowrap}.prow.one .field{min-width:0}.prow.one .btn{flex:none}
+.menu .tx .t2,.vrow .t2{white-space:normal}
+body[data-area=set] .goal .gh{align-items:center}
+[data-fold=seccheck] .check{padding:6px 0}
+@media (max-width:360px){body[data-area=set] .panel>h2,body[data-area=set] .fold>summary h2{flex-wrap:nowrap}body[data-area=set] .panel>h2 small,body[data-area=set] .fold>summary h2 small,body[data-area=set] .panel>h2 .btn{flex:none;width:auto;margin-top:0}}

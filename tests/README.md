@@ -31,6 +31,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_faceid.py` | sblocco con Face ID (autenticatore virtuale), import da Apple Pay tramite appunti |
 | `test_intents.py` | ogni domanda alla barra ha una risposta; le proposte del cervello sono valide e non duplicate |
 | `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo, ogni pagamento una volta sola, attività senza data non urgenti |
+| `test_altro.py` | Altro: menu con lo stato, sicurezza e backup raggiungibili, prova di Apple Pay, promemoria, opportunità |
 | `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
 | `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
 | `test_home.py` | la Home non ripete la stessa cosa, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |

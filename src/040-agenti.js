@@ -74,6 +74,7 @@ function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='
    ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Lo Scout lavora una volta a settimana.</p>'}
    ${reps.map(r=>`<details class="prop report"><summary><span class="ptx"><b>${esc(r.title)}</b><span>Rapporto · ${esc(shortDate(r.at.slice(0,10)))}</span></span></summary><div class="pbody"><p>${esc(r.summary)}</p></div></details>`).join('')}
    ${old.length?`<details class="fold sub"><summary>Già decise (${old.length})</summary>${old.slice(0,20).map(propCard).join('')}</details>`:''}
-   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
-   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></section>`}
+   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button></div>
+   <details class="fold sub" data-fold="sqset"${ls.get('fold.sqset')==='1'?' open':''}><summary>Impostazioni della squadra</summary><div class="btns"><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
+   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></details></section>`}
 
