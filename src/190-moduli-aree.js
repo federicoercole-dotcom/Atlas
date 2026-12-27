@@ -107,8 +107,8 @@ async function areaAct(act,val,el){
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
-  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
-  if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
+  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if((g==='wkstart'||g==='rtopen')&&S.view!=='coach')go('coach');if(/^duo(start|rev)$/.test(g)&&S.duo&&S.view!=='inglese'){S.engTab='duo';go('inglese')}if(g==='hkpaste'&&S.hkManual&&S.view!=='salute')go('salute');return true}
+  if(act==='crego'){const [v1,tab,sec]=val.split('|');if(tab)S.coachTab=tab;go(v1,sec?{sec}:null);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
   if(act==='accver'){S.verAcc=val;go('xver');return true}
   if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}

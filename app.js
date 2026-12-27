@@ -564,7 +564,7 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
-  let html=V[S.view]();const say=!html.includes('data-hub=')&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
+  let html=V[S.view]();const say=!html.includes('data-hub=')&&areaOf(S.view)!=='cre'&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
   document.getElementById('nav').innerHTML=navHtml();
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
@@ -1353,8 +1353,8 @@ async function areaAct(act,val,el){
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
-  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
-  if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
+  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if((g==='wkstart'||g==='rtopen')&&S.view!=='coach')go('coach');if(/^duo(start|rev)$/.test(g)&&S.duo&&S.view!=='inglese'){S.engTab='duo';go('inglese')}if(g==='hkpaste'&&S.hkManual&&S.view!=='salute')go('salute');return true}
+  if(act==='crego'){const [v1,tab,sec]=val.split('|');if(tab)S.coachTab=tab;go(v1,sec?{sec}:null);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
   if(act==='accver'){S.verAcc=val;go('xver');return true}
   if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}
@@ -2373,7 +2373,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.26-4';
+const APP_V='2026.12.28-1';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2502,12 +2502,12 @@ function coachNotes(){const p=fitP();if(!p||!anaOf(p))return [];const out=[],t=t
   else if(wd>=3&&done+plan<tg)out.push(['warn','Sei indietro con gli allenamenti',`${done} su ${tg} e mancano ${7-wd} ${plur(7-wd,'giorno','giorni')}: pianificane ${tg-done-plan} qui sotto.`]);
   const rd=readiness();if(rd&&rd.lvl!=='ok')out.push([rd.lvl==='low'?'warn':'info',rd.label,`${cap(rd.why.join(', '))}. ${rd.tip}`]);
   const w=weightTrend();if(w){const lim=-0.01*w.last;
-    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Alimentazione puoi aggiornare la stima delle calorie.`]);
+    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Nutrizione puoi aggiornare la stima delle calorie.`]);
     else if(w.per<lim)out.push(['info','Stai scendendo molto in fretta',`${fmt1(w.per)} kg a settimana, oltre l'1% del peso: rischi di perdere muscolo. Mangia le proteine indicate e non saltare i pasti.`]);
     else if(g==='grasso'&&w.per<=-0.15)out.push(['ok','Peso in discesa al ritmo giusto',`${fmt1(w.per)} kg a settimana: è il ritmo sostenibile.`])}
-  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`]);
-  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`]);
-  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.']);
+  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`,'salute']);
+  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`,'salute']);
+  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.','check']);
   return out}
 /* ---------- briefing e risposte ---------- */
 Object.assign(AREA_SAY,{
@@ -2530,11 +2530,11 @@ V.coach=function(){const p=fitP();if(S.ana&&S.ana.auto&&anaOf(p))S.ana=null;
   const tab=S.coachTab||'train';
   return creHead('Crescita','Il tuo coach')+`<div class="seg3 rise ctabs">${[['train','Allenamento'],['food','Nutrizione'],['prog','Progressi']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-g="ctab" data-v="${k}">${l}</button>`).join('')}</div>`
     +(tab==='food'?foodHtml(p):tab==='prog'?progHtml(p):trainHtml(p))};
-function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes(),G=FX().GOALS[fitGoal(p)];
-  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><em>Ciclo ${c.n} · settimana ${Math.min(c.week,4)} di 4${c.deload?' · scarico':''}</em><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b></div>${rd?`<span class="rdy ${rd.lvl}">${rd.label}</span>`:''}</div>
-   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${ses.ex.length} esercizi · ${ses.sets} serie · fatica ${ses.rpe} su 10 · ${fitDur(p)} minuti</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
-   <ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
-   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p></section>
+function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes().filter(n=>n[3]!=='salute'&&n[3]!=='check').sort((a,b)=>(a[0]==='ok')-(b[0]==='ok')),G=FX().GOALS[fitGoal(p)];
+  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b><span>Ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4${c.deload?', scarico':''}</span></div>${rd&&rd.lvl==='ok'?`<span class="rdy ok">${rd.label}</span>`:''}</div>
+   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${fitDur(p)} minuti · fatica ${ses.rpe} su 10</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
+   ${subFold('cosed','Gli esercizi',`<ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
+   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p>`,ses.ex.length+' esercizi, '+ses.sets+' serie')}</section>
   ${notes.length?`<section class="panel rise" style="--i:1"><h2>Il coach dice</h2>${notes.map(([tone,t,s])=>`<div class="cnote ${tone}"><b>${esc(t)}</b><span>${esc(s)}</span></div>`).join('')}</section>`:''}
   <section class="panel rise" style="--i:2"><h2>Questa settimana</h2>
    ${planned.map(x=>`<div class="crow"><span>${ico('cal')}</span><b>${cap(dayName(x.d))}${x.e.time?' alle '+x.e.time:''}</b><em>in agenda</em></div>`).join('')}
@@ -2595,43 +2595,46 @@ function workoutHtml(){const W=S.wk,ex=W.ex;
 /* ---------- alimentazione ---------- */
 function foodHtml(p){const a=anaOf(p),T=nutTargets(p),N=nutState(p),FD=GR.food||{},t=todayStr(),trainDay=dayEvents(t).some(e=>/^Allenamento/i.test(e.title))||wlogs().some(x=>x.date===t),w=weightTrend();
   const tip=FD.TIPS[Math.floor(Date.parse(t)/864e5)%FD.TIPS.length];
-  return `<section class="panel rise" style="--i:0"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
-   ${T?`<div class="ngrid"><div><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno · circa ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', mezzo in più oggi':''}</span></div></div>
-    <p class="note" style="margin:10px 0 0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>
-    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
-    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
-  <section class="panel rise" style="--i:1"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
+  return `<section class="panel rise" style="--i:0"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
    <ul class="clist">${N.cur.how.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
    <div class="flab">${esc(N.cur.q)}</div><div class="chips">${ach('hab','1','Sì',N.today===true)}${ach('hab','0','Non oggi',N.today===false)}</div>
    <div class="hdots" aria-label="Ultimi 14 giorni">${N.marks.map(m=>`<i class="${m===true?'y':m===false?'n':''}"></i>`).join('')}</div>
    <p class="note" style="margin:6px 0 0">${N.yes} su 14 giorni. Si passa alla prossima quando la rispetti almeno 5 giorni su 7 per due settimane.</p>
    ${N.ready?`<button class="btn pri" data-g="hnext">Passa alla prossima abitudine</button>`:''}</section>
+  <section class="panel rise" style="--i:1"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
+   ${T?`<div class="ngrid"><div class="wide"><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno, ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', +0,5 oggi':''}</span></div></div>
+    ${subFold('conum','Come sono calcolati',`<p class="note" style="margin:0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>`)}
+    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
+    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
   <section class="panel rise" style="--i:2"><h2>${trainDay?'Oggi ti alleni':'Oggi riposo'}</h2>
    ${trainDay?`<p style="margin:0 0 8px">${esc(FD.TRAIN_FOOD.pre)}</p><p style="margin:0">${esc(FD.TRAIN_FOOD.post)}</p>`:`<p style="margin:0">${esc(FD.TRAIN_FOOD.rest)}</p>`}
-   <div class="flab" style="margin-top:12px">Le tue fonti di proteine</div><p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>
-   ${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>Consiglio del giorno</h2><p style="margin:0">${esc(tip)}</p></section>
+   <p class="note" style="margin:10px 0 0"><b>Consiglio del giorno.</b> ${esc(tip)}</p></section>
+  ${fold('coprot','Le tue fonti di proteine',`<p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}`,false)}
   <p class="note" style="padding:0 6px">Indicazioni generali per persone sane. Con una malattia, in gravidanza o se assumi farmaci, il riferimento è il medico o un nutrizionista.</p>`}
+/* riquadro richiudibile dentro un pannello, e misure registrate con la possibilità di togliere quella sbagliata */
+const subFold=(key,title,body,n)=>`<details class="fold sub" data-fold="${key}"${ls.get('fold.'+key)==='1'?' open':''}><summary><h2>${title}${n?` <small>${n}</small>`:''}</h2></summary>${body}</details>`;
+const logRows=(l,txt)=>l.map(x=>`<div class="crow lgrow"><b>${txt(x)}<em>${shortDate(x.date)}${x.time?' alle '+x.time:''}</em></b><button class="btn sm" data-g="logdel" data-v="${x.id}" aria-label="Togli la misura del ${shortDate(x.date)}">Togli</button></div>`).join('');
 /* ---------- progressi ---------- */
 function progHtml(p){const a=anaOf(p),tests=p.tests||[],first=tests[0],last=tests[tests.length-1],c=fitCycle(p),cs=cycleStats(p,c.n),lb=bodyLogs().filter(x=>x.weight).pop(),w=weightTrend(),F=FX();
   const pats=['squat','cerniera','spinta','tirata','spalle','core','core2'];
-  return `<section class="panel rise" style="--i:0"><h2>Test <small>${tests.length?shortDate(last.date):'da fare'}</small></h2>
-   ${tests.length?`<table class="tbl"><tr><th></th><th>Inizio</th>${tests.length>1?'<th>Ultimo</th><th></th>':''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
-     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
-   <button class="btn${c.over?' pri':''}" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':'Ripeti i test'}</button></section>
+  const due=!lb||-daysTo(lb.date)>=7,bl=bodyLogs().filter(x=>x.weight),kg=x=>String(x).replace('.',',')+' kg';
+  const form=`<div class="grid2" style="margin-top:12px"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div><button class="btn${due?' pri':''}" style="margin-top:10px" data-g="bodysave">Registra check-in</button>`;
+  return `<section class="panel rise" style="--i:0" data-fold="cocheck"><h2>Peso e misure <small>${due?'check-in da fare':'prossimo '+dayName(addDays(lb.date,7))}</small></h2>
+   ${lb?`<p class="cbig num">${kg(lb.weight)}${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
+   ${bl.length>1?`<div class="wspark">${(()=>{const b=bl.slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}
+   ${due?form:subFold('coform','Nuovo check-in',form)}
+   ${bl.length?subFold('cobody','Misure registrate',logRows(bl.slice(-8).reverse(),x=>`${kg(x.weight)}${x.waist?` · ${String(x.waist).replace('.',',')} cm`:''}`),bl.length):''}</section>
   <section class="panel rise" style="--i:1"><h2>Ciclo ${c.n} <small>settimana ${Math.min(c.week,4)} di 4</small></h2>
-   <p style="margin:0">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?` · fatica media ${fmt1(cs.rpe)} su 10`:''}.</p></section>
-  <section class="panel rise" style="--i:2"><h2>Peso e misure <small>una volta a settimana</small></h2>
-   ${lb?`<p class="cbig num">${String(lb.weight).replace('.',',')} kg${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
-   <div class="grid2"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div>
-   <button class="btn" data-g="bodysave">Registra check-in</button>
-   ${bodyLogs().filter(x=>x.weight).length>1?`<div class="wspark">${(()=>{const b=bodyLogs().filter(x=>x.weight).slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>I tuoi livelli</h2>${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
-   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p></section>
+   <p style="margin:0 0 10px">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?`, fatica media ${fmt1(cs.rpe)} su 10`:''}.</p>
+   ${tests.length?`<table class="tbl"><tr><th>Test</th><th>${shortDate(first.date)}</th>${tests.length>1?`<th>${shortDate(last.date)}</th><th></th>`:''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
+     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
+   <button class="btn${c.over?' pri':''}" style="margin-top:12px" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':tests.length?'Ripeti i test':'Fai i test'}</button></section>
+  ${fold('colev','I tuoi livelli',`${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
+   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p>`,false)}
   <section class="panel rise" style="--i:4"><h2>La tua anamnesi</h2>
    <p style="margin:0 0 6px">${esc(F.GOALS[fitGoal(p)].n)} · ${fitFreq(p)} × ${fitDur(p)} min ${fitPlace(p)==='casa'?'a casa':'in palestra'}${(a.pains||[]).length?' · attenzione a '+a.pains.map(x=>(F.PAINS.find(y=>y[0]===x)||[0,x])[1].toLowerCase()).join(', '):''}</p>
    ${a.why?`<p class="note" style="margin:0 0 8px">Il tuo perché: «${esc(a.why)}»</p>`:''}
-   <button class="btn" data-g="aedit">Modifica anamnesi</button></section>`}
+   <button class="btn" style="margin-top:10px" data-g="aedit">Modifica anamnesi</button></section>`}
 /* ---------- anamnesi: lettura e salvataggio ---------- */
 function anaRead(){const A=S.ana&&S.ana.a;if(!A)return;const num=id=>{const el=document.getElementById(id);if(!el)return undefined;const x=parseFloat(String(el.value).replace(',','.'));return x>0?x:null};const txt=id=>{const el=document.getElementById(id);return el?el.value.trim():undefined};
   for(const [id,k] of [['a_by','by'],['a_h','h'],['a_w','w'],['a_wa','wa'],['a_sl','sl']]){const x=num(id);if(x!==undefined)A[k]=x}
@@ -2660,15 +2663,17 @@ async function hkImport(txt){if(!/ATLAS-SALUTE/i.test(txt||'')&&!/(passi|riposo|
   const t=todayStr(),y=addDays(t,-1),by={};for(const [k,v] of Object.entries(r.vals)){if(k==='weight')continue;const d=r.date||(['steps','kcal','exm'].includes(k)?y:t);(by[d]=by[d]||{})[k]=v}
   const items=Object.entries(by).map(([d,vals])=>({...(dayLog(d)||{_k:'daylog',id:nid(),date:d}),...vals,src:'watch'}));
   if(r.vals.weight){const d=r.date||t,cur=bodyLogs().find(x=>x.date===d);items.push({...(cur||{_k:'body',id:nid(),date:d}),weight:r.vals.weight,waist:(cur&&cur.waist)||null})}
-  S.hkWait=false;S.hkManual=false;try{ls.set('hkLast',String(Date.now()))}catch(e){}
+  ls.set('hkWait','');S.hkManual=false;try{ls.set('hkLast',String(Date.now()))}catch(e){}
   if(await saveItems(items))toast(`Importati ${r.n} ${plur(r.n,'valore','valori')} dall'Apple Watch`)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.hkWait&&S.view==='salute'){toast('Tocca «Importa i dati copiati» per salvarli');draw()}});
+/* il comando si apre fuori da Atlas: al ritorno, anche se l'app è ripartita, il pulsante diventa «Importa» per 10 minuti */
+const hkPending=()=>Date.now()-(Number(ls.get('hkWait'))||0)<6e5;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hkPending()&&(S.view==='salute'||S.view==='crescita')){toast('Tocca «Importa» per salvare i dati copiati');draw()}});
 /* ---------- salute: andamenti e segnali ---------- */
 function bpClass(s,d){return s>=140||d>=90?['bad','Alta']:s>=120||d>=70?['warn','Elevata']:['ok','Nella norma']}
 function healthNotes(){const out=[],t=todayStr(),rb=hkBase('rhr');
   if(rb){const l=hkSeries('rhr',3).filter(x=>x.date>addDays(t,-3));if(l.length===3&&l.every(x=>x.rhr>=rb+7))out.push(['warn','Battito a riposo alto da 3 giorni',`Circa ${Math.round(l[2].rhr-rb)} battiti sopra il tuo solito. Può essere stanchezza, stress, alcol o un malanno in arrivo: riposa di più e alleggerisci gli allenamenti. Se continua o hai altri sintomi, senti il medico.`])}
-  const sl=avgLast('sleep',7);if(sl!=null&&sl<6)out.push(['info','Dormi meno di 6 ore',`Media ${fmt1(sl)} ore negli ultimi 7 giorni. Il sonno è il primo strumento di recupero: prova orari regolari e niente schermi nell'ultima mezz'ora.`]);
-  const st=avgLast('steps',7);if(st!=null&&st<4000)out.push(['info','Poco movimento',`Media ${Math.round(st).toLocaleString('it-IT')} passi. Due camminate di 10 minuti al giorno fanno già la differenza.`]);
+  const sl=avgLast('sleep',7);if(sl!=null&&sl<6)out.push(['info','Dormi meno di 6 ore',`Media ${fmt1(sl)} ore negli ultimi 7 giorni. Il sonno è il primo strumento di recupero: prova orari regolari e niente schermi nell'ultima mezz'ora.`]);else if(sl!=null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`]);
+  const st=avgLast('steps',7);if(st!=null&&st<4000)out.push(['info','Poco movimento',`Media ${Math.round(st).toLocaleString('it-IT')} passi. Due camminate di 10 minuti al giorno fanno già la differenza.`]);else if(st!=null&&st<stepsGoal()*.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${stepsGoal().toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`]);
   const bp=itemsOf('bp').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(-3),hi=bp.filter(x=>x.sys>=140||x.dia>=90).length;
   if(hi>=2)out.push(['warn','Pressione alta in più misurazioni','Due o più misurazioni recenti sopra 140/90: parlane con il tuo medico.']);else if(hi===1)out.push(['info','Una misurazione alta','Rimisurala dopo 5 minuti seduto e tranquillo, alla stessa ora per qualche giorno.']);
   return out}
@@ -2679,24 +2684,26 @@ function hkTile(label,field,unit,mode){const l=hkSeries(field,7);if(!l.length)re
   let sub=mode==='avg'?`media ${l.length} ${plur(l.length,'giorno','giorni')}`:shortDate(last.date);
   if(field==='steps')sub+=` · obiettivo ${stepsGoal().toLocaleString('it-IT')}`;else if(base!=null&&mode!=='avg'){const dlt=v-base;sub+=` · di solito ${f(base)}`;if(Math.abs(dlt)>=1)sub+=` (${dlt>0?'+':''}${f(dlt)})`}
   return `<div class="htile"><em>${label}</em><b>${f(v)} <small>${unit}</small></b><span>${sub}</span>${hkSpark(field)}</div>`}
-V.salute=function(){const t=todayStr(),rd=readiness(),last=Number(ls.get('hkLast'))||0,notes=healthNotes(),H=GR.health||{steps:[]},bp=itemsOf('bp').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)),d=dayLog(t)||{},lb=bp[0],bc=lb?bpClass(lb.sys,lb.dia):null;
+V.salute=function(){const t=todayStr(),rd=readiness(),lw=itemsOf('daylog').filter(x=>x.src==='watch').map(x=>x.date).sort().pop(),hl=Number(ls.get('hkLast'))||0,last=[hl?isoOf(new Date(hl)):'',lw||''].sort().pop(),wait=hkPending(),notes=healthNotes(),H=GR.health||{steps:[]},bp=itemsOf('bp').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)),d=dayLog(t)||{},lb=bp[0],bc=lb?bpClass(lb.sys,lb.dia):null;
+  const paste=`<button class="${wait?'btn pri':'lnk'}" data-g="hkpaste">Importa i dati copiati</button>`,run=`<button class="${wait?'lnk':'btn pri'}" data-g="hkrun">${wait?'Ripeti il comando':'Aggiorna da Apple Watch'}</button>`;
+  const bform=`<div class="grid3"><label class="field">Massima<input type="number" inputmode="numeric" id="bps" placeholder="120"></label><label class="field">Minima<input type="number" inputmode="numeric" id="bpd" placeholder="80"></label><label class="field">Battito<input type="number" inputmode="numeric" id="bph" placeholder="64"></label></div>
+   <button class="btn" style="margin-top:10px" data-g="bpsave">Registra pressione</button><p class="note" style="margin:8px 0 0">Misurala seduto, dopo 5 minuti di riposo, braccio all'altezza del cuore. Sopra 140/90 in più misurazioni parlane con il medico.</p>`;
+  const how=`<p class="note" style="margin:0 0 8px">Il comando legge i dati sul telefono e li copia; qui li importi e Atlas li cifra. Non passano da nessun altro servizio.</p><ol class="hsteps">${H.steps.map(([a,b])=>`<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ol><p class="note">${esc(H.note)}</p>`;
   return creHead('Crescita','Salute')+`
-  <section class="panel rise" style="--i:0"><h2>Apple Watch <small>${last?'aggiornato '+dayName(isoOf(new Date(last))):'mai aggiornato'}</small></h2>
-   <div class="hkbtns"><button class="btn pri" data-g="hkrun">Aggiorna da Apple Watch</button><button class="btn${S.hkWait?' pri':''}" data-g="hkpaste">Importa i dati copiati</button></div>
-   <p class="note" style="margin:8px 0 0">Il comando «${esc(H.shortcut)}» legge i dati sul telefono e li copia; qui li importi e Atlas li cifra. Non passano da nessun altro servizio.</p>
-   ${S.hkManual?`<label class="field" style="margin-top:10px">Incolla il testo del comando<textarea id="hktxt" rows="3" placeholder="ATLAS-SALUTE passi=8123 riposo=58 …"></textarea></label><button class="btn" data-g="hktext">Importa</button>`:''}
-   ${fold('hkhow','Come creare il comando «'+esc(H.shortcut)+'»',`<ol class="hsteps">${H.steps.map(([a,b])=>`<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ol><p class="note">${esc(H.note)}</p>`,!last)}</section>
-  ${rd?`<section class="panel rise" style="--i:1"><h2>Prontezza di oggi</h2><div class="rdbig ${rd.lvl}"><b>${rd.label}</b><span>${esc(cap(rd.why.join(', ')))}.</span></div><p class="note" style="margin:8px 0 0">${esc(rd.tip)} Calcolata confrontando battito a riposo, HRV e sonno con i tuoi valori delle ultime settimane.</p></section>`:''}
+  <section class="panel rise" style="--i:0"><h2>Apple Watch <small>${last?'aggiornato '+dayName(last):'mai aggiornato'}</small></h2>
+   <div class="hkbtns">${wait?paste+run:run+paste}</div>
+   ${S.hkManual?`<label class="field" style="margin-top:10px">Incolla il testo del comando<textarea id="hktxt" rows="3" placeholder="ATLAS-SALUTE passi=8123 riposo=58 …"></textarea></label><button class="btn" data-g="hktext">Importa</button>`:''}</section>
+  ${last?'':`<section class="panel"><h2>Prima volta: crea il comando «${esc(H.shortcut)}»</h2>${how}</section>`}
+  ${rd?`<section class="panel rise" style="--i:1"><h2>Prontezza di oggi</h2><div class="rdbig ${rd.lvl}"><b>${rd.label}</b><span>${esc(cap(rd.why.join(', ')))}. ${esc(rd.tip)}</span></div></section>`:''}
   ${notes.length?`<section class="panel rise" style="--i:2"><h2>Da tenere d'occhio</h2>${notes.map(([tone,a,b])=>`<div class="cnote ${tone}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</section>`:''}
-  <section class="panel rise" style="--i:3"><h2>Ultimi 7 giorni</h2><div class="hgrid">
+  ${lw||d.steps!=null||d.sleep!=null||d.rhr!=null?`<section class="panel rise" style="--i:3"><h2>Ultimi 7 giorni</h2><div class="hgrid">
    ${hkTile('Passi','steps','','avg')}${hkTile('Sonno','sleep','ore','avg')}${hkTile('Battito a riposo','rhr','bpm')}${hkTile('HRV','hrv','ms')}${hkTile('VO2 max','vo2','')}${hkTile('Energia attiva','kcal','kcal','avg')}</div>
-   <p class="note" style="margin:8px 0 0">«Di solito» è la tua mediana delle ultime 4 settimane: conta il confronto con te stesso, non con le tabelle.</p></section>
+   <p class="note" style="margin:8px 0 0">«Di solito» è la tua mediana delle ultime 4 settimane: la prontezza si calcola su quella.</p></section>`:''}
   <section class="panel rise" style="--i:4"><h2>Pressione <small>misurata a mano</small></h2>
-   ${lb?`<p class="cbig num">${lb.sys}/${lb.dia}${lb.hr?` <small>· ${lb.hr} bpm</small>`:''}</p><p class="note" style="margin:0 0 10px"><span class="tag ${bc[0]==='ok'?'good':bc[0]}">${bc[1]}</span> ${shortDate(lb.date)} alle ${lb.time}</p>`:''}
-   <div class="grid3"><label class="field">Massima<input type="number" inputmode="numeric" id="bps" placeholder="120"></label><label class="field">Minima<input type="number" inputmode="numeric" id="bpd" placeholder="80"></label><label class="field">Battito<input type="number" inputmode="numeric" id="bph" placeholder="facolt."></label></div>
-   <button class="btn" data-g="bpsave">Registra pressione</button>
-   <p class="note">Misurala seduto, dopo 5 minuti di riposo, braccio all'altezza del cuore. Sopra 140/90 in più misurazioni parlane con il medico.</p></section>
-  ${fold('hkday','Inserisci a mano, senza orologio',`<div class="grid3"><label class="field">Passi<input type="number" inputmode="numeric" id="gsteps" value="${d.steps??''}" placeholder="6500"></label><label class="field">Sonno (ore)<input type="text" inputmode="decimal" id="gsleep" value="${d.sleep!=null?String(d.sleep).replace('.',','):''}" placeholder="7"></label><label class="field">Riposo (bpm)<input type="number" inputmode="numeric" id="grhr" value="${d.rhr??''}" placeholder="60"></label></div><button class="btn" data-g="daysave">Salva oggi</button>`,false)}
+   ${lb?`<p class="cbig num">${lb.sys}/${lb.dia}${lb.hr?` <small>· ${lb.hr} bpm</small>`:''}</p><p class="note" style="margin:0"><span class="tag ${bc[0]==='ok'?'good':bc[0]}">${bc[1]}</span> ${shortDate(lb.date)} alle ${lb.time}</p>
+   ${subFold('hkbp','Nuova misurazione',bform)}${subFold('hkbpl','Misurazioni registrate',logRows(bp.slice(0,8),x=>`${x.sys}/${x.dia}${x.hr?` · ${x.hr} bpm`:''}`),bp.length)}`:bform}</section>
+  ${fold('hkday','Inserisci a mano, senza orologio',`<div class="grid3"><label class="field">Passi<input type="number" inputmode="numeric" id="gsteps" value="${d.steps??''}" placeholder="6500"></label><label class="field">Sonno (ore)<input type="text" inputmode="decimal" id="gsleep" value="${d.sleep!=null?String(d.sleep).replace('.',','):''}" placeholder="7"></label><label class="field">Battito<input type="number" inputmode="numeric" id="grhr" value="${d.rhr??''}" placeholder="60"></label></div><button class="btn" style="margin-top:10px" data-g="daysave">Salva oggi</button>`,false)}
+  ${last?fold('hkcmd','Come creare il comando «'+esc(H.shortcut)+'»',how,false):''}
   <p class="note" style="padding:0 6px">Atlas mostra andamenti e segnali generali, non fa diagnosi. Per sintomi o valori che ti preoccupano, il riferimento è il medico.</p>`};
 /* ---------- Crescita: panoramica di oggi ----------
    Un nucleo stile Atlas con un arco per area (coach, salute, piano, chitarra, inglese),
@@ -2704,17 +2711,22 @@ V.salute=function(){const t=todayStr(),rd=readiness(),last=Number(ls.get('hkLast
 const CRE_COL={coach:'#E8A065',salute:'#E58A9A',piano:'#D9B77C',chitarra:'#7FBF95',inglese:'#8FADDE'};
 const EDU_VIEW_OF={piano:'pianoforte',chitarra:'chitarra',inglese:'inglese'};
 function eduToday(k){const r=eduRec(k),t=todayStr();return Object.values(r.done||{}).includes(t)||Object.values(r.checks||{}).some(v=>v&&(v.d===t||v===t))}
+/* sessione d'inglese da fare adesso: la tappa in corso, oppure il ripasso quando sono tutte finite */
+const duoCur=r=>duoSkills().findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
+const duoNextAct=r=>{const i=duoCur(r);return i>=0?'duostart|'+i:duoDue(r).length?'duorev|':'duostart|'+Math.max(0,duoSkills().length-1)};
 function creData(){const t=todayStr(),p=fitP(),A=p&&anaOf(p),d=dayLog(t)||{},y=dayLog(addDays(t,-1))||{},rd=A?readiness():null,dr=duoRec(),xp=dr.days[t]||0,goal=dr.goal||20,streak=duoStreak(dr);
   const trainToday=dayEvents(t).find(e=>/^Allenamento/i.test(e.title)),trained=wlogs().some(x=>x.date===t),N=A?nutState(p):null,lb=bodyLogs().filter(x=>x.weight).pop(),hk=itemsOf('daylog').filter(x=>x.src==='watch').sort((a,b)=>a.date.localeCompare(b.date)).pop();
   const edu={};for(const k of EDU_KEYS){const s=eduState(k),a=eduNextAppt(k),r=eduRec(k),last=Object.values(r.done||{}).sort().pop();edu[k]={s,a,today:!!(a&&a.d===t),done:eduToday(k),gap:last?-daysTo(last):null}}
   const day=[];
+  if(!A)day.push({k:'coach',t:'Anamnesi e programma',s:'Qualche domanda e il coach costruisce il programma.',done:false,act:['crego','coach|train','Inizia']});
+  if(A&&fitCycle(p).over)day.push({k:'coach',t:'Test di fine ciclo',s:'Misurano i progressi e aprono il ciclo nuovo.',done:false,act:['growth','rtopen|','Inizia']});
   if(A){if(trainToday||trained)day.push({k:'coach',t:trained?'Allenamento fatto':`${FX().SES_N[fitNextLetter()]}${trainToday&&trainToday.time?' alle '+trainToday.time:''}`,s:trained?'Ottimo: registrato.':rd&&rd.lvl==='low'?'Recupero basso: il coach l\'ha già alleggerita.':'Fatica obiettivo '+fitSession(p,fitNextLetter()).rpe+' su 10.',done:trained,act:trained?null:['growth','wkstart|'+fitNextLetter(),'Inizia']});
     else day.push({k:'coach',t:'Giorno senza allenamento',s:'Recupero attivo: una camminata di 20 minuti a passo svelto.',done:(d.steps||0)>=stepsGoal(),act:null});
-    if(N)day.push({k:'coach',t:N.cur.t,s:N.cur.q,done:N.today===true,no:N.today===false,act:N.today==null?['hab','1','Fatto']:null,act2:N.today==null?['hab','0','Non oggi']:null});
-    if(!lb||-daysTo(lb.date)>=7)day.push({k:'coach',t:'Check-in settimanale',s:'Peso al mattino a digiuno e vita: 30 secondi.',done:false,act:['crego','coach|prog','Registra']})}
-  day.push({k:'salute',t:'Dati dell\'Apple Watch',s:hk&&hk.date>=addDays(t,-1)?'Aggiornati: prontezza e andamenti sono precisi.':'Un tocco per importare sonno, battito e passi.',done:!!(hk&&hk.date===t),act:hk&&hk.date===t?null:['hkrun','','Aggiorna']});
-  for(const k of ['piano','chitarra']){const e=edu[k];if(!e||!(e.today||e.done))continue;day.push({k,t:`${GR.edu[k].n}${e.a&&e.a.d===t?' alle '+e.a.time:''}`,s:e.s.next?'Lezione: '+e.s.next.t:'Ripasso e verifica del modulo',done:e.done,act:e.done?null:['go',EDU_VIEW_OF[k],'Apri']})}
-  if(EDU_KEYS.includes('inglese'))day.push({k:'inglese',t:`Inglese: ${Math.min(xp,goal)} su ${goal} XP`,s:streak?`Serie di ${streak} ${plur(streak,'giorno','giorni')}: non interromperla.`:'Una sessione da 5 minuti basta per partire.',done:xp>=goal,act:xp>=goal?null:['go','inglese','Sessione']});
+    if(N)day.push({k:'coach',t:N.cur.t,s:N.cur.q,done:N.today===true,no:N.today===false,act:N.today==null?['growth','hab|1','Sì']:null,act2:N.today==null?['growth','hab|0','No']:null});
+    if(!lb||-daysTo(lb.date)>=7)day.push({k:'coach',t:'Check-in settimanale',s:'Peso al mattino a digiuno e vita: 30 secondi.',done:false,act:['crego','coach|prog|cocheck','Registra']})}
+  day.push({k:'salute',t:'Dati dell\'Apple Watch',s:hkPending()?'Il comando li ha copiati: ora importali.':'Sonno, battito e passi per la prontezza.',done:!!(hk&&hk.date===t),act:hk&&hk.date===t?null:hkPending()?['growth','hkpaste|','Importa']:['hkrun','','Aggiorna']});
+  for(const k of ['piano','chitarra']){const e=edu[k];if(!e||!(e.today||e.done))continue;day.push({k,t:`${GR.edu[k].n}${e.a&&e.a.d===t?' alle '+e.a.time:''}`,s:e.s.next?e.s.next.t:e.s.testReady?'Verifica del modulo':'Ripasso libero',done:e.done,act:e.done?null:e.s.next||e.s.testReady?['growth',`lesopen|${k}|${e.s.next?e.s.next.id:'test'}`,'Inizia']:['go',EDU_VIEW_OF[k],'Apri']})}
+  if(EDU_KEYS.includes('inglese'))day.push({k:'inglese',t:`Inglese: ${Math.min(xp,goal)} su ${goal} XP`,s:streak?`Serie di ${streak} ${plur(streak,'giorno','giorni')}: non interromperla.`:'Una sessione da 5 minuti basta per partire.',done:xp>=goal,act:xp>=goal?null:['growth',duoNextAct(dr),'Inizia']});
   return {t,p,A,d,y,rd,dr,xp,goal,streak,trainToday,trained,N,lb,hk,edu,day}}
 function creBrief(D){D=D||creData();const out=[],h=new Date().getHours(),left=D.day.filter(x=>!x.done&&!x.no);
   if(!D.A)out.push('Il coach aspetta la tua anamnesi: dieci minuti e il programma è su misura.');
@@ -2726,46 +2738,27 @@ function creBrief(D){D=D||creData();const out=[],h=new Date().getHours(),left=D.
   out.push(left.length?`Ti ${plur(left.length,'manca','mancano')} ${left.length} ${plur(left.length,'cosa','cose')} per chiudere la giornata.`:'Giornata di crescita completata.');
   return out.join(' ')}
 const creArc=(r,frac,col,delay)=>{const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc" cx="110" cy="110" r="${r}" style="stroke:${col};--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms;filter:drop-shadow(0 0 3px ${col}88)" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`};
-V.crescita=function(){const D=creData(),t=D.t,doneN=D.day.filter(x=>x.done).length,tot=D.day.length,p=D.p,A=D.A;
-  const fr={coach:A?Math.min(1,fitWeekDone()/fitFreq(p)):0,salute:D.rd?({ok:1,mid:.6,low:.3})[D.rd.lvl]:(D.hk?.5:0),piano:D.edu.piano?D.edu.piano.s.modDone/Math.max(1,D.edu.piano.s.ls.length):0,chitarra:D.edu.chitarra?D.edu.chitarra.s.modDone/Math.max(1,D.edu.chitarra.s.ls.length):0,inglese:Math.min(1,D.xp/D.goal)};
-  const keys=['coach','salute',...EDU_KEYS],R={coach:98,salute:86,piano:74,chitarra:62,inglese:50},brief=creBrief(D);
-  const nodes=[['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music','piano'],['chitarra','Chitarra','music','chitarra'],['inglese','Inglese','book','inglese']];
-  const card=(k,go,ic,name,st,lines,pct,acts)=>`<section class="panel ccard rise" style="--i:${keys.indexOf(k)+3};--cc:${CRE_COL[k]}"><button class="cch" data-go="${go}"><span class="cci">${ico(ic)}</span><b>${name}</b>${st?`<span class="ccs">${st}</span>`:''}<span class="cca">›</span></button>
-    ${lines.filter(Boolean).map(l=>`<p class="ccl">${l}</p>`).join('')}${pct!=null?`<div class="ccbar"><i style="width:${Math.round(Math.max(0,Math.min(1,pct))*100)}%"></i></div>`:''}${acts?`<div class="btns" style="margin-top:10px">${acts}</div>`:''}</section>`;
-  let coachC;if(!A)coachC=card('coach','coach','fit','Coach','da configurare',['Anamnesi, test e programma su misura: è il primo passo.'],null,'<button class="btn sm pri" data-go="coach">Inizia l\'anamnesi</button>');
-  else{const c=fitCycle(p),d=fitWeekDone(),tg=fitFreq(p),pl=fitPlannedThisWeek().filter(x=>x.d>=t)[0],cs=cycleStats(p,c.n),notes=coachNotes().filter(x=>x[0]!=='ok'),reg=[];
-    if(!D.lb||-daysTo(D.lb.date)>=7)reg.push('peso e vita');if(D.N&&D.N.today==null)reg.push('l\'abitudine di oggi');if(c.over)reg.push('i test di fine ciclo');
-    coachC=card('coach','coach','fit','Coach',c.over?'ritest':c.deload?'scarico':`${d}/${tg}`,[
-      `<b>Prossimo:</b> ${esc(FX().SES_N[fitNextLetter()])}${pl?' · '+cap(dayName(pl.d))+(pl.e.time?' alle '+pl.e.time:''):' · da mettere in agenda'}`,
-      `<b>Avanzamento:</b> ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4 · ${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target}${cs.rpe?' · fatica media '+fmt1(cs.rpe):''}`,
-      notes.length?`<b>Stato:</b> ${esc(notes[0][1])}`:'<b>Stato:</b> tutto in linea con il programma',
-      reg.length?`<b>Da registrare:</b> ${reg.join(', ')}`:''],cs.done/Math.max(1,cs.target),`<button class="btn sm pri" data-act="growth" data-v="wkstart|${fitNextLetter()}">Inizia la seduta</button><button class="btn sm" data-act="crego" data-v="coach|prog">Progressi</button>`)}
-  const hs=hkSeries('steps',7),stAvg=hs.length?Math.round(hs.reduce((s,x)=>s+x.steps,0)/hs.length):null,sl=D.d.sleep??null,bp=itemsOf('bp').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).pop();
-  const salC=card('salute','salute','heart','Salute',D.rd?D.rd.label.toLowerCase():'',[
-    D.rd?`<b>Prontezza:</b> ${esc(cap(D.rd.why.join(', ')))}`:'<b>Prontezza:</b> servono qualche giorno di dati dell\'orologio',
-    `<b>Passi:</b> ${stAvg!=null?stAvg.toLocaleString('it-IT')+' al giorno (media 7 giorni) · obiettivo '+stepsGoal().toLocaleString('it-IT'):'nessun dato'}`,
-    `<b>Sonno:</b> ${sl!=null?fmt1(sl)+' ore stanotte':'—'}${D.d.rhr!=null?' · <b>battito a riposo</b> '+Math.round(D.d.rhr):''}${D.d.hrv!=null?' · <b>HRV</b> '+Math.round(D.d.hrv)+' ms':''}`,
-    bp?`<b>Pressione:</b> ${bp.sys}/${bp.dia} · ${esc(shortDate(bp.date))}`:'',
-    `<b>Tracciamento:</b> ${D.hk?'ultimo import '+esc(dayName(D.hk.date)):'non ancora collegato'}`],D.rd?fr.salute:null,`<button class="btn sm pri" data-act="hkrun">Aggiorna da Apple Watch</button>`);
-  const eduC=k=>{const e=D.edu[k];if(!e)return '';const s=e.s,T=s.C.teacher,go=EDU_VIEW_OF[k];
-    if(k==='inglese')return card(k,go,'book','Inglese',D.streak?D.streak+' 🔥':'',[
-      `<b>Oggi:</b> ${Math.min(D.xp,D.goal)} su ${D.goal} XP${D.streak?' · serie di '+D.streak+' '+plur(D.streak,'giorno','giorni'):''}`,
-      `<b>Corso con ${esc(T.name)}:</b> modulo ${s.m+1}, ${s.modDone} ${plur(s.modDone,'lezione','lezioni')} su ${s.ls.length||'—'}${s.next?' · prossima «'+esc(s.next.t)+'»':''}`,
-      e.a?`<b>Appuntamento:</b> ${esc(cap(dayName(e.a.d)))} alle ${e.a.time}`:''],D.xp/D.goal,`<button class="btn sm pri" data-act="crego" data-v="inglese">Sessione</button>`);
-    return card(k,go,'music',s.C.n,s.locked?'in arrivo':s.testReady?'verifica':`${s.modDone}/${s.ls.length}`,[
-      `<b>Prossima:</b> ${s.locked?'modulo in preparazione':s.testReady?'verifica del modulo '+(s.m+1):'«'+esc(s.next.t)+'»'}${e.a?' · '+esc(cap(dayName(e.a.d)))+' alle '+e.a.time:''}`,
-      `<b>Progressi:</b> modulo ${s.m+1} «${esc(s.mod.t)}» · corso al ${s.pct}%`,
-      e.gap!=null&&e.gap>=5?`<b>Stato:</b> ultima lezione ${e.gap} giorni fa: ${esc(T.name)} ti aspetta`:e.gap!=null?`<b>Stato:</b> ultima lezione ${e.gap===0?'oggi':e.gap===1?'ieri':e.gap+' giorni fa'}`:''],s.ls.length?s.modDone/s.ls.length:null,`<button class="btn sm pri" data-act="crego" data-v="${go}">${s.testReady?'Fai la verifica':'Apri la lezione'}</button>`)};
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Crescita</span>Oggi</h1><button class="ib" data-act="crespeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
-   <section class="crehero rise" style="--i:0"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
-     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="108"/>${keys.map((k,i)=>creArc(R[k],fr[k],CRE_COL[k],150+i*140)).join('')}</svg>
-     <div class="crec"><b class="num">${doneN}<small>/${tot}</small></b><span>${doneN>=tot?'giornata chiusa':'fatte oggi'}</span></div></div>
-    <div class="crenodes">${nodes.filter(n=>!n[3]||EDU_KEYS.includes(n[3])).map((n,i)=>{const k=n[3]||n[0];return `<button class="cnode" data-go="${n[0]}" style="--cc:${CRE_COL[k]};--d:${400+i*90}ms"><i>${ico(n[2])}</i><span>${n[1]}</span><em class="num">${Math.round(fr[k]*100)}%</em></button>`}).join('')}</div>
-    <p class="cresay">${esc(brief)}</p></section>
-   <section class="panel rise" style="--i:1"><h2>La giornata di crescita <small>${doneN} su ${tot}</small></h2>${D.day.map(x=>`<div class="cday${x.done?' ok':''}${x.no?' no':''}" style="--cc:${CRE_COL[x.k]}"><span class="cdk">${x.done?'✓':x.no?'–':''}</span><span class="cdt"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span>${x.act2?`<button class="btn sm" data-act="${x.act2[0]==='hab'?'growth':x.act2[0]}" data-v="${x.act2[0]==='hab'?'hab|'+x.act2[1]:x.act2[1]}">${x.act2[2]}</button>`:''}${x.act?`<button class="btn sm pri" data-act="${x.act[0]==='hab'?'growth':x.act[0]==='growth'?'growth':x.act[0]}" data-v="${x.act[0]==='hab'?'hab|'+x.act[1]:x.act[1]}">${x.act[2]}</button>`:''}</div>`).join('')}
-    <p class="note" style="margin:8px 0 0">Le voci si spuntano da sole quando registri quello che hai fatto.</p></section>
-   ${coachC}${salC}${EDU_KEYS.map(eduC).join('')}`};
-
+/* prossimi appuntamenti che non sono di oggi: uno per area, aprono il punto dove si gestiscono */
+function creNext(D){const t=D.t,out=[];
+  if(D.A){const pl=fitPlannedThisWeek().find(x=>x.d>t),miss=fitFreq(D.p)-fitWeekDone()-fitPlannedThisWeek().length;
+    if(pl)out.push({k:'coach',go:'coach',t:'Allenamento',w:pl.d,h:pl.e.time});else if(miss>0)out.push({k:'coach',go:'coach',t:'Allenamento',no:`${miss} da pianificare`})}
+  for(const k of EDU_KEYS){const r=eduRec(k),e=D.edu[k];if(!(r.sched||[]).length)continue;const go=EDU_VIEW_OF[k],sec='esched_'+k;
+    if(!(r.evIds||[]).length){out.push({k,go,sec,t:GR.edu[k].n,no:'da mettere in agenda'});continue}
+    let b=null;for(const s of r.sched)for(let i=1;i<=7;i++){const d=addDays(t,i);if(new Date(d+'T12:00:00').getDay()===Number(s.wd)){if(!b||d+s.time<b.d+b.time)b={d,time:s.time};break}}
+    if(b)out.push({k,go,sec,t:GR.edu[k].n,w:b.d,h:b.time,gap:e.gap>=5&&!e.today?e.gap:0})}
+  return out.sort((a,b)=>(a.w||'9').localeCompare(b.w||'9'))}
+V.crescita=function(){const D=creData(),doneN=D.day.filter(x=>x.done).length,tot=D.day.length,p=D.p,A=D.A,c=A&&fitCycle(p),wd=A?fitWeekDone():0,rdN=D.rd?{ok:'buono',mid:'medio',low:'basso'}[D.rd.lvl]:'—';
+  const edu=k=>{const s=D.edu[k]&&D.edu[k].s;return s&&{go:EDU_VIEW_OF[k],label:k==='piano'?'Piano':GR.edu[k].n,ic:'music',col:CRE_COL[k],frac:s.modDone/Math.max(1,s.ls.length),val:s.testReady?'verifica':s.ls.length?s.modDone+'/'+s.ls.length:'in arrivo',aria:'lezioni del modulo '+(s.m+1)}};
+  const head=!A?'Comincia dal coach':c.over?'Ciclo '+c.n+' finito':`Ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4${c.deload?' · scarico':''}`,next=creNext(D);
+  const btn=(a,pri)=>a?`<button class="btn sm${pri?' pri':''}" data-act="${a[0]}" data-v="${esc(a[1])}">${a[2]}</button>`:'';
+  return `<header class="hm-top"><p class="hm-date">${head}</p><button class="hx-spk" data-act="crespeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
+   ${hubHtml({area:'cre',mini:true,big:String(doneN),small:'/'+tot,label:doneN>=tot?'giornata chiusa':'fatte oggi',nodes:[
+     {go:'coach',label:'Coach',ic:'fit',col:CRE_COL.coach,frac:A?wd/fitFreq(p):0,val:A?wd+'/'+fitFreq(p):'inizia',aria:'allenamenti della settimana'},
+     {go:'salute',label:'Recupero',ic:'heart',col:CRE_COL.salute,frac:D.rd?{ok:1,mid:.6,low:.3}[D.rd.lvl]:0,val:rdN,aria:'prontezza di oggi'},
+     edu('piano'),edu('chitarra'),
+     EDU_KEYS.includes('inglese')?{go:'inglese',label:'Inglese',ic:'book',col:CRE_COL.inglese,frac:D.xp/D.goal,val:D.xp+' XP',aria:'su '+D.goal+' di oggi'}:null]})}
+   <section class="panel rise" style="--i:1"><h2>La giornata di crescita</h2>${[...D.day].sort((a,b)=>!!(a.done||a.no)-!!(b.done||b.no)).map(x=>`<div class="cday${x.done?' ok':''}${x.no?' no':''}" style="--cc:${CRE_COL[x.k]}"><span class="cdk">${x.done?'✓':x.no?'–':''}</span><span class="cdt"><b>${esc(x.t)}</b>${x.done||x.no?'':`<em>${esc(x.s)}</em>`}</span>${btn(x.act2)}${btn(x.act,true)}</div>`).join('')}</section>
+   ${next.length?`<section class="panel rise" style="--i:2"><h2>Prossimi giorni</h2>${next.map(x=>`<button class="cnx" data-go="${x.go}"${x.sec?` data-sec="${x.sec}"`:''} style="--cc:${CRE_COL[x.k]}"><i></i><span><b>${esc(x.t)}</b>${x.gap?`<em>ultima lezione ${x.gap} giorni fa</em>`:''}</span><strong${x.no?' class="no"':''}>${x.no||esc(cap(dayName(x.w)))+(x.h?', '+x.h:'')}</strong></button>`).join('')}</section>`:''}`};
 /* ---------- studio: i corsi con i maestri ---------- */
 const EDU_DEF={piano:[[1,'21:15'],[4,'21:15']],chitarra:[[2,'21:15'],[0,'10:30']],inglese:[[3,'21:15'],[5,'21:15'],[0,'17:00']]};
 const NOTE_IT={C:'Do',D:'Re',E:'Mi',F:'Fa',G:'Sol',A:'La',B:'Si'};
@@ -3009,15 +3002,15 @@ function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return
   if(e.type==='fill')return fillOk({fill:e.fill},text);
   return false}
 /* ---------- viste ---------- */
-function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=sk.findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
-  const ring=Math.min(1,xt/r.goal);
-  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>🔥 ${st===1?'giorno':'giorni'} di fila</em></span>
-    <span class="xpring" style="--p:${ring}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=duoCur(r),S0=sk[cur],full=sk.filter(s=>(r.sk[s.id]||0)>=3).length;
+  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>${st===1?'giorno':'giorni'} di fila</em></span>
+    <span class="xpring" style="--p:${Math.min(1,xt/r.goal)}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+    ${S0?`<button class="cont" data-g="duostart" data-v="${cur}"><span>${ico('play')}</span><div><em>Tappa ${cur+1} · livello ${(r.sk[S0.id]||0)+1} di 3</em><b>${esc(S0.t)}</b><i>Sessione da 5 minuti</i></div></button>`:''}
     ${due?`<button class="cont" data-g="duorev"><span>${ico('spark')}</span><div><em>Ripasso del giorno</em><b>${due} ${plur(due,'frase o parola','frasi e parole')} da ripassare</b><i>Rinfresca prima che le dimentichi</i></div></button>`:''}</section>
-  <div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
+  ${fold('duopath',`Tutte le tappe <small>${full}/${sk.length}</small>`,`<div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
       <button ${open?`data-g="duosk" data-v="${i}"`:'disabled'} aria-label="${esc(s.t)}"><span>${n>=3?ico('check'):open?(i+1):ico('lock')}</span><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" style="stroke-dashoffset:${100-Math.min(3,n)/3*100}"/></svg></button>
       <b>${esc(s.t)}</b>${now?`<em>${n?'Livello '+(n+1)+' di 3':'Inizia qui'}</em>`:''}</div>`}).join('')}</div>
-  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`}
+  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`,false)}`}
 function duoSkillSheet(i){const r=duoRec(),s=duoSkills()[i],n=r.sk[s.id]||0,L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===s.lesson);
   return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3: ${['capire le frasi in inglese','comporle e riconoscerle ascoltando','scriverle e dirle da solo'][n]}. Ogni sessione dura circa 5 minuti e non ripete le frasi già viste.`}</p></div></div>
    <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}" aria-label="Teoria: ${esc(L.t)}">Rivedi la teoria</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
@@ -3044,7 +3037,7 @@ function duoEndHtml(){const D=S.duo,r=duoRec(),acc=Math.round(D.ok/Math.max(1,D.
 let duoMic=null,duoMicT=null;const DUO_MIC_MS=8000;
 function duoMicStop(){clearTimeout(duoMicT);try{duoMic&&duoMic.abort()}catch(e){}duoMic=null}
 async function duoAct(g,v,el){const D=S.duo;
-  if(g==='duosk'){S.duoSk=Number(v);draw();return}
+  if(g==='duosk'){S.duoSk=Number(v);draw();main.querySelector('.duo-sk')?.scrollIntoView({block:'center'});return}
   if(g==='duoskclose'){S.duoSk=null;draw();return}
   if(g==='duostart'||g==='duorev'){const s=duoSession(Number(v),g==='duorev');if(!s){toast('Niente da ripassare oggi');return}S.duo=s;S.duoSk=null;draw();scrollTo(0,0);return}
   if(g==='duoquit'){duoMicStop();D&&(D.rec=false);if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
@@ -3107,11 +3100,12 @@ function eduBody(k,s,C,r,a){
   return `
   <section class="panel rise tcard" style="--i:0"><div class="tbub in"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)} · ${esc(C.teacher.role)}</em><p>${mdl(teacherSays(k,s))}</p></div></div>
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
-    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
-  ${C.modules.map((M,mi)=>{const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
+    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a&&(r.evIds||[]).length?`, prossima lezione ${dayName(a.d)} alle ${a.time}`:''}</p></section>
+  ${C.modules.map((M,mi)=>{if(!M.lessons&&mi!==s.m)return '';const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
       return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${cur&&s.testReady?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
       :`<p class="note" style="margin:0">${esc(M.g)}</p><p class="note">${C.teacher.name} sta preparando le lezioni: arriveranno prima che tu ci arrivi.</p>`;
-    return fold('emod_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur)}).join('')}
+    return fold('elez_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur&&!M.lessons)}).join('')}
+  ${(()=>{const L=C.modules.map((M,mi)=>[M,mi]).filter(([M,mi])=>!M.lessons&&mi!==s.m);return L.length?fold('enext_'+k,`Moduli in arrivo <small>${L.length}</small>`,L.map(([M,mi])=>`<div class="crow lgrow"><span class="mnum">${mi+1}</span><b>${esc(M.t)}<em>${esc(M.g)}</em></b></div>`).join(''),false):''})()}
   ${fold('esched_'+k,'Appuntamenti settimanali',`${(r.sched||[]).map((x,i)=>`<div class="grid2 sch"><label class="field">Giorno<select data-ge="wd" data-k="${k}" data-i="${i}">${WDN.map((n,j)=>`<option value="${j}"${j===Number(x.wd)?' selected':''}>${n}</option>`).join('')}</select></label><label class="field">Ora<input type="time" data-ge="time" data-k="${k}" data-i="${i}" value="${x.time}"></label></div>`).join('')}
     <p class="note">${C.perWeek} ${plur(C.perWeek,'sessione','sessioni')} da ${C.dur} minuti. «Metti in agenda» li trasforma in impegni che si ripetono ogni settimana.</p>
     <button class="btn pri" data-g="eduagenda" data-v="${k}">${(r.evIds||[]).length?'Aggiorna gli appuntamenti':'Metti in agenda'}</button>`,!(r.evIds||[]).length)}`}
@@ -3175,13 +3169,14 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='bodysave'){const w=parseFloat(String(document.getElementById('gw').value).replace(',','.')),wa=parseFloat(String(document.getElementById('gwa').value).replace(',','.'));if(!(w>30)){toast('Inserisci il peso');return}
     const cur=bodyLogs().find(x=>x.date===t);await saveItems([{...(cur||{_k:'body',id:nid(),date:t}),weight:w,waist:wa>40?wa:(cur&&cur.waist)||null}]);toast('Check-in registrato');return}
   /* ---------- salute ---------- */
-  if(g==='hkrun'){S.hkWait=true;location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
+  if(g==='hkrun'){ls.set('hkWait',String(Date.now()));location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
   if(g==='hkpaste'){let txt='';try{txt=await navigator.clipboard.readText()}catch(e){}
     if(!txt){S.hkManual=true;draw();toast('Non riesco a leggere gli appunti: incolla qui sotto');return}await hkImport(txt);return}
   if(g==='hktext'){await hkImport(document.getElementById('hktxt').value);return}
   if(g==='hkman'){S.hkManual=!S.hkManual;draw();return}
   if(g==='daysave'){const f=id=>{const x=parseFloat(String(document.getElementById(id)?.value||'').replace(',','.'));return x>0?x:null};const st=f('gsteps'),sl=f('gsleep'),rh=f('grhr');
     if(!st&&!sl&&!rh){toast('Inserisci almeno un valore');return}const cur=dayLog(t)||{_k:'daylog',id:nid(),date:t};await saveItems([{...cur,steps:st?Math.round(st):cur.steps??null,sleep:sl??cur.sleep??null,rhr:rh??cur.rhr??null}]);toast('Salvato');return}
+  if(g==='logdel'){const x=getItem(v);if(!x||!confirm('Togliere questa misura?'))return;await saveItems([],[v]);toast('Misura tolta');return}
   if(g==='bpsave'){const s=parseInt(document.getElementById('bps').value),d=parseInt(document.getElementById('bpd').value),h=parseInt(document.getElementById('bph').value);
     if(!(s>=70&&s<=250&&d>=40&&d<=150&&s>d)){toast('Controlla i valori: massima e minima');return}await saveItems([{_k:'bp',id:nid(),date:t,time:nowHM(),sys:s,dia:d,hr:h>=30&&h<=200?h:null}]);toast('Pressione registrata');return}
   if(g==='lgo'){lisStart(v);return}

@@ -27,11 +27,12 @@ function eduBody(k,s,C,r,a){
   return `
   <section class="panel rise tcard" style="--i:0"><div class="tbub in"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)} · ${esc(C.teacher.role)}</em><p>${mdl(teacherSays(k,s))}</p></div></div>
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
-    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
-  ${C.modules.map((M,mi)=>{const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
+    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a&&(r.evIds||[]).length?`, prossima lezione ${dayName(a.d)} alle ${a.time}`:''}</p></section>
+  ${C.modules.map((M,mi)=>{if(!M.lessons&&mi!==s.m)return '';const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
       return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${cur&&s.testReady?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
       :`<p class="note" style="margin:0">${esc(M.g)}</p><p class="note">${C.teacher.name} sta preparando le lezioni: arriveranno prima che tu ci arrivi.</p>`;
-    return fold('emod_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur)}).join('')}
+    return fold('elez_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur&&!M.lessons)}).join('')}
+  ${(()=>{const L=C.modules.map((M,mi)=>[M,mi]).filter(([M,mi])=>!M.lessons&&mi!==s.m);return L.length?fold('enext_'+k,`Moduli in arrivo <small>${L.length}</small>`,L.map(([M,mi])=>`<div class="crow lgrow"><span class="mnum">${mi+1}</span><b>${esc(M.t)}<em>${esc(M.g)}</em></b></div>`).join(''),false):''})()}
   ${fold('esched_'+k,'Appuntamenti settimanali',`${(r.sched||[]).map((x,i)=>`<div class="grid2 sch"><label class="field">Giorno<select data-ge="wd" data-k="${k}" data-i="${i}">${WDN.map((n,j)=>`<option value="${j}"${j===Number(x.wd)?' selected':''}>${n}</option>`).join('')}</select></label><label class="field">Ora<input type="time" data-ge="time" data-k="${k}" data-i="${i}" value="${x.time}"></label></div>`).join('')}
     <p class="note">${C.perWeek} ${plur(C.perWeek,'sessione','sessioni')} da ${C.dur} minuti. «Metti in agenda» li trasforma in impegni che si ripetono ogni settimana.</p>
     <button class="btn pri" data-g="eduagenda" data-v="${k}">${(r.evIds||[]).length?'Aggiorna gli appuntamenti':'Metti in agenda'}</button>`,!(r.evIds||[]).length)}`}
@@ -95,13 +96,14 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='bodysave'){const w=parseFloat(String(document.getElementById('gw').value).replace(',','.')),wa=parseFloat(String(document.getElementById('gwa').value).replace(',','.'));if(!(w>30)){toast('Inserisci il peso');return}
     const cur=bodyLogs().find(x=>x.date===t);await saveItems([{...(cur||{_k:'body',id:nid(),date:t}),weight:w,waist:wa>40?wa:(cur&&cur.waist)||null}]);toast('Check-in registrato');return}
   /* ---------- salute ---------- */
-  if(g==='hkrun'){S.hkWait=true;location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
+  if(g==='hkrun'){ls.set('hkWait',String(Date.now()));location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
   if(g==='hkpaste'){let txt='';try{txt=await navigator.clipboard.readText()}catch(e){}
     if(!txt){S.hkManual=true;draw();toast('Non riesco a leggere gli appunti: incolla qui sotto');return}await hkImport(txt);return}
   if(g==='hktext'){await hkImport(document.getElementById('hktxt').value);return}
   if(g==='hkman'){S.hkManual=!S.hkManual;draw();return}
   if(g==='daysave'){const f=id=>{const x=parseFloat(String(document.getElementById(id)?.value||'').replace(',','.'));return x>0?x:null};const st=f('gsteps'),sl=f('gsleep'),rh=f('grhr');
     if(!st&&!sl&&!rh){toast('Inserisci almeno un valore');return}const cur=dayLog(t)||{_k:'daylog',id:nid(),date:t};await saveItems([{...cur,steps:st?Math.round(st):cur.steps??null,sleep:sl??cur.sleep??null,rhr:rh??cur.rhr??null}]);toast('Salvato');return}
+  if(g==='logdel'){const x=getItem(v);if(!x||!confirm('Togliere questa misura?'))return;await saveItems([],[v]);toast('Misura tolta');return}
   if(g==='bpsave'){const s=parseInt(document.getElementById('bps').value),d=parseInt(document.getElementById('bpd').value),h=parseInt(document.getElementById('bph').value);
     if(!(s>=70&&s<=250&&d>=40&&d<=150&&s>d)){toast('Controlla i valori: massima e minima');return}await saveItems([{_k:'bp',id:nid(),date:t,time:nowHM(),sys:s,dia:d,hr:h>=30&&h<=200?h:null}]);toast('Pressione registrata');return}
   if(g==='lgo'){lisStart(v);return}

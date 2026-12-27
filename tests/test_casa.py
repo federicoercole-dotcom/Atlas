@@ -29,6 +29,8 @@ def test_costi_e_stime(app):
 
 def test_pagare_non_cambia_il_disponibile(app):
     seed_casa(app)
+    # scadenze a oggi: negli ultimi giorni del mese «fra 3 giorni» cade nel mese dopo, che il disponibile non conta ancora
+    app.js("d=>{__t.S.items.get('b6').due=d;__t.S.settings.deadlines.find(x=>x.id==='dT').date=d}", iso(0))
     ta0 = app.js("__t.trueAvailable().value")
     app.go('cute'); app.click('[data-act=billpay][data-v=b6]', 700)
     b = app.js("(()=>{const b=__t.S.items.get('b6');const t=__t.S.tx.get(b.txId);return {paid:b.paid,tx:t&&[t.amount,t.cat]}})()")
