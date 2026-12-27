@@ -9,11 +9,11 @@ V.coach=function(){const p=fitP();if(S.ana&&S.ana.auto&&anaOf(p))S.ana=null;
   const tab=S.coachTab||'train';
   return creHead('Crescita','Il tuo coach')+`<div class="seg3 rise ctabs">${[['train','Allenamento'],['food','Nutrizione'],['prog','Progressi']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-g="ctab" data-v="${k}">${l}</button>`).join('')}</div>`
     +(tab==='food'?foodHtml(p):tab==='prog'?progHtml(p):trainHtml(p))};
-function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes(),G=FX().GOALS[fitGoal(p)];
-  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><em>Ciclo ${c.n} · settimana ${Math.min(c.week,4)} di 4${c.deload?' · scarico':''}</em><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b></div>${rd?`<span class="rdy ${rd.lvl}">${rd.label}</span>`:''}</div>
-   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${ses.ex.length} esercizi · ${ses.sets} serie · fatica ${ses.rpe} su 10 · ${fitDur(p)} minuti</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
-   <ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
-   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p></section>
+function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes().filter(n=>n[3]!=='salute'&&n[3]!=='check').sort((a,b)=>(a[0]==='ok')-(b[0]==='ok')),G=FX().GOALS[fitGoal(p)];
+  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b><span>Ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4${c.deload?', scarico':''}</span></div>${rd&&rd.lvl==='ok'?`<span class="rdy ok">${rd.label}</span>`:''}</div>
+   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${fitDur(p)} minuti · fatica ${ses.rpe} su 10</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
+   ${subFold('cosed','Gli esercizi',`<ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
+   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p>`,ses.ex.length+' esercizi, '+ses.sets+' serie')}</section>
   ${notes.length?`<section class="panel rise" style="--i:1"><h2>Il coach dice</h2>${notes.map(([tone,t,s])=>`<div class="cnote ${tone}"><b>${esc(t)}</b><span>${esc(s)}</span></div>`).join('')}</section>`:''}
   <section class="panel rise" style="--i:2"><h2>Questa settimana</h2>
    ${planned.map(x=>`<div class="crow"><span>${ico('cal')}</span><b>${cap(dayName(x.d))}${x.e.time?' alle '+x.e.time:''}</b><em>in agenda</em></div>`).join('')}
@@ -74,43 +74,46 @@ function workoutHtml(){const W=S.wk,ex=W.ex;
 /* ---------- alimentazione ---------- */
 function foodHtml(p){const a=anaOf(p),T=nutTargets(p),N=nutState(p),FD=GR.food||{},t=todayStr(),trainDay=dayEvents(t).some(e=>/^Allenamento/i.test(e.title))||wlogs().some(x=>x.date===t),w=weightTrend();
   const tip=FD.TIPS[Math.floor(Date.parse(t)/864e5)%FD.TIPS.length];
-  return `<section class="panel rise" style="--i:0"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
-   ${T?`<div class="ngrid"><div><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno · circa ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', mezzo in più oggi':''}</span></div></div>
-    <p class="note" style="margin:10px 0 0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>
-    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
-    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
-  <section class="panel rise" style="--i:1"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
+  return `<section class="panel rise" style="--i:0"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
    <ul class="clist">${N.cur.how.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
    <div class="flab">${esc(N.cur.q)}</div><div class="chips">${ach('hab','1','Sì',N.today===true)}${ach('hab','0','Non oggi',N.today===false)}</div>
    <div class="hdots" aria-label="Ultimi 14 giorni">${N.marks.map(m=>`<i class="${m===true?'y':m===false?'n':''}"></i>`).join('')}</div>
    <p class="note" style="margin:6px 0 0">${N.yes} su 14 giorni. Si passa alla prossima quando la rispetti almeno 5 giorni su 7 per due settimane.</p>
    ${N.ready?`<button class="btn pri" data-g="hnext">Passa alla prossima abitudine</button>`:''}</section>
+  <section class="panel rise" style="--i:1"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
+   ${T?`<div class="ngrid"><div class="wide"><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno, ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', +0,5 oggi':''}</span></div></div>
+    ${subFold('conum','Come sono calcolati',`<p class="note" style="margin:0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>`)}
+    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
+    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
   <section class="panel rise" style="--i:2"><h2>${trainDay?'Oggi ti alleni':'Oggi riposo'}</h2>
    ${trainDay?`<p style="margin:0 0 8px">${esc(FD.TRAIN_FOOD.pre)}</p><p style="margin:0">${esc(FD.TRAIN_FOOD.post)}</p>`:`<p style="margin:0">${esc(FD.TRAIN_FOOD.rest)}</p>`}
-   <div class="flab" style="margin-top:12px">Le tue fonti di proteine</div><p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>
-   ${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>Consiglio del giorno</h2><p style="margin:0">${esc(tip)}</p></section>
+   <p class="note" style="margin:10px 0 0"><b>Consiglio del giorno.</b> ${esc(tip)}</p></section>
+  ${fold('coprot','Le tue fonti di proteine',`<p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}`,false)}
   <p class="note" style="padding:0 6px">Indicazioni generali per persone sane. Con una malattia, in gravidanza o se assumi farmaci, il riferimento è il medico o un nutrizionista.</p>`}
+/* riquadro richiudibile dentro un pannello, e misure registrate con la possibilità di togliere quella sbagliata */
+const subFold=(key,title,body,n)=>`<details class="fold sub" data-fold="${key}"${ls.get('fold.'+key)==='1'?' open':''}><summary><h2>${title}${n?` <small>${n}</small>`:''}</h2></summary>${body}</details>`;
+const logRows=(l,txt)=>l.map(x=>`<div class="crow lgrow"><b>${txt(x)}<em>${shortDate(x.date)}${x.time?' alle '+x.time:''}</em></b><button class="btn sm" data-g="logdel" data-v="${x.id}" aria-label="Togli la misura del ${shortDate(x.date)}">Togli</button></div>`).join('');
 /* ---------- progressi ---------- */
 function progHtml(p){const a=anaOf(p),tests=p.tests||[],first=tests[0],last=tests[tests.length-1],c=fitCycle(p),cs=cycleStats(p,c.n),lb=bodyLogs().filter(x=>x.weight).pop(),w=weightTrend(),F=FX();
   const pats=['squat','cerniera','spinta','tirata','spalle','core','core2'];
-  return `<section class="panel rise" style="--i:0"><h2>Test <small>${tests.length?shortDate(last.date):'da fare'}</small></h2>
-   ${tests.length?`<table class="tbl"><tr><th></th><th>Inizio</th>${tests.length>1?'<th>Ultimo</th><th></th>':''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
-     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
-   <button class="btn${c.over?' pri':''}" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':'Ripeti i test'}</button></section>
+  const due=!lb||-daysTo(lb.date)>=7,bl=bodyLogs().filter(x=>x.weight),kg=x=>String(x).replace('.',',')+' kg';
+  const form=`<div class="grid2" style="margin-top:12px"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div><button class="btn${due?' pri':''}" style="margin-top:10px" data-g="bodysave">Registra check-in</button>`;
+  return `<section class="panel rise" style="--i:0" data-fold="cocheck"><h2>Peso e misure <small>${due?'check-in da fare':'prossimo '+dayName(addDays(lb.date,7))}</small></h2>
+   ${lb?`<p class="cbig num">${kg(lb.weight)}${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
+   ${bl.length>1?`<div class="wspark">${(()=>{const b=bl.slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}
+   ${due?form:subFold('coform','Nuovo check-in',form)}
+   ${bl.length?subFold('cobody','Misure registrate',logRows(bl.slice(-8).reverse(),x=>`${kg(x.weight)}${x.waist?` · ${String(x.waist).replace('.',',')} cm`:''}`),bl.length):''}</section>
   <section class="panel rise" style="--i:1"><h2>Ciclo ${c.n} <small>settimana ${Math.min(c.week,4)} di 4</small></h2>
-   <p style="margin:0">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?` · fatica media ${fmt1(cs.rpe)} su 10`:''}.</p></section>
-  <section class="panel rise" style="--i:2"><h2>Peso e misure <small>una volta a settimana</small></h2>
-   ${lb?`<p class="cbig num">${String(lb.weight).replace('.',',')} kg${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
-   <div class="grid2"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div>
-   <button class="btn" data-g="bodysave">Registra check-in</button>
-   ${bodyLogs().filter(x=>x.weight).length>1?`<div class="wspark">${(()=>{const b=bodyLogs().filter(x=>x.weight).slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>I tuoi livelli</h2>${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
-   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p></section>
+   <p style="margin:0 0 10px">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?`, fatica media ${fmt1(cs.rpe)} su 10`:''}.</p>
+   ${tests.length?`<table class="tbl"><tr><th>Test</th><th>${shortDate(first.date)}</th>${tests.length>1?`<th>${shortDate(last.date)}</th><th></th>`:''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
+     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
+   <button class="btn${c.over?' pri':''}" style="margin-top:12px" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':tests.length?'Ripeti i test':'Fai i test'}</button></section>
+  ${fold('colev','I tuoi livelli',`${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
+   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p>`,false)}
   <section class="panel rise" style="--i:4"><h2>La tua anamnesi</h2>
    <p style="margin:0 0 6px">${esc(F.GOALS[fitGoal(p)].n)} · ${fitFreq(p)} × ${fitDur(p)} min ${fitPlace(p)==='casa'?'a casa':'in palestra'}${(a.pains||[]).length?' · attenzione a '+a.pains.map(x=>(F.PAINS.find(y=>y[0]===x)||[0,x])[1].toLowerCase()).join(', '):''}</p>
    ${a.why?`<p class="note" style="margin:0 0 8px">Il tuo perché: «${esc(a.why)}»</p>`:''}
-   <button class="btn" data-g="aedit">Modifica anamnesi</button></section>`}
+   <button class="btn" style="margin-top:10px" data-g="aedit">Modifica anamnesi</button></section>`}
 /* ---------- anamnesi: lettura e salvataggio ---------- */
 function anaRead(){const A=S.ana&&S.ana.a;if(!A)return;const num=id=>{const el=document.getElementById(id);if(!el)return undefined;const x=parseFloat(String(el.value).replace(',','.'));return x>0?x:null};const txt=id=>{const el=document.getElementById(id);return el?el.value.trim():undefined};
   for(const [id,k] of [['a_by','by'],['a_h','h'],['a_w','w'],['a_wa','wa'],['a_sl','sl']]){const x=num(id);if(x!==undefined)A[k]=x}

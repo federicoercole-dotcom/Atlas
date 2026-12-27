@@ -926,3 +926,16 @@ body:not([data-area=home]) .hm-todo .ap{display:none}
 .ustats.two{grid-template-columns:1fr 1fr}
 .crw .crt{min-height:44px;justify-content:center}
 .fb a{color:var(--a-casa)}
+/* Crescita essenziale */
+.mini-hub[data-hub=cre] .crenodes{gap:5px}.mini-hub[data-hub=cre] .cnode{min-height:44px;padding-top:4px;padding-bottom:4px}
+.cday .cdt{flex-basis:0}.cday .btn{min-width:44px}
+.cnx{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}.cnx:first-of-type{border-top:0}
+.cnx i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--cc)}.cnx span{flex:1}.cnx b{display:block;font-weight:600;font-size:15px}.cnx em{display:block;font-style:normal;font-size:12.5px;color:var(--muted)}
+.cnx strong{flex:none;font-weight:600;font-size:13.5px}.cnx strong.no{color:var(--muted);font-weight:500}
+.ngrid{grid-template-columns:repeat(2,minmax(0,1fr))}.ngrid .wide{grid-column:1/-1}.ngrid .wide b{font-size:24px}
+.cw>div:last-of-type>span{display:block;font-size:13px;color:var(--muted)}
+.lgrow b{flex:1}.lgrow b em{display:block;text-align:left;font-weight:500;margin-top:2px}
+.hkbtns .btn{flex:1 1 100%}.hkbtns .lnk{min-height:44px}
+.panel>.fold.sub>summary h2{font-size:14.5px}.duo-top .cont+.cont{margin-top:8px}
+@media (max-width:360px){body[data-area=cre] .fold>summary h2{flex-wrap:nowrap}body[data-area=cre] .fold>summary h2 small{flex:none;width:auto;margin-top:0}.mini-hub[data-hub=cre] .cnode{gap:4px;padding-left:6px}.mini-hub[data-hub=cre] .cnode i{width:22px;height:22px}}
+body[data-area=cre] .note .tag:first-child{margin-left:0}body[data-area=cre] .grid3 input{padding-left:10px;padding-right:8px;appearance:textfield;-moz-appearance:textfield}body[data-area=cre] .grid3 input::-webkit-inner-spin-button{display:none}

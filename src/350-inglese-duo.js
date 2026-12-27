@@ -57,15 +57,15 @@ function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return
   if(e.type==='fill')return fillOk({fill:e.fill},text);
   return false}
 /* ---------- viste ---------- */
-function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=sk.findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
-  const ring=Math.min(1,xt/r.goal);
-  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>🔥 ${st===1?'giorno':'giorni'} di fila</em></span>
-    <span class="xpring" style="--p:${ring}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=duoCur(r),S0=sk[cur],full=sk.filter(s=>(r.sk[s.id]||0)>=3).length;
+  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>${st===1?'giorno':'giorni'} di fila</em></span>
+    <span class="xpring" style="--p:${Math.min(1,xt/r.goal)}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+    ${S0?`<button class="cont" data-g="duostart" data-v="${cur}"><span>${ico('play')}</span><div><em>Tappa ${cur+1} · livello ${(r.sk[S0.id]||0)+1} di 3</em><b>${esc(S0.t)}</b><i>Sessione da 5 minuti</i></div></button>`:''}
     ${due?`<button class="cont" data-g="duorev"><span>${ico('spark')}</span><div><em>Ripasso del giorno</em><b>${due} ${plur(due,'frase o parola','frasi e parole')} da ripassare</b><i>Rinfresca prima che le dimentichi</i></div></button>`:''}</section>
-  <div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
+  ${fold('duopath',`Tutte le tappe <small>${full}/${sk.length}</small>`,`<div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
       <button ${open?`data-g="duosk" data-v="${i}"`:'disabled'} aria-label="${esc(s.t)}"><span>${n>=3?ico('check'):open?(i+1):ico('lock')}</span><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" style="stroke-dashoffset:${100-Math.min(3,n)/3*100}"/></svg></button>
       <b>${esc(s.t)}</b>${now?`<em>${n?'Livello '+(n+1)+' di 3':'Inizia qui'}</em>`:''}</div>`}).join('')}</div>
-  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`}
+  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`,false)}`}
 function duoSkillSheet(i){const r=duoRec(),s=duoSkills()[i],n=r.sk[s.id]||0,L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===s.lesson);
   return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3: ${['capire le frasi in inglese','comporle e riconoscerle ascoltando','scriverle e dirle da solo'][n]}. Ogni sessione dura circa 5 minuti e non ripete le frasi già viste.`}</p></div></div>
    <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}" aria-label="Teoria: ${esc(L.t)}">Rivedi la teoria</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
@@ -92,7 +92,7 @@ function duoEndHtml(){const D=S.duo,r=duoRec(),acc=Math.round(D.ok/Math.max(1,D.
 let duoMic=null,duoMicT=null;const DUO_MIC_MS=8000;
 function duoMicStop(){clearTimeout(duoMicT);try{duoMic&&duoMic.abort()}catch(e){}duoMic=null}
 async function duoAct(g,v,el){const D=S.duo;
-  if(g==='duosk'){S.duoSk=Number(v);draw();return}
+  if(g==='duosk'){S.duoSk=Number(v);draw();main.querySelector('.duo-sk')?.scrollIntoView({block:'center'});return}
   if(g==='duoskclose'){S.duoSk=null;draw();return}
   if(g==='duostart'||g==='duorev'){const s=duoSession(Number(v),g==='duorev');if(!s){toast('Niente da ripassare oggi');return}S.duo=s;S.duoSk=null;draw();scrollTo(0,0);return}
   if(g==='duoquit'){duoMicStop();D&&(D.rec=false);if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
