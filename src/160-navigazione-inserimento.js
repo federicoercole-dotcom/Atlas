@@ -25,7 +25,8 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
 function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}handleSay(raw)}
-function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
+function routeText(raw){const wt=parseWait(raw);if(wt){openForm('wait',null,wt);return}
+  const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
   openForm('task',null,{title:cap(raw)})}

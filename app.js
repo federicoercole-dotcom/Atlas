@@ -395,6 +395,7 @@ function pushList(now=Date.now()){const P=pushPref(),t=todayStr(),out=[],dues=pu
       if(so.length)l.push(plur(so.length,'1 scadenza tra 3 giorni',so.length+' scadenze tra 3 giorni')+names(so.map(x=>x.n)));
       /* un'attività in ritardo si ricorda il giorno dopo, poi solo insieme ad altro: non ogni mattina */
       if(late.length&&(l.length||late.some(x=>x.due===addDays(d,-1))))l.push(plur(late.length,'1 attività in ritardo',late.length+' attività in ritardo'));
+      const wt=waitsOpen().filter(x=>x.due===addDays(d,-1));if(wt.length)l.push(plur(wt.length,'1 cosa che aspetti non è arrivata',wt.length+' cose che aspetti non sono arrivate')+names(wt.map(x=>x.title)));
       if(l.length)add(atMs(d,P.am),14400,'La tua giornata',l.join(P.names?'\n':', ')+(P.names?'':'.'))}
     if(P.pm){const tm=addDays(d,1),e2=dayEvents(tm),td=dues.filter(x=>x.d===tm),op=ot.filter(x=>x.due===d),f=e2.find(e=>e.time),l=[];
       if(e2.length)l.push(`Domani ${plur(e2.length,'1 impegno',e2.length+' impegni')}${f?(e2.length>1?', il primo':'')+' alle '+f.time:''}${names(e2.map(e=>e.title))}.`);
@@ -785,7 +786,7 @@ const AREAS={
   ag:{name:'Agenda',tabs:[['agenda','Giornata','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
   casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]},
   cre:{name:'Crescita',tabs:[['crescita','Oggi','orbit'],['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music'],['chitarra','Chitarra','music'],['inglese','Inglese','book']]}};
-const NI={heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',fit:'<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',book:'<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20v-3"/>',vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
+const NI={eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',fit:'<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',book:'<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20v-3"/>',vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   check:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',house:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.2-.6-.6-2.2z"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
@@ -1011,7 +1012,7 @@ function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} ri
 const EVE_H=20; /* da quest'ora la Home guarda a domani */
 const dayPhase=()=>{const h=new Date().getHours();return h>=EVE_H?'sera':h<13?'mattina':'giorno'};
 /* segnale del cervello → controllo: la prima parte della sua chiave dice da quale regola nasce */
-const BRAIN_C={ov:'sovrapp',late:'ritardo',eod:'oggi',busy:'domani',spend:'spesa',dlm:'scad',maint:'manut',fit:'allen',rdy:'allen',rt:'allen',duo:'inglese'};
+const BRAIN_C={wait:'attese',ov:'sovrapp',late:'ritardo',eod:'oggi',busy:'domani',spend:'spesa',dlm:'scad',maint:'manut',fit:'allen',rdy:'allen',rt:'allen',duo:'inglese'};
 const brainC=x=>BRAIN_C[x.key.split(':')[0]]||'';
 const spentOn=d=>(S.byM[d.slice(0,7)]||[]).reduce((s,x)=>s+(x.date===d&&x.type==='exp'&&!isGiro(x)?x.amount:0),0);
 /* attività di oggi ancora aperta, se prima del prossimo impegno c'è almeno un'ora */
@@ -1031,10 +1032,11 @@ const CHECKS={
   ['scad','Scadenze','Nessuna nei prossimi 7 giorni. Quelle di casa sono in Casa.'],
   ['tetti','Tetti di spesa',totBudget()?'Tutti sotto l\'80%.':null,'Imposta un tetto nel Piano e ti avviso prima.'],
   ['spesa','Spese della settimana',S.tx.size?'Nessuna categoria molto sopra il solito.':null,'Servono alcune settimane di movimenti.']],
- ag:()=>{const t=todayStr(),n=openTasks().filter(x=>x.due===t).length,d=dayEvents(addDays(t,1)).length;
+ ag:()=>{const t=todayStr(),n=openTasks().filter(x=>x.due===t).length,d=dayEvents(addDays(t,1)).length,nw=waitsOpen().length;
   return [['sovrapp','Sovrapposizioni','Nessuna nei prossimi 7 giorni.'],['ritardo','Attività in ritardo','Nessuna.'],
    ['oggi','Attività di oggi',n?`${n} ${plur(n,'ancora aperta','ancora aperte')}.`:'Nessuna aperta.'],
    ['domani','Domani',d?`${d} ${plur(d,'impegno','impegni')}, giornata gestibile.`:'Nessun impegno.'],
+   ['attese','Cose che aspetti',nw?`${nw}, ancora nei tempi.`:'Nessuna.'],
    ['calend','Calendario dell\'iPhone','Niente da riportare.']]},
  casa:()=>[['bollette','Bollette e pagamenti','Niente da pagare entro 5 giorni.'],
   ['manut','Manutenzioni',itemsOf('maint').some(m=>m.last)?'Nessuna entro 7 giorni.':null,'Segna l\'ultima volta di ogni manutenzione in Casa, Interventi.'],
@@ -1065,6 +1067,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   for(const k of ot.filter(x=>x.due&&x.due<t).sort((a,b)=>(b.prio||0)-(a.prio||0)||a.due.localeCompare(b.due)).slice(0,3)){const nd=freeDay(t,1),late=-daysTo(k.due);
     out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
       acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
+  /* 16. cose attese dagli altri e non arrivate in tempo */
+  for(const w of waitsOpen().filter(w=>w.due<t).slice(0,3))out.push({key:'wait:'+w.id+':'+w.due,area:'ag',ic:'eye',tone:'warn',p:1,t:`Aspetti ancora «${w.title}»`,s:`${w.who?w.who+', ':''}${waitDays(w)}. Doveva arrivare entro ${shortDate(w.due)}.`,
+    acts:[['Arrivato',{do:'wdone',id:w.id}],['Sollecita oggi',{do:'wnudge',id:w.id}],['Altri 7 giorni',{do:'wmore',id:w.id,days:7}]]});
   /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
   for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(maintTask(m.id))continue;const sat=nextSat(addDays(t,-1));
     out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
@@ -1117,6 +1122,9 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems(taskClose(k));toast('Fatta');return}
   if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
+  if(a.do==='wdone'){await waitToggle(a.id);return}
+  if(a.do==='wnudge'){await waitNudge(a.id);return}
+  if(a.do==='wmore'){await waitMore(a.id,a.days);return}
   if(a.do==='openev'){openForm('ev',a.id);return}
   if(a.do==='agday'){go('agenda',{day:a.date});return}
   if(a.do==='go'){go(a.view);return}
@@ -1125,6 +1133,36 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
 function brainCards(list){return list.map((x,i)=>`<div class="bcard br ${x.tone} rise" style="--i:${i}"><span class="bic a-${x.area}" aria-hidden="true">${ico(x.ic)}</span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${esc(x.t)}</b><span>${esc(x.s)}</span></div>
   <div class="bbtn">${x.acts.map((a,j)=>`<button class="btn sm${j===0?' pri':''}" data-act="brain" data-v="${esc(x.key)}" data-n="${j}">${esc(a[0])}</button>`).join('')}</div></div>`).join('')}
 
+/* ===================== TENGO D'OCCHIO =====================
+   Ciò che aspetti dagli altri: risposte, rimborsi, consegne. Record cifrato `wait`: title, who, since, due, done.
+   Resta in silenzio fino a `due`; dal giorno dopo diventa una cosa da decidere (regola del cervello) e un avviso del mattino. */
+const waitsOpen=()=>itemsOf('wait').filter(w=>!w.done).sort((a,b)=>a.due.localeCompare(b.due)||a.title.localeCompare(b.title));
+const waitDays=w=>{const n=-daysTo(w.since||todayStr());return n<1?'da oggi':n===1?'da ieri':`da ${n} giorni`};
+const waitTasks=id=>openTasks().filter(k=>k.wref===id);
+/* arrivata (o di nuovo aperta): si chiudono anche i solleciti rimasti tra le attività */
+const waitClose=w=>[{...w,done:!w.done,doneAt:w.done?'':todayStr()},...(w.done?[]:waitTasks(w.id).map(k=>({...k,done:true,doneAt:todayStr()})))];
+async function waitToggle(id){const w=getItem(id);if(!w)return;const l=waitClose(w),old=l.map(x=>getItem(x.id));if(await saveItems(l))toast(l[0].done?'Arrivato: '+w.title:'Lo tengo di nuovo d\'occhio',()=>saveItems(old))}
+/* sollecito: un'attività per oggi, e tre giorni di pazienza in più */
+async function waitNudge(id){const w=getItem(id);if(!w)return;const due=addDays(todayStr(),3),has=waitTasks(id).length;
+  const k={_k:'task',id:nid(),title:cut('Sollecitare: '+w.title,100),due:todayStr(),prio:0,area:'ag',wref:id,note:w.who||'',done:false,created:Date.now()};
+  if(await saveItems([{...w,due},...(has?[]:[k])]))toast(`${has?'Il sollecito è già':'Sollecito messo'} tra le attività. Ne riparliamo dopo ${dayName(due)}`,()=>saveItems([w],has?[]:[k.id]))}
+async function waitMore(id,days){const w=getItem(id);if(!w)return;const due=addDays(todayStr(),days);if(await saveItems([{...w,due}]))toast('Aspetto fino a '+dayName(due),()=>saveItems([w]))}
+/* «aspetto il rimborso entro venerdì», «tieni d'occhio la consegna»: cosa e quando. Con un orario è un impegno, non un'attesa */
+const WAIT_RE=/^\s*(?:(?:sto |stiamo )?(?:aspettando|aspetto|attendo|attendendo)|(?:sono )?in attesa(?=\s+d)|(?:tieni|tienimi|tengo|tenere) d['’ ]\s*occhio)\s+/i;
+function parseWait(raw){const m=String(raw||'').match(WAIT_RE);if(!m)return null;
+  const w=parseWhen(raw.slice(m[0].length).replace(/(\d)\.(\d\d)(?=\s*(?:€|euro))/gi,'$1,$2').replace(/[.!]+\s*$/,''));if(w.time)return null;
+  const title=w.title.replace(/^(?:di |del |della |dell['’]|dello |dei |degli |delle |che (?=arriv))?(?:arrivi(?:no)? )?(?:il |lo |la |l['’]\s*|i |gli |le |un['’]\s*|un |uno |una )?/i,'').trim();
+  return title?{title:cap(title),due:w.date||''}:null}
+function waitRow(w,i){const t=todayStr(),late=!w.done&&w.due<t;
+  return `<div class="pl-row k-wait${late?' late':''}${w.done?' past':''} rise" style="--i:${i}"><span class="pl-t nx">${w.done?`<b>${planDay(w.doneAt||w.due)}</b>`:`<i>entro</i><b>${planDay(w.due)}</b>`}</span><span class="pl-dot">${ico('eye')}</span>
+   <button class="pl-x" data-act="form" data-k="wait" data-id="${w.id}"><b>${esc(w.title)}</b><span>${esc([w.who,w.done?'arrivato':'aspetti '+waitDays(w)].filter(Boolean).join(' · '))}</span></button><button class="pl-chk" data-act="wdone" data-v="${w.id}" aria-label="${w.done?'Riapri':'Segna arrivato'}: ${esc(w.title)}">${ico('check')}</button></div>`}
+/* Home: una riga chiusa con i nomi; ciò che è già in «Da decidere» non si ripete */
+function waitHome(skip){const l=waitsOpen().filter(w=>!skip.has(w.id));if(!l.length)return '';const one=l.length===1,open=one||S.waitOpen;
+  return `<section class="hx-plan hm-plan hm-wait"><div class="bh"><h2>Tengo d'occhio</h2>${one?'':`<span>${l.length}</span>`}</div>${open?`<div class="pl">${l.map(waitRow).join('')}</div>`:''}${one?'':`<button class="hm-more" data-act="waitall">${open?'<b>Chiudi l\'elenco</b>':`<b>${l.length} cose</b><span>${esc(l.map(w=>w.title).join(' · '))}</span>`}</button>`}</section>`}
+/* Agenda, Attività: l'elenco completo e il punto da cui aggiungere */
+function waitPanel(done){const l=done?itemsOf('wait').filter(w=>w.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,20):waitsOpen();if(done&&!l.length)return '';
+  return `<section class="panel rise ag-wait" style="--i:3"><h2>${done?'Arrivate':'Tengo d\'occhio <button class="btn sm" data-act="form" data-k="wait">+ Nuova</button>'}</h2>${l.length?`<div class="pl">${l.map(waitRow).join('')}</div>`:'<p class="note" style="margin:0">Risposte, rimborsi e consegne che aspetti dagli altri. Puoi scriverlo anche nella barra in Home: «aspetto il rimborso entro venerdì».</p>'}</section>`}
+function waitSay(){const l=waitsOpen();return l.length?`Aspetti ${l.length===1?'una cosa':l.length+' cose'}: ${l.slice(0,4).map(w=>`${w.title}${w.who?' ('+w.who+')':''}, ${w.due<todayStr()?'doveva arrivare entro '+shortDate(w.due):'entro '+dayName(w.due)}`).join('; ')}.`:'Non aspetti nulla da nessuno.'}
 /* ===================== VOCE =====================
    Parla: sintesi vocale dell'iPhone (sul telefono). Ascolta: riconoscimento vocale del sistema, se disponibile;
    altrimenti il microfono della tastiera. Le domande hanno risposte calcolate qui, senza IA esterna. */
@@ -1160,6 +1198,7 @@ const mm=x=>{const [h,m]=x.split(':').map(Number);return h*60+m};
 function findSay(t){const words=t.split(' ').filter(w=>w.length>=3&&!STOP.has(w)&&!/^(quando|scade|scadenza|appuntamento|impegno|devo|fare)$/.test(w));if(!words.length)return null;const td=todayStr(),hit=x=>words.some(w=>nrm(x).includes(w));
   for(let i=0;i<120;i++){const d=addDays(td,i);const e=dayEvents(d).find(e=>hit(e.title));if(e)return `${e.title}: ${dayName(d)}${e.time?' alle '+e.time:''}${e.place?', '+e.place:''}.`}
   const k=openTasks().find(x=>hit(x.title));if(k)return `«${k.title}» è tra le attività${k.due?(k.due<td?', in ritardo da '+shortDate(k.due):', entro '+dayName(k.due)):', senza data'}.`;
+  const wt=waitsOpen().find(x=>hit(x.title+' '+(x.who||'')));if(wt)return `«${wt.title}» lo aspetti ${waitDays(wt)}, entro ${wt.due<td?shortDate(wt.due):dayName(wt.due)}.`;
   const dl=(S.settings.deadlines||[]).find(x=>hit(x.name));if(dl)return `${dl.name}: scade ${dayName(dl.date)}${dl.amount?', '+eur0(dl.amount):''}.`;
   const m=itemsOf('maint').find(x=>hit(x.name));if(m)return `${m.name}: ${m.last?'prossima '+dayName(maintNext(m)):'non hai ancora segnato l\'ultima volta'}.`;
   return `Non trovo «${words.join(' ')}» in agenda, tra le attività o le scadenze.`}
@@ -1167,6 +1206,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
   const R=(text,chips)=>({text,chips:chips||[]});
   if(!t)return null;
   if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(aspetto|aspettando|in attesa|attese|d occhio)\b/.test(t))return R(waitSay());
   if(/\b(crescita|giornata di crescita|come sto crescendo)/.test(t))return R(creBrief());
   if(/\b(mangi|calori|protein|alimentazion|dieta|cibo|abitudin)/.test(t)){const p=fitP(),T=p?nutTargets(p):null;if(!T)return R('Completa l\'anamnesi del coach per avere i numeri guida dell\'alimentazione.');const N=nutState(p);
     return R(`Stima indicativa: ${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')} calorie e ${T.prot[0]}–${T.prot[1]} grammi di proteine al giorno. Abitudine di adesso: ${N.cur.t.toLowerCase()}, rispettata ${N.yes} ${plur(N.yes,'giorno','giorni')} su 14.`)}
@@ -1201,6 +1241,7 @@ function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html
 /* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
 const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
 function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+  if(!Q&&parseWait(q)){routeText(q);return}
   if(!Q&&r&&r.amount){routeText(q);return}
   if(!Q&&(w.date||w.time)){routeText(q);return}
   if(!Q&&isTaskLike(q)){showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?');return}
@@ -1244,7 +1285,7 @@ const AREA_SAY={
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return pre+s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
-const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key),waitsOpen().map(x=>x.id+x.due+x.title)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
@@ -1305,7 +1346,7 @@ function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(
 /* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
    se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
 function todoList(area){const sig=homeBrief().filter(x=>area?x.area===area:x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
-  for(const b of brainList()){if(area&&b.area!==area)continue;const k=b.key.split(':'),id=['late','maint','dlm','eod'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,area:b.area,c:brainC(b),t:b.t,s:b.s,html:()=>brainCards([b])})}
+  for(const b of brainList()){if(area&&b.area!==area)continue;const k=b.key.split(':'),id=['late','maint','dlm','eod','wait'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,area:b.area,c:brainC(b),t:b.t,s:b.s,html:()=>brainCards([b])})}
   for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,area:x.area,c:x.c||'',t:deEnt(x.t),s:deEnt(x.s),html:()=>briefCards([x])})}
   const n=area?0:calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',area:'ag',c:'calend',t:'calendario dell\'iPhone',s:x.t+'.',html:()=>briefCards([x])})}
   return out.sort((a,b)=>a.p-b.p||(a.pay??1)-(b.pay??1))}
@@ -1330,7 +1371,8 @@ function homeView(){const t=todayStr(),tm=addDays(t,1),eve=dayPhase()==='sera',t
   ${todoHtml(todo)}
   ${eve&&!plan.some(x=>!x.past)?'':`<section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
    ${!eve&&tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
-  ${eve?`<section class="hx-plan hm-plan hm-tom"><div class="bh"><h2>Domani</h2><button class="lnk" data-act="agopen" data-v="${tm}">Agenda</button></div>${planHtml(tm)}</section>`:''}`}
+  ${eve?`<section class="hx-plan hm-plan hm-tom"><div class="bh"><h2>Domani</h2><button class="lnk" data-act="agopen" data-v="${tm}">Agenda</button></div>${planHtml(tm)}</section>`:''}
+  ${waitHome(ids)}`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
 /* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
 const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
@@ -1359,7 +1401,8 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
 function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}handleSay(raw)}
-function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
+function routeText(raw){const wt=parseWait(raw);if(wt){openForm('wait',null,wt);return}
+  const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
   openForm('task',null,{title:cap(raw)})}
@@ -1411,7 +1454,7 @@ agtodo(){const t=todayStr(),all=itemsOf('task'),done=S.agDone,list=all.filter(x=
   const full=g.filter(([,l])=>l.length);
   return `<form id="fTask" class="say rise ag-new" style="--i:0">${ico('check')}<input id="tnew" placeholder="«idraulico venerdì»" aria-label="Nuova attività" autocomplete="off" enterkeyhint="done"><button class="go" aria-label="Aggiungi">+</button></form>
    <div class="seg3 rise" style="--i:1"><button class="${done?'':'on'}" data-act="agdone" data-v="">Da fare · ${all.filter(x=>!x.done).length}</button><button class="${done?'on':''}" data-act="agdone" data-v="1">Completate</button></div>
-   ${full.length?`<section class="panel rise ag-todo" style="--i:2">${full.map(([n,l])=>`<h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}`).join('')}</section>`:`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}`}};
+   ${full.length?`<section class="panel rise ag-todo" style="--i:2">${full.map(([n,l])=>`<h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}`).join('')}</section>`:`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}${waitPanel(done)}`}};
 /* ---------- viste Casa ---------- */
 const CASAV={
 casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
@@ -1497,6 +1540,13 @@ const AF={
    async save(F){const title=v('f1').trim();if(!title){toast('Scrivi cosa fare');return}
      const o={...(getItem(F.id)||{_k:'task',id:nid(),done:false,created:Date.now()}),title,due:v('f2'),prio:Number(v('f3'))||0,area:v('f4'),note:v('f5').trim()};
      closeSheet();if(await saveItems([o])){if(o.due)calOffer('task-'+o.id,F.id?'Attività aggiornata':'Attività aggiunta · entro '+shortDate(o.due));else toast(F.id?'Attività aggiornata':'Attività aggiunta')}}},
+ wait:{title:x=>x.id?'Cosa che aspetti':'Tengo d\'occhio',html:x=>fld('f1','Cosa aspetti',`value="${esc(x.title||'')}" maxlength="80" placeholder="es. Rimborso del biglietto"`)
+   +`<div class="grid2">${fld('f2','Da chi (facoltativo)',`value="${esc(x.who||'')}" maxlength="40"`)}${fld('f3','Entro il',`type="date" value="${x.due||addDays(todayStr(),7)}"`)}</div>`
+   +'<p class="note" style="margin:-4px 0 10px">Se quel giorno passa e non è arrivato, te ne riparlo la mattina dopo.</p>'+fld('f4','Note',`value="${esc(x.note||'')}" maxlength="200"`),
+   pre:p=>({title:p.title||'',due:p.due||''}),
+   async save(F){const title=v('f1').trim(),due=v('f3');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(due)){toast('Servono cosa aspetti e una data');return}
+     const o={...(getItem(F.id)||{_k:'wait',id:nid(),since:todayStr(),done:false,created:Date.now()}),title,who:v('f2').trim(),due,note:v('f4').trim()};
+     closeSheet();if(await saveItems([o]))toast(o.done?'Salvata':'Lo tengo d\'occhio fino a '+dayName(due))}},
  maint:{title:x=>x.id?'Manutenzione':'Nuova manutenzione',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="60"`)
    +`<div class="grid2">${fld('f2','Ogni quanti mesi',`inputmode="numeric" value="${x.every||12}"`)}${fld('f3','Ultima volta',`type="date" value="${x.last||''}" max="${todayStr()}"`)}</div>`
    +fld('f4','Note (ditta, telefono, costo indicativo…)',`value="${esc(x.note||'')}" maxlength="200"`)+(x.tip?`<p class="note">${esc(x.tip)}</p>`:'')
@@ -1572,8 +1622,8 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
-function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
+const AREA_ACTS=new Set(['wdone','waitall','vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
+function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;if(parseWait(raw)){el.value='';el.blur();routeText(raw);return}const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
   /* agDay nullo = oggi: così a mezzanotte la giornata avanza da sola */
@@ -1582,6 +1632,8 @@ async function areaAct(act,val,el){
   if(act==='agym'){S.agYm=val;S.agDay=val===curYm()?null:val+'-01';draw();return true}
   if(act==='agdone'){S.agDone=!!val;draw();return true}
   if(act==='tdone'){const t=getItem(val);if(!t)return true;const l=taskClose(t),old=[t,...l.slice(1).map(x=>getItem(x.id))];el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems(l).then(ok=>{if(ok&&l[0].done)toast('Fatta: '+t.title+(l[1]?' · prossima '+shortDate(maintNext(l[1])):''),()=>saveItems(old))}),l[0].done?260:0);return true}
+  if(act==='wdone'){await waitToggle(val);return true}
+  if(act==='waitall'){S.waitOpen=!S.waitOpen;draw();return true}
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
@@ -2627,7 +2679,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.28-7';
+const APP_V='2026.12.28-8';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

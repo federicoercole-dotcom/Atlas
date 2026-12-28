@@ -19,7 +19,7 @@ const AREA_SAY={
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return pre+s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
-const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key),waitsOpen().map(x=>x.id+x.due+x.title)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
@@ -80,7 +80,7 @@ function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(
 /* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
    se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
 function todoList(area){const sig=homeBrief().filter(x=>area?x.area===area:x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
-  for(const b of brainList()){if(area&&b.area!==area)continue;const k=b.key.split(':'),id=['late','maint','dlm','eod'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,area:b.area,c:brainC(b),t:b.t,s:b.s,html:()=>brainCards([b])})}
+  for(const b of brainList()){if(area&&b.area!==area)continue;const k=b.key.split(':'),id=['late','maint','dlm','eod','wait'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,area:b.area,c:brainC(b),t:b.t,s:b.s,html:()=>brainCards([b])})}
   for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,area:x.area,c:x.c||'',t:deEnt(x.t),s:deEnt(x.s),html:()=>briefCards([x])})}
   const n=area?0:calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',area:'ag',c:'calend',t:'calendario dell\'iPhone',s:x.t+'.',html:()=>briefCards([x])})}
   return out.sort((a,b)=>a.p-b.p||(a.pay??1)-(b.pay??1))}
@@ -105,5 +105,6 @@ function homeView(){const t=todayStr(),tm=addDays(t,1),eve=dayPhase()==='sera',t
   ${todoHtml(todo)}
   ${eve&&!plan.some(x=>!x.past)?'':`<section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
    ${!eve&&tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
-  ${eve?`<section class="hx-plan hm-plan hm-tom"><div class="bh"><h2>Domani</h2><button class="lnk" data-act="agopen" data-v="${tm}">Agenda</button></div>${planHtml(tm)}</section>`:''}`}
+  ${eve?`<section class="hx-plan hm-plan hm-tom"><div class="bh"><h2>Domani</h2><button class="lnk" data-act="agopen" data-v="${tm}">Agenda</button></div>${planHtml(tm)}</section>`:''}
+  ${waitHome(ids)}`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}

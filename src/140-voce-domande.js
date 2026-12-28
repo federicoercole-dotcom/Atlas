@@ -33,6 +33,7 @@ const mm=x=>{const [h,m]=x.split(':').map(Number);return h*60+m};
 function findSay(t){const words=t.split(' ').filter(w=>w.length>=3&&!STOP.has(w)&&!/^(quando|scade|scadenza|appuntamento|impegno|devo|fare)$/.test(w));if(!words.length)return null;const td=todayStr(),hit=x=>words.some(w=>nrm(x).includes(w));
   for(let i=0;i<120;i++){const d=addDays(td,i);const e=dayEvents(d).find(e=>hit(e.title));if(e)return `${e.title}: ${dayName(d)}${e.time?' alle '+e.time:''}${e.place?', '+e.place:''}.`}
   const k=openTasks().find(x=>hit(x.title));if(k)return `«${k.title}» è tra le attività${k.due?(k.due<td?', in ritardo da '+shortDate(k.due):', entro '+dayName(k.due)):', senza data'}.`;
+  const wt=waitsOpen().find(x=>hit(x.title+' '+(x.who||'')));if(wt)return `«${wt.title}» lo aspetti ${waitDays(wt)}, entro ${wt.due<td?shortDate(wt.due):dayName(wt.due)}.`;
   const dl=(S.settings.deadlines||[]).find(x=>hit(x.name));if(dl)return `${dl.name}: scade ${dayName(dl.date)}${dl.amount?', '+eur0(dl.amount):''}.`;
   const m=itemsOf('maint').find(x=>hit(x.name));if(m)return `${m.name}: ${m.last?'prossima '+dayName(maintNext(m)):'non hai ancora segnato l\'ultima volta'}.`;
   return `Non trovo «${words.join(' ')}» in agenda, tra le attività o le scadenze.`}
@@ -40,6 +41,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
   const R=(text,chips)=>({text,chips:chips||[]});
   if(!t)return null;
   if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(aspetto|aspettando|in attesa|attese|d occhio)\b/.test(t))return R(waitSay());
   if(/\b(crescita|giornata di crescita|come sto crescendo)/.test(t))return R(creBrief());
   if(/\b(mangi|calori|protein|alimentazion|dieta|cibo|abitudin)/.test(t)){const p=fitP(),T=p?nutTargets(p):null;if(!T)return R('Completa l\'anamnesi del coach per avere i numeri guida dell\'alimentazione.');const N=nutState(p);
     return R(`Stima indicativa: ${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')} calorie e ${T.prot[0]}–${T.prot[1]} grammi di proteine al giorno. Abitudine di adesso: ${N.cur.t.toLowerCase()}, rispettata ${N.yes} ${plur(N.yes,'giorno','giorni')} su 14.`)}
@@ -74,6 +76,7 @@ function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html
 /* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
 const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
 function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+  if(!Q&&parseWait(q)){routeText(q);return}
   if(!Q&&r&&r.amount){routeText(q);return}
   if(!Q&&(w.date||w.time)){routeText(q);return}
   if(!Q&&isTaskLike(q)){showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?');return}
