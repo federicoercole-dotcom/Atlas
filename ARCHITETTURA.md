@@ -37,6 +37,9 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `sw.js` | service worker: offline e aggiornamenti |
 | `supabase/04-avvisi.sql` | coda degli avvisi (buste chiuse e orario) e orologio che ogni minuto sveglia la funzione `avvisi` (lo esegue il proprietario) |
 | `supabase/functions/avvisi/` | funzione che consegna ad Apple gli avvisi già cifrati e firmati dal telefono (la incolla il proprietario) |
+| `supabase/05-sicurezza.sql` | permessi stretti sulla coda degli avvisi; versioni precedenti di dati e chiavi, cifrate, conservate 30 giorni (lo esegue il proprietario, dopo 04) |
+| `supabase/06-ripristino.sql` | solo in emergenza: riporta dati e chiavi a un momento degli ultimi 30 giorni |
+| `supabase/verifica.sql` | controllo in sola lettura: ogni riga deve dire OK |
 | `supabase/*.sql` | tabelle `vault`, `vault_keys`, regole RLS + obbligo 2FA (aal2) |
 | `tools/release.py` | rilascio |
 | `tools/test_mirati.py` | mentre si lavora: lancia solo i test delle parti toccate (nel dubbio, tutti) |

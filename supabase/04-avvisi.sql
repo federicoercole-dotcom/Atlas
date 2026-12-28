@@ -25,7 +25,8 @@ create index if not exists avvisi_coda_user on public.avvisi_coda(user_id);
 alter table public.avvisi_coda enable row level security;
 -- niente FORCE: le funzioni di spedizione qui sotto lavorano per conto del proprietario
 revoke all on public.avvisi_coda from anon, authenticated;
-grant select, insert, delete on public.avvisi_coda to authenticated;
+-- solo le colonne che servono all'app
+grant select(id,user_id,at,ttl,stato,motivo), insert(at,ttl,endpoint,auth,body), delete on public.avvisi_coda to authenticated;
 drop policy if exists "own rows" on public.avvisi_coda;
 drop policy if exists "require aal2" on public.avvisi_coda;
 create policy "own rows" on public.avvisi_coda for all to authenticated
