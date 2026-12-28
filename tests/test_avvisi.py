@@ -204,3 +204,18 @@ def test_script_mancante_e_avviso_non_partito(app):
     assert '04-avvisi.sql' in app.text('.pnext.bad')
     app.js("()=>{window.__noAvvisi=0;window.__db.avvisi_coda=[{at:new Date(Date.now()-36e5).toISOString(),stato:null}];__t.S.push={on:true};__t.draw()}"); app.pg.wait_for_timeout(500)
     assert 'non è partito' in app.text('.pnext.bad')
+
+
+def test_impegno_scritto_a_ridosso_non_resta_muto(app):
+    # alle 13:06 per le 13:26 (avviso 30 min), per le 13:12 (10 min) e per le 13:21 (10 min, ancora in tempo)
+    r = app.js("""()=>{const t=__t.todayStr(),h=x=>new Date(t+'T'+x+':00').getTime(),born=h('13:06'),S=__t.S;S.items.set('pushkeys',{_k:'pushkeys',id:'pushkeys',pref:{am:'',pm:''}});
+      const mk=(id,time,alert)=>S.items.set(id,{_k:'ev',id,title:'Prova',date:t,time,alert,rep:'none',upd:born});mk('a','13:26','');mk('b','13:12','10');mk('c','13:21','10');mk('d','13:40','');
+      const l=n=>__t.pushList(h(n)).filter(x=>!x.end).map(x=>[new Date(x.at).toTimeString().slice(0,5),x.t]);return [l('13:06'),l('13:18')]}""")
+    assert r[0] == [['13:10', 'Tra 30 minuti hai un impegno'], ['13:11', 'Tra 10 minuti hai un impegno'], ['13:12', 'Adesso hai un impegno'], ['13:16', 'Tra 10 minuti hai un impegno']]
+    assert r[1] == []                                            # già avvisati: rifare la coda non li ripete
+
+
+def test_avviso_imminente_non_si_perde_rifacendo_la_coda(app):
+    r = app.js("""()=>{const t=__t.todayStr(),h=new Date(t+'T13:10:00').getTime(),S=__t.S;S.items.set('pushkeys',{_k:'pushkeys',id:'pushkeys',pref:{am:'',pm:''}});
+      S.items.set('a',{_k:'ev',id:'a',title:'Prova',date:t,time:'13:40',alert:'',rep:'none',upd:1});return __t.pushList(h-1e4).filter(x=>!x.end).length}""")
+    assert r == 1

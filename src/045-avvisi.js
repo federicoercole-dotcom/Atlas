@@ -63,15 +63,19 @@ const atMs=(d,hm)=>new Date(d+'T'+hm+':00').getTime();
 /* ciò che scade: solo il nome, mai l'importo */
 function pushDues(){const out=[];for(const x of S.settings.deadlines||[])out.push({d:x.date,n:x.name});for(const b of billsOpen())out.push({d:b.due,n:billName(b)});
   for(const m of itemsOf('maint'))if(m.last&&!maintTask(m.id))out.push({d:maintNext(m),n:m.name});return out}
+/* il server tiene solo gli avvisi ancora futuri per il suo orologio: quelli dell'ultimo minuto si rimandano, così rifare la coda all'ultimo istante non ne perde */
 function pushList(now=Date.now()){const P=pushPref(),t=todayStr(),out=[],dues=pushDues(),ot=openTasks(),sm=calRec().m||{};
   /* un impegno già passato al calendario dell'iPhone suona da lì: niente doppione */
   const inCal=new Set(calEntries().filter(e=>e.kind==='ev'&&sm[e.uid]===e.sig).map(e=>e.uid));
   const names=l=>P.names&&l.length?': '+l.slice(0,3).map(x=>cut(x,40)).join(', ')+(l.length>3?'…':''):'';
-  const add=(at,ttl,title,body)=>{if(at>now+3e4)out.push({at,ttl,t:cut(title,70),b:cut(body,230)})};
+  const add=(at,ttl,title,body)=>{if(at>now-6e4)out.push({at,ttl,t:cut(title,70),b:cut(body,230)})};
   for(let i=0;i<=PUSH_DAYS+1;i++){const d=addDays(t,i),ev=dayEvents(d);
-    if(P.ev)for(const e of ev){if(!e.time||e.alert==='no'||inCal.has('ev-'+e.id))continue;const lead=Number(e.alert)||30,at=atMs(d,e.time)-lead*6e4;if(at>=now+PUSH_DAYS*864e5)continue;
-      const w=lead>=1440?'Domani':lead===60?'Tra un\'ora':`Tra ${lead} minuti`;
-      add(at,Math.min(lead,60)*60,P.names?e.title:w+' hai un impegno',P.names?`${w}, alle ${e.time}${e.place?' · '+e.place:''}`:`Alle ${e.time}. Apri Atlas per vedere quale.`)}
+    if(P.ev)for(const e of ev){if(!e.time||e.alert==='no'||inCal.has('ev-'+e.id))continue;const t0=atMs(d,e.time),born=e.upd||e.created||0;let lead=Number(e.alert)||30;
+      /* scritto quando il suo avviso era già passato: si ripiega sul primo momento utile, invece di tacere */
+      if(born>=t0-lead*6e4)lead=[30,10,0].find(m=>m<lead&&t0-m*6e4>born+6e4)??lead;
+      const at=t0-lead*6e4;if(at>=now+PUSH_DAYS*864e5)continue;
+      const w=lead>=1440?'Domani':lead===60?'Tra un\'ora':lead?`Tra ${lead} minuti`:'Adesso';
+      add(at,Math.max(10,Math.min(lead,60))*60,P.names?e.title:w+' hai un impegno',P.names?`${w}, alle ${e.time}${e.place?' · '+e.place:''}`:`Alle ${e.time}. Apri Atlas per vedere quale.`)}
     if(i>=PUSH_DAYS)continue;
     if(P.am){const tk=ot.filter(x=>x.due===d),late=ot.filter(x=>x.due&&x.due<d),td=dues.filter(x=>x.d===d),so=dues.filter(x=>x.d===addDays(d,3)),l=[];
       if(ev.length)l.push(plur(ev.length,'1 impegno',ev.length+' impegni')+names(ev.map(e=>(e.time?e.time+' ':'')+e.title)));
@@ -107,7 +111,7 @@ async function pushPlan_(){const k=pushKeys(),T=k&&k.sub;if(!T||S.phase!=='app'|
   if(error){if(!pushNoSql(error))throw error;pushState({err:'Su Supabase manca ancora lo script 04-avvisi.sql.'});return}
   S.pushSig=sig;pushState({err:'',list:L.filter(x=>!x.end)})}
 /* com'è andato l'ultimo avviso: Apple l'ha preso, l'ha rifiutato o non è mai partito */
-async function pushLast(){S.push={...S.push,last:null};try{const {data,error}=await sb.from('avvisi_coda').select('at,stato,motivo').lt('at',new Date(Date.now()-3e5).toISOString()).order('at',{ascending:false}).limit(1);
+async function pushLast(){S.push={...S.push,last:S.push?.last||null,lastAt:Date.now()};try{const {data,error}=await sb.from('avvisi_coda').select('at,stato,motivo').lt('at',new Date(Date.now()-18e4).toISOString()).order('at',{ascending:false}).limit(1);
   if(!error&&data&&data[0])pushState({last:data[0]})}catch(e){console.warn('avvisi',e)}}
 const pushWhen=ms=>{const d=new Date(ms),n=daysTo(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()));return (n===0?'oggi':n===1?'domani':n===-1?'ieri':d.toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))+' alle '+pad(d.getHours())+':'+pad(d.getMinutes())};
 /* due avvisi: uno subito, che dice se la catena funziona, e uno dopo 30 secondi, da ricevere con Atlas chiuso */
@@ -128,7 +132,7 @@ async function pushTest(){if(S.push?.busy)return;S.push={...S.push,busy:true,msg
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&pushT)pushPlan()});
 window.addEventListener('online',()=>pushSoon());
 async function pushSet(k,v){const p={...pushPref(),[k]:v};if(JSON.stringify(p)===JSON.stringify(pushPref()))return;await pushSaveK({pref:p})}
-function pushPanel(){const P=S.push||{},ok=pushOk(),perm=ok?Notification.permission:'',k=pushKeys(),T=k&&k.sub;if(P.on===undefined&&ok)pushCheck();if(T&&P.last===undefined)pushLast();
+function pushPanel(){const P=S.push||{},ok=pushOk(),perm=ok?Notification.permission:'',k=pushKeys(),T=k&&k.sub;if(P.on===undefined&&ok)pushCheck();if(T&&(P.last===undefined||Date.now()-(P.lastAt||0)>6e4))pushLast();
   const on=!!T&&P.on&&perm==='granted',away=!!T&&!P.on&&T.dev!==pushDev(),msg=P.msg?`<p class="note pmsg pout${P.bad?' bad':''}" role="status">${esc(P.msg)}</p>`:'';
   const b=(act,l,c)=>`<button class="btn${c||''}" data-act="${act}"${P.busy?' disabled':''}>${l}</button>`,head=s=>`<section class="panel"><h2>Avvisi di Atlas <small>${s}</small></h2>`;
   if(!on&&!away)return head('spenti')+(
