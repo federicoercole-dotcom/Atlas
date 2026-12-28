@@ -1,5 +1,6 @@
 /* ================= eventi ================= */
 /* conti, ricorrenti e categorie stanno in Altro ma servono a Finanze: aperti da lì, «indietro» riporta lì */
+Object.setPrototypeOf(V,null); /* #toString o #constructor nell'indirizzo non sono schede */
 const FIN_SET=['xconti','xric','xcat'];
 const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-80))};
 /* entrando in Agenda (o uscendone) si riparte da oggi, salvo che si chieda un giorno preciso */

@@ -50,7 +50,8 @@ function quickHtml(){const q=E.ql=quickList(E.accSel?E.acc:null),A=S.settings.ac
   return `<div class="quick"><span class="note" style="margin:0">Un tocco e registri${A.length>1?', pagando con:':':'}</span>${A.length>1?`<div class="chips scroll" id="qaccs">${acc('','Abituale')}${A.map(a=>acc(a.id,a.name)).join('')}</div>`:''}
    ${q.map((x,i)=>`<button class="qk" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(x.t.cat).color}"></span><span class="qt"><span>${esc(quickName(x.t))}</span><small>${esc(accName(x.acc))}</small></span><b class="num">${eur(x.t.amount)}</b></button>`).join('')}</div>`}
 function quickSave(x){if(!x)return;const q=x.t,t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:x.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+quickName(t)+' · '+accName(t.acc),()=>saveRows([],[t]))})}
-function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
+/* un foglio chiuso non resta nella pagina: può contenere importi, frasi o codici */
+function closeSheet(){sheet.innerHTML='';S.bioPending=null;S.newToken=null;sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};

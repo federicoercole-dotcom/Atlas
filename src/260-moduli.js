@@ -68,7 +68,7 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     closeSheet();return}
   if(k==='opph'){const m=parseHours(v('f1'));if(isNaN(m)||m>24*60){toast('Ore non valide: usa es. 1,5 o 1:30');return}const d=v('f2')||todayStr(),n=v('f3').trim();
     mutateSettings(st=>{const o=st.opps.find(x=>x.id===id);(o.hours=o.hours||[]).push({d,m,n})});closeSheet();toast('Registrate '+fmtH(m));return}
-  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Almeno 14 caratteri');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
+  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Troppo debole: meglio 4-5 parole a caso');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
     let nk;try{nk=await Vault.rewrap(S.keys,'pass',o,n1)}catch(e){toast('Frase attuale non corretta');return}
     const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'frase');return}
     S.keys=nk;storeKeys(nk);closeSheet();ls.set('atlas.lastPass',todayStr());logEvent('frase');toast('Frase segreta cambiata');return}
@@ -77,8 +77,9 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     if(sv)sv.disabled=true;try{const r=await bioEnable(v('f1'));if(r==='confirm'){document.getElementById('bioconf').innerHTML='<p class="note"><b>Ultimo passo:</b> tocca "Conferma" per verificare Face ID una seconda volta.</p>';if(sv){sv.disabled=false;sv.textContent='Conferma'}return}
       closeSheet();draw();toast('Face ID attivo')}catch(e){if(sv)sv.disabled=false;toast(e.name==='NotAllowedError'?'Face ID annullato':e.name==='InvalidStateError'?'Esiste già una chiave Atlas: riprova':(e.message||'Face ID non disponibile'))}return}
   if(k==='vcode'){const out=document.getElementById('vcodeout');if(out&&out.dataset.done){closeSheet();return}let r;try{r=await Vault.newCode(S.keys,v('f1'))}catch(e){toast('Frase non corretta');return}
+    if(!out.isConnected)return; /* foglio chiuso nel frattempo: il codice nuovo non si potrebbe leggere, resta valido il vecchio */
     const {error}=await sb.from('vault_keys').update({rsalt:r.keys.rsalt,riter:r.keys.riter,rwrapped:r.keys.rwrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'codice');return}
-    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
+    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');if(!out.isConnected){toast('Foglio chiuso prima di mostrare il codice: generane un altro');return}out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
   if(k==='opprate'){const r=parseEur(v('f1'));if(!r||isNaN(r)){toast('Valore non valido');return}mutateSettings(st=>{st.oppRate=r});closeSheet();return}
   if(k==='dl'){const name=v('f1').trim(),date=v('f2'),amount=parseEur(v('f3'))||0,repeat=v('f4')||'none',cat=v('f5')||null;
     if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono nome e data');return}const did=id||nid();
@@ -135,11 +136,11 @@ function delForm(){if(AF[F.k])return delAF(F);const {k,id}=F;const s=S.settings;
   mutateSettings(st=>{st[key]=st[key].filter(x=>x.id!==id)});closeSheet();
   toast('Eliminato',()=>mutateSettings(st=>{if(!st[key].some(x=>x.id===id))st[key].splice(idx,0,item)}))}
 async function openFactors(){E=null;F={k:'factors'};sheet.classList.remove('entry');sheet.innerHTML='<p>Carico…</p>';ov.classList.add('open');
-  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');
+  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');if(!F||F.k!=='factors')return;
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Dispositivi 2FA</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    ${fs.map(f=>`<div class="row"><div class="nm"><span>${esc(f.friendly_name||'Dispositivo')}</span></div><div class="vl">${fs.length>1?`<button class="btn sm del" data-e="unenroll" data-v="${f.id}">Rimuovi</button>`:'<small>unico</small>'}</div></div>`).join('')}
    <div id="enr"></div><button class="btn pri" data-e="addfactor">+ Aggiungi dispositivo</button>`}
 async function addFactor(){const box=document.getElementById('enr');const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Dispositivo '+todayStr()+' '+nid().slice(-4)});
-  if(error){toast(authErr(error));return}F.enroll=data.id;
+  if(error){toast(authErr(error));return}if(!F||!box.isConnected)return;F.enroll=data.id;
   box.innerHTML=`<img class="qr" src="${esc(data.totp.qr_code)}" alt="Codice QR"><div class="secret" style="margin:10px 0">${esc(data.totp.secret)}</div>${fld('fcode','Codice a 6 cifre dal nuovo dispositivo','inputmode="numeric" maxlength="6"')}<button class="btn pri" style="margin-top:10px" data-e="verifyfactor">Conferma</button>`}
 

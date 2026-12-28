@@ -20,6 +20,7 @@ async function loadOnline(){
   if(!st){S.settings=normSettings(clone(DEF));const row=await sealRow(S.settings,'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id',ignoreDuplicates:true});if(error)throw error;
     const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
   else{S.settings=normSettings(st.data);S.settingsAt=st.updated_at}
+  await overlayQ();
   let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
   await runRecurring();await runCards();snapshotNetWorth()}
 async function ensureMonth(){}
@@ -33,7 +34,7 @@ async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
     for(const r of data){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){S.settings=normSettings(o);S.settingsAt=r.updated_at}else{const old=S.rowMap.get(r.id);if(old&&old.lid!==o.id){if(old.k==='tx')S.tx.delete(old.lid);else S.items.delete(old.lid)}putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}changed=true}catch(e){}}}
   if(changed){reindex();await runRecurring();await runCards()}return changed}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
-  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
+  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
   s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
   if(!s.cats.some(c=>c.extra))s.cats.push({id:'mensilita',name:'Tredicesima / 14ª',type:'inc',budget:0,color:'#b9895f',extra:true});
   return s}
@@ -61,6 +62,7 @@ async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealR
   if(S.offline||navigator.onLine===false){enqueue({up:rows,del});return 'queued'}
   if(rows.length){const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error){if(isNetErr(error)){enqueue({up:rows,del});return 'queued'}throw error}}
   if(del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({up:[],del});return 'queued'}throw error}}
+  dropQ([...rows.map(r=>r.id),...del]);
   if(S.rowMap){rows.forEach((r,i)=>S.rowMap.set(r.id,{at:r.updated_at,lid:up[i].id,k:up[i]._k}));del.forEach(id=>S.rowMap.delete(id))}
   return 'ok'}
 /* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
@@ -90,20 +92,35 @@ async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app
   try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
 async function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');if(!j||j.uid!==S.uid||!Vault.ready())return null;return await Vault.open('local-snapshot',j.iv,j.ct)}catch(e){return null}}
-async function applySnapQ(j){applySnap(j);for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}}reindex()}
+async function applySnapQ(j){applySnap(j);await overlayQ();reindex()}
+/* le modifiche in attesa si vedono anche se il server non le ha ancora */
+async function overlayQ(){for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}
+  for(const id of op.del||[]){const m=S.rowMap&&S.rowMap.get(id);if(m){if(m.k==='tx')S.tx.delete(m.lid);else S.items.delete(m.lid)}}}}
 function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;S.rowMap=j.rowMap?new Map(j.rowMap):null;reindex()}
 function clearSnap(){try{localStorage.removeItem(SNAP)}catch(e){}}
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QK)||'[]').filter(o=>o.uid===S.uid)}catch(e){return []}};
-const setQ=q=>{try{localStorage.setItem(QK,JSON.stringify(q))}catch(e){}};
-function enqueue(op){const q=getQ();q.push({...op,uid:S.uid,at:Date.now()});setQ(q);saveSnap()}
+const setQ=q=>{let o=[];try{o=JSON.parse(localStorage.getItem(QK)||'[]').filter(x=>x.uid!==S.uid)}catch(e){}localStorage.setItem(QK,JSON.stringify([...o,...q]))}; /* le modifiche di un altro account non si toccano */
+/* se la memoria del telefono è piena l'errore arriva a chi salva: mai dire «salvato» quando non lo è */
+function enqueue(op){setQ([...getQ(),{...op,n:nid(),uid:S.uid,at:Date.now()}]);saveSnap()}
+/* ciò che il server ha appena accettato supera le modifiche più vecchie della stessa voce ancora in coda (tutta, o solo prima dell'operazione n) */
+function dropQ(ids,n){const q=getQ(),has=new Set(ids),end=n?q.findIndex(o=>o.n===n):q.length;if(!q.length||!ids.length)return;
+  setQ(q.map((o,i)=>i>=end?o:{...o,up:(o.up||[]).filter(r=>!has.has(r.id)),del:(o.del||[]).filter(x=>!has.has(x))}).filter(o=>o.n===n&&n||o.up?.length||o.del?.length))}
+const authFail=e=>!!e&&(['42501','PGRST301','PGRST303'].includes(e.code)||/JWT/i.test(e.message||''));
 let flushing=false;
-async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return;const q=getQ();if(!q.length)return;flushing=true;let sent=0;
-  try{while(q.length){const op=q[0];
-      if(op.up&&op.up.length){const {error}=await sb.from('vault').upsert(op.up,{onConflict:'user_id,id'});if(error){if(isNetErr(error))break;console.warn(error);toast('Un dato salvato offline è stato rifiutato dal server')}}
-      if(op.del&&op.del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',op.del);if(error&&isNetErr(error))break}
-      q.shift();setQ(q);sent++}}
+/* si toglie dalla coda solo ciò che il server ha accettato. Accesso scaduto o errore del server: ci si ferma, resta tutto e si riprova.
+   Un dato che il database non accetta (codici 22 e 23) resta in coda, ma non blocca gli altri */
+async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false||!getQ().length)return;flushing=true;let sent=0,fail=null;const skip=new Set();
+  try{setQ(getQ().map(o=>o.n?o:{...o,n:nid()}));
+    for(let op;(op=getQ().find(o=>!skip.has(o.n)));){let error=null;const up=op.up||[],del=op.del||[];
+      if(up.length)({error}=await sb.from('vault').upsert(up,{onConflict:'user_id,id'}));
+      if(!error&&del.length)({error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del));
+      if(error){if(isNetErr(error)){break}fail=error;console.warn('coda',error);if(/^2[23]/.test(error.code||'')){skip.add(op.n);continue}break}
+      dropQ([...up.map(r=>r.id),...del],op.n);setQ(getQ().filter(o=>o.n!==op.n));sent++}}
+  catch(e){if(!isNetErr(e))throw e}
   finally{flushing=false}
-  if(sent){S.offline=false;toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline');draw()}}
+  const left=getQ().length;S.held=fail?left:0;if(sent)S.offline=false;if(S.phase!=='app')return;if(sent||fail)draw();
+  if(fail){toast(left===1?'1 modifica non inviata: resta sul telefono':left+' modifiche non inviate: restano sul telefono');if(authFail(fail))route()}
+  else if(sent)toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline')}
 window.addEventListener('pagehide',()=>document.body.classList.add('cloak'));window.addEventListener('pageshow',()=>document.body.classList.remove('cloak'));
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
 
