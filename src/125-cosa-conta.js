@@ -4,7 +4,7 @@
 const EVE_H=20; /* da quest'ora la Home guarda a domani */
 const dayPhase=()=>{const h=new Date().getHours();return h>=EVE_H?'sera':h<13?'mattina':'giorno'};
 /* segnale del cervello → controllo: la prima parte della sua chiave dice da quale regola nasce */
-const BRAIN_C={ov:'sovrapp',late:'ritardo',eod:'oggi',busy:'domani',spend:'spesa',dlm:'scad',maint:'manut',fit:'allen',rdy:'allen',rt:'allen',duo:'inglese'};
+const BRAIN_C={wait:'attese',ov:'sovrapp',late:'ritardo',eod:'oggi',busy:'domani',spend:'spesa',dlm:'scad',maint:'manut',fit:'allen',rdy:'allen',rt:'allen',duo:'inglese'};
 const brainC=x=>BRAIN_C[x.key.split(':')[0]]||'';
 const spentOn=d=>(S.byM[d.slice(0,7)]||[]).reduce((s,x)=>s+(x.date===d&&x.type==='exp'&&!isGiro(x)?x.amount:0),0);
 /* attività di oggi ancora aperta, se prima del prossimo impegno c'è almeno un'ora */
@@ -24,10 +24,11 @@ const CHECKS={
   ['scad','Scadenze','Nessuna nei prossimi 7 giorni. Quelle di casa sono in Casa.'],
   ['tetti','Tetti di spesa',totBudget()?'Tutti sotto l\'80%.':null,'Imposta un tetto nel Piano e ti avviso prima.'],
   ['spesa','Spese della settimana',S.tx.size?'Nessuna categoria molto sopra il solito.':null,'Servono alcune settimane di movimenti.']],
- ag:()=>{const t=todayStr(),n=openTasks().filter(x=>x.due===t).length,d=dayEvents(addDays(t,1)).length;
+ ag:()=>{const t=todayStr(),n=openTasks().filter(x=>x.due===t).length,d=dayEvents(addDays(t,1)).length,nw=waitsOpen().length;
   return [['sovrapp','Sovrapposizioni','Nessuna nei prossimi 7 giorni.'],['ritardo','Attività in ritardo','Nessuna.'],
    ['oggi','Attività di oggi',n?`${n} ${plur(n,'ancora aperta','ancora aperte')}.`:'Nessuna aperta.'],
    ['domani','Domani',d?`${d} ${plur(d,'impegno','impegni')}, giornata gestibile.`:'Nessun impegno.'],
+   ['attese','Cose che aspetti',nw?`${nw}, ancora nei tempi.`:'Nessuna.'],
    ['calend','Calendario dell\'iPhone','Niente da riportare.']]},
  casa:()=>[['bollette','Bollette e pagamenti','Niente da pagare entro 5 giorni.'],
   ['manut','Manutenzioni',itemsOf('maint').some(m=>m.last)?'Nessuna entro 7 giorni.':null,'Segna l\'ultima volta di ogni manutenzione in Casa, Interventi.'],

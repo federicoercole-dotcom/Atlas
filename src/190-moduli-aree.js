@@ -19,6 +19,13 @@ const AF={
    async save(F){const title=v('f1').trim();if(!title){toast('Scrivi cosa fare');return}
      const o={...(getItem(F.id)||{_k:'task',id:nid(),done:false,created:Date.now()}),title,due:v('f2'),prio:Number(v('f3'))||0,area:v('f4'),note:v('f5').trim()};
      closeSheet();if(await saveItems([o])){if(o.due)calOffer('task-'+o.id,F.id?'Attività aggiornata':'Attività aggiunta · entro '+shortDate(o.due));else toast(F.id?'Attività aggiornata':'Attività aggiunta')}}},
+ wait:{title:x=>x.id?'Cosa che aspetti':'Tengo d\'occhio',html:x=>fld('f1','Cosa aspetti',`value="${esc(x.title||'')}" maxlength="80" placeholder="es. Rimborso del biglietto"`)
+   +`<div class="grid2">${fld('f2','Da chi (facoltativo)',`value="${esc(x.who||'')}" maxlength="40"`)}${fld('f3','Entro il',`type="date" value="${x.due||addDays(todayStr(),7)}"`)}</div>`
+   +'<p class="note" style="margin:-4px 0 10px">Se quel giorno passa e non è arrivato, te ne riparlo la mattina dopo.</p>'+fld('f4','Note',`value="${esc(x.note||'')}" maxlength="200"`),
+   pre:p=>({title:p.title||'',due:p.due||''}),
+   async save(F){const title=v('f1').trim(),due=v('f3');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(due)){toast('Servono cosa aspetti e una data');return}
+     const o={...(getItem(F.id)||{_k:'wait',id:nid(),since:todayStr(),done:false,created:Date.now()}),title,who:v('f2').trim(),due,note:v('f4').trim()};
+     closeSheet();if(await saveItems([o]))toast(o.done?'Salvata':'Lo tengo d\'occhio fino a '+dayName(due))}},
  maint:{title:x=>x.id?'Manutenzione':'Nuova manutenzione',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="60"`)
    +`<div class="grid2">${fld('f2','Ogni quanti mesi',`inputmode="numeric" value="${x.every||12}"`)}${fld('f3','Ultima volta',`type="date" value="${x.last||''}" max="${todayStr()}"`)}</div>`
    +fld('f4','Note (ditta, telefono, costo indicativo…)',`value="${esc(x.note||'')}" maxlength="200"`)+(x.tip?`<p class="note">${esc(x.tip)}</p>`:'')
@@ -94,8 +101,8 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
-function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
+const AREA_ACTS=new Set(['wdone','waitall','vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
+function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;if(parseWait(raw)){el.value='';el.blur();routeText(raw);return}const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
   /* agDay nullo = oggi: così a mezzanotte la giornata avanza da sola */
@@ -104,6 +111,8 @@ async function areaAct(act,val,el){
   if(act==='agym'){S.agYm=val;S.agDay=val===curYm()?null:val+'-01';draw();return true}
   if(act==='agdone'){S.agDone=!!val;draw();return true}
   if(act==='tdone'){const t=getItem(val);if(!t)return true;const l=taskClose(t),old=[t,...l.slice(1).map(x=>getItem(x.id))];el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems(l).then(ok=>{if(ok&&l[0].done)toast('Fatta: '+t.title+(l[1]?' · prossima '+shortDate(maintNext(l[1])):''),()=>saveItems(old))}),l[0].done?260:0);return true}
+  if(act==='wdone'){await waitToggle(val);return true}
+  if(act==='waitall'){S.waitOpen=!S.waitOpen;draw();return true}
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}

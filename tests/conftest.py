@@ -15,7 +15,7 @@ PASS = 'gatto lampada ottobre fiume'
 HOOKS = ('parseIcs,evToIcs,duoCheck,duoItems,TGEN,tScale,tTriad,tSev,tN,tD,tList,teoQuestions,teoRec,duoSession,duoFinish,fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
          'trueAvailable,spendToday,spendParts,calEntries,billsOpen,casaPay,parseBill,utilCost,casaCosts,casaAgenda,AREA_SAY,'
          'fitP,curEx,fitCycle,nutTargets,nutState,dayLog,readiness,parseHealth,creBrief,creData,shortDate,eur0,eur,syncDelta,lockNow,runCards,balanceOf,ccInfo,briefing,'
-         'saveItems,pushSeal,pushAuth,pushMsg,unb64u,b64u,pushList,pushKeys,pushPlan,pushSet,'
+         'saveItems,pushSeal,pushAuth,pushMsg,unb64u,b64u,pushList,pushKeys,pushPlan,pushSet,parseWait,handleSay,'
          'duoRec,eduRec,stepsGoal,fitNextLetter,fitSession,coachNotes')
 CT = {'js': 'application/javascript', 'css': 'text/css', 'svg': 'image/svg+xml', 'png': 'image/png',
       'woff2': 'font/woff2', 'json': 'application/json', 'webmanifest': 'application/manifest+json'}

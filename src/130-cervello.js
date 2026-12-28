@@ -16,6 +16,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   for(const k of ot.filter(x=>x.due&&x.due<t).sort((a,b)=>(b.prio||0)-(a.prio||0)||a.due.localeCompare(b.due)).slice(0,3)){const nd=freeDay(t,1),late=-daysTo(k.due);
     out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
       acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
+  /* 16. cose attese dagli altri e non arrivate in tempo */
+  for(const w of waitsOpen().filter(w=>w.due<t).slice(0,3))out.push({key:'wait:'+w.id+':'+w.due,area:'ag',ic:'eye',tone:'warn',p:1,t:`Aspetti ancora «${w.title}»`,s:`${w.who?w.who+', ':''}${waitDays(w)}. Doveva arrivare entro ${shortDate(w.due)}.`,
+    acts:[['Arrivato',{do:'wdone',id:w.id}],['Sollecita oggi',{do:'wnudge',id:w.id}],['Altri 7 giorni',{do:'wmore',id:w.id,days:7}]]});
   /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
   for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(maintTask(m.id))continue;const sat=nextSat(addDays(t,-1));
     out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
@@ -68,6 +71,9 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems(taskClose(k));toast('Fatta');return}
   if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
+  if(a.do==='wdone'){await waitToggle(a.id);return}
+  if(a.do==='wnudge'){await waitNudge(a.id);return}
+  if(a.do==='wmore'){await waitMore(a.id,a.days);return}
   if(a.do==='openev'){openForm('ev',a.id);return}
   if(a.do==='agday'){go('agenda',{day:a.date});return}
   if(a.do==='go'){go(a.view);return}

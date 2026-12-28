@@ -84,6 +84,7 @@ function pushList(now=Date.now()){const P=pushPref(),t=todayStr(),out=[],dues=pu
       if(so.length)l.push(plur(so.length,'1 scadenza tra 3 giorni',so.length+' scadenze tra 3 giorni')+names(so.map(x=>x.n)));
       /* un'attività in ritardo si ricorda il giorno dopo, poi solo insieme ad altro: non ogni mattina */
       if(late.length&&(l.length||late.some(x=>x.due===addDays(d,-1))))l.push(plur(late.length,'1 attività in ritardo',late.length+' attività in ritardo'));
+      const wt=waitsOpen().filter(x=>x.due===addDays(d,-1));if(wt.length)l.push(plur(wt.length,'1 cosa che aspetti non è arrivata',wt.length+' cose che aspetti non sono arrivate')+names(wt.map(x=>x.title)));
       if(l.length)add(atMs(d,P.am),14400,'La tua giornata',l.join(P.names?'\n':', ')+(P.names?'':'.'))}
     if(P.pm){const tm=addDays(d,1),e2=dayEvents(tm),td=dues.filter(x=>x.d===tm),op=ot.filter(x=>x.due===d),f=e2.find(e=>e.time),l=[];
       if(e2.length)l.push(`Domani ${plur(e2.length,'1 impegno',e2.length+' impegni')}${f?(e2.length>1?', il primo':'')+' alle '+f.time:''}${names(e2.map(e=>e.title))}.`);
