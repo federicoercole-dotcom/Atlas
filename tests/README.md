@@ -28,6 +28,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | File | Cosa protegge |
 |---|---|
 | `test_core.py` | tutte le schermate si aprono; la barra capisce date e ore; **sul server arriva solo testo cifrato**; i dati tornano identici dopo blocco e sblocco; il backup è cifrato e ripristina; la carta di credito non duplica i movimenti |
+| `test_sicurezza.py` | pagina e memoria pulite dopo blocco e uscita, coda offline che non perde né sovrascrive modifiche, frasi deboli rifiutate, indirizzi strani |
 | `test_faceid.py` | sblocco con Face ID (autenticatore virtuale), import da Apple Pay tramite appunti |
 | `test_intents.py` | ogni domanda alla barra ha una risposta; le proposte del cervello sono valide e non duplicate |
 | `test_avvisi.py` | cifratura degli avvisi identica all'esempio dello standard, firma valida, nessun testo in chiaro verso il server, errori spiegati, il service worker mostra sempre l'avviso; quali avvisi veri partono e a che ora, coda rifatta a ogni modifica e svuotata quando si disattiva |

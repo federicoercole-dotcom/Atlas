@@ -7,6 +7,7 @@ function Q(table){let rows=null,filters=[],op='select',payload=null,opts={},sing
   then(res,rej){return Promise.resolve(run()).then(res,rej)}};
  function key(t,r){return t==='vault_keys'?r.user_id:t==='vault'?r.user_id+'|'+r.id:t==='settings'?r.user_id:t==='transactions'?r.user_id+r.id:r.user_id+r.rec_id+r.ym}
  function run(){if(window.__offline)return {data:null,error:{message:'TypeError: Failed to fetch'}};if(aal!=='aal2')return op==='select'?{data:single?null:[],error:null}:{error:{code:'42501',message:'rls'}};
+  const no=window.__rifiuta&&op!=='select'&&window.__rifiuta(table,op,payload);if(no)return {data:null,error:no}; /* il server risponde con un errore */
   if((table==='vault'||table==='vault_keys')&&window.__noVault)return {data:null,error:{code:'PGRST205',message:'Could not find the table'}};const T=db[table]=db[table]||[];
   if(op==='insert'||op==='upsert'){const arr=Array.isArray(payload)?payload:[payload];for(const p of arr){const r={created_at:new Date().toISOString(),updated_at:new Date().toISOString(),...p};const i=T.findIndex(x=>key(table,x)===key(table,r));
      if(i>=0){if(op==='insert')return {error:{code:'23505',message:'dup'}};if(opts.ignoreDuplicates)continue;T[i]={...T[i],...r,created_at:p.created_at||T[i].created_at}}else T.push(r)}save();return {error:null}}

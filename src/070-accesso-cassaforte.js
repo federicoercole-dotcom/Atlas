@@ -68,7 +68,12 @@ async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pa
 async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
   try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
   catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
-function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.pushSig='';if(S.push)S.push={on:S.push.on};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+/* blocco e uscita: via i dati in chiaro dalla memoria e dalla pagina, compreso ciò che si mostra una volta sola.
+   Al blocco restano le cose a metà (allenamento, esercizio, pagamenti ancora da registrare); all'uscita (all) spariscono anche quelle */
+function wipePlain(all){closeSheet();const T=document.getElementById('toast'),B=document.getElementById('tact');T.classList.remove('open');document.getElementById('tmsg').textContent='';B.hidden=true;B.onclick=null;
+  clearTimeout(snapT);Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.memo={};S.rowMap=null;S.newCode=null;S.liveSig=null;S.held=0;S.pushSig='';if(S.push)S.push={on:S.push.on};
+  if(all)for(const k of ['ans','payQ','wk','duo','duoEnd','ana','les','teo','chk','mf','drill','prac','enroll','push'])S[k]=null}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;wipePlain();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}
@@ -103,7 +108,7 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
       try{await Vault.unlock(S.keys,p)}catch(e){S.fails=(S.fails||0)+1;if(S.fails>=5){await logout('local','Troppi tentativi: accedi di nuovo.');return}throw new Error('Frase non corretta.')}
       await afterUnlock();return}
     if(id==='fSetup'||id==='fRec'){const p=document.getElementById('vpass').value,p2=document.getElementById('vpass2').value;
-      if(!Vault.passOk(p))throw new Error('Almeno 14 caratteri (meglio 4-5 parole).');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
+      if(!Vault.passOk(p))throw new Error('Troppo debole: almeno 14 caratteri vari, meglio 4-5 parole a caso.');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
       if(id==='fSetup'){const {keys,code}=await Vault.create(p);const {error}=await sb.from('vault_keys').insert({user_id:S.uid,...keys});
         if(error){Vault.lock();if(error.code==='23505'){S.keys=await fetchKeys();S.phase='unlock';throw new Error('La cassaforte esiste già (creata da un altro dispositivo): usa quella frase.')}throw error}
         S.keys=keys;storeKeys(keys);S.newCode=code;S.phase='vaultcode';draw();return}

@@ -125,6 +125,7 @@ async function loadOnline(){
   if(!st){S.settings=normSettings(clone(DEF));const row=await sealRow(S.settings,'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id',ignoreDuplicates:true});if(error)throw error;
     const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
   else{S.settings=normSettings(st.data);S.settingsAt=st.updated_at}
+  await overlayQ();
   let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
   await runRecurring();await runCards();snapshotNetWorth()}
 async function ensureMonth(){}
@@ -138,7 +139,7 @@ async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
     for(const r of data){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){S.settings=normSettings(o);S.settingsAt=r.updated_at}else{const old=S.rowMap.get(r.id);if(old&&old.lid!==o.id){if(old.k==='tx')S.tx.delete(old.lid);else S.items.delete(old.lid)}putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}changed=true}catch(e){}}}
   if(changed){reindex();await runRecurring();await runCards()}return changed}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
-  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
+  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
   s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
   if(!s.cats.some(c=>c.extra))s.cats.push({id:'mensilita',name:'Tredicesima / 14ª',type:'inc',budget:0,color:'#b9895f',extra:true});
   return s}
@@ -166,6 +167,7 @@ async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealR
   if(S.offline||navigator.onLine===false){enqueue({up:rows,del});return 'queued'}
   if(rows.length){const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error){if(isNetErr(error)){enqueue({up:rows,del});return 'queued'}throw error}}
   if(del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({up:[],del});return 'queued'}throw error}}
+  dropQ([...rows.map(r=>r.id),...del]);
   if(S.rowMap){rows.forEach((r,i)=>S.rowMap.set(r.id,{at:r.updated_at,lid:up[i].id,k:up[i]._k}));del.forEach(id=>S.rowMap.delete(id))}
   return 'ok'}
 /* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
@@ -195,20 +197,35 @@ async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app
   try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
 async function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');if(!j||j.uid!==S.uid||!Vault.ready())return null;return await Vault.open('local-snapshot',j.iv,j.ct)}catch(e){return null}}
-async function applySnapQ(j){applySnap(j);for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}}reindex()}
+async function applySnapQ(j){applySnap(j);await overlayQ();reindex()}
+/* le modifiche in attesa si vedono anche se il server non le ha ancora */
+async function overlayQ(){for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}
+  for(const id of op.del||[]){const m=S.rowMap&&S.rowMap.get(id);if(m){if(m.k==='tx')S.tx.delete(m.lid);else S.items.delete(m.lid)}}}}
 function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;S.rowMap=j.rowMap?new Map(j.rowMap):null;reindex()}
 function clearSnap(){try{localStorage.removeItem(SNAP)}catch(e){}}
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QK)||'[]').filter(o=>o.uid===S.uid)}catch(e){return []}};
-const setQ=q=>{try{localStorage.setItem(QK,JSON.stringify(q))}catch(e){}};
-function enqueue(op){const q=getQ();q.push({...op,uid:S.uid,at:Date.now()});setQ(q);saveSnap()}
+const setQ=q=>{let o=[];try{o=JSON.parse(localStorage.getItem(QK)||'[]').filter(x=>x.uid!==S.uid)}catch(e){}localStorage.setItem(QK,JSON.stringify([...o,...q]))}; /* le modifiche di un altro account non si toccano */
+/* se la memoria del telefono è piena l'errore arriva a chi salva: mai dire «salvato» quando non lo è */
+function enqueue(op){setQ([...getQ(),{...op,n:nid(),uid:S.uid,at:Date.now()}]);saveSnap()}
+/* ciò che il server ha appena accettato supera le modifiche più vecchie della stessa voce ancora in coda (tutta, o solo prima dell'operazione n) */
+function dropQ(ids,n){const q=getQ(),has=new Set(ids),end=n?q.findIndex(o=>o.n===n):q.length;if(!q.length||!ids.length)return;
+  setQ(q.map((o,i)=>i>=end?o:{...o,up:(o.up||[]).filter(r=>!has.has(r.id)),del:(o.del||[]).filter(x=>!has.has(x))}).filter(o=>o.n===n&&n||o.up?.length||o.del?.length))}
+const authFail=e=>!!e&&(['42501','PGRST301','PGRST303'].includes(e.code)||/JWT/i.test(e.message||''));
 let flushing=false;
-async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return;const q=getQ();if(!q.length)return;flushing=true;let sent=0;
-  try{while(q.length){const op=q[0];
-      if(op.up&&op.up.length){const {error}=await sb.from('vault').upsert(op.up,{onConflict:'user_id,id'});if(error){if(isNetErr(error))break;console.warn(error);toast('Un dato salvato offline è stato rifiutato dal server')}}
-      if(op.del&&op.del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',op.del);if(error&&isNetErr(error))break}
-      q.shift();setQ(q);sent++}}
+/* si toglie dalla coda solo ciò che il server ha accettato. Accesso scaduto o errore del server: ci si ferma, resta tutto e si riprova.
+   Un dato che il database non accetta (codici 22 e 23) resta in coda, ma non blocca gli altri */
+async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false||!getQ().length)return;flushing=true;let sent=0,fail=null;const skip=new Set();
+  try{setQ(getQ().map(o=>o.n?o:{...o,n:nid()}));
+    for(let op;(op=getQ().find(o=>!skip.has(o.n)));){let error=null;const up=op.up||[],del=op.del||[];
+      if(up.length)({error}=await sb.from('vault').upsert(up,{onConflict:'user_id,id'}));
+      if(!error&&del.length)({error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del));
+      if(error){if(isNetErr(error)){break}fail=error;console.warn('coda',error);if(/^2[23]/.test(error.code||'')){skip.add(op.n);continue}break}
+      dropQ([...up.map(r=>r.id),...del],op.n);setQ(getQ().filter(o=>o.n!==op.n));sent++}}
+  catch(e){if(!isNetErr(e))throw e}
   finally{flushing=false}
-  if(sent){S.offline=false;toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline');draw()}}
+  const left=getQ().length;S.held=fail?left:0;if(sent)S.offline=false;if(S.phase!=='app')return;if(sent||fail)draw();
+  if(fail){toast(left===1?'1 modifica non inviata: resta sul telefono':left+' modifiche non inviate: restano sul telefono');if(authFail(fail))route()}
+  else if(sent)toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline')}
 window.addEventListener('pagehide',()=>document.body.classList.add('cloak'));window.addEventListener('pageshow',()=>document.body.classList.remove('cloak'));
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
 
@@ -610,7 +627,12 @@ async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pa
 async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
   try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
   catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
-function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.pushSig='';if(S.push)S.push={on:S.push.on};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+/* blocco e uscita: via i dati in chiaro dalla memoria e dalla pagina, compreso ciò che si mostra una volta sola.
+   Al blocco restano le cose a metà (allenamento, esercizio, pagamenti ancora da registrare); all'uscita (all) spariscono anche quelle */
+function wipePlain(all){closeSheet();const T=document.getElementById('toast'),B=document.getElementById('tact');T.classList.remove('open');document.getElementById('tmsg').textContent='';B.hidden=true;B.onclick=null;
+  clearTimeout(snapT);Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.memo={};S.rowMap=null;S.newCode=null;S.liveSig=null;S.held=0;S.pushSig='';if(S.push)S.push={on:S.push.on};
+  if(all)for(const k of ['ans','payQ','wk','duo','duoEnd','ana','les','teo','chk','mf','drill','prac','enroll','push'])S[k]=null}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;wipePlain();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}
@@ -645,7 +667,7 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
       try{await Vault.unlock(S.keys,p)}catch(e){S.fails=(S.fails||0)+1;if(S.fails>=5){await logout('local','Troppi tentativi: accedi di nuovo.');return}throw new Error('Frase non corretta.')}
       await afterUnlock();return}
     if(id==='fSetup'||id==='fRec'){const p=document.getElementById('vpass').value,p2=document.getElementById('vpass2').value;
-      if(!Vault.passOk(p))throw new Error('Almeno 14 caratteri (meglio 4-5 parole).');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
+      if(!Vault.passOk(p))throw new Error('Troppo debole: almeno 14 caratteri vari, meglio 4-5 parole a caso.');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
       if(id==='fSetup'){const {keys,code}=await Vault.create(p);const {error}=await sb.from('vault_keys').insert({user_id:S.uid,...keys});
         if(error){Vault.lock();if(error.code==='23505'){S.keys=await fetchKeys();S.phase='unlock';throw new Error('La cassaforte esiste già (creata da un altro dispositivo): usa quella frase.')}throw error}
         S.keys=keys;storeKeys(keys);S.newCode=code;S.phase='vaultcode';draw();return}
@@ -742,7 +764,7 @@ function balancesBody(){const B=balances();const isCur=S.ym===curYm();
 function ccLine(a){const c=ccInfo(a);if(!c)return kindOf(a)==='credito'&&!a.payFrom?' · <b>collega il conto di addebito</b>':'';
   return (c.closed?` · <b>${eur(c.closed.amount)}</b> il ${esc(shortDate(c.closed.debit))}`:'')+(c.running?` · in corso ${eur(c.running)} (addebito ${esc(shortDate(c.runDebit))})`:'')}
 function ccBar(a){const c=ccInfo(a);if(!c||!c.limit)return '';const p=Math.min(100,Math.round(c.used/c.limit*100));return `<div class="ccbar ${p>=90?'over':p>=75?'warn':''}" aria-label="Plafond usato ${p}%"><i style="width:${p}%"></i><span>Plafond ${eur0(c.used)} di ${eur0(c.limit)}</span></div>`}
-const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:'';
+const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:S.held?`<div class="alert"><span><b>${S.held===1?'1 modifica non è':S.held+' modifiche non sono'} ancora sul server</b>: ${S.held===1?'è salvata':'sono salvate'} su questo telefono. Atlas riprova da solo a ogni apertura.</span></div>`:'';
 function barCls(sp,b){const p=b?sp/b:0;return b&&p>=1?'over':b&&p>=.8?'warn':''}
 function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   if(!parts.length)return '<p class="empty">Nessuna uscita in questo mese.</p>';
@@ -1422,13 +1444,13 @@ cute(){const us=itemsOf('util'),P=pagParts();
   const st=(l,x,em)=>x?`<div><span>${l}</span><b class="num">${x}</b>${em?`<em>${em}</em>`:''}</div>`:'';
   const bars=(l,lbl,h,tip,d)=>l.length>1?`<p class="grp-l">${lbl}</p><div class="ubars" aria-label="${lbl}">${l.map(x=>`<span title="${tip(x)}"><i style="height:${Math.max(6,h(x))}%"></i><em>${esc(shortDate(d(x)).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:'';
   const card=u=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro,unit=u.unit||k[2],C=utilCost(u),per=s2.per||[],mx=Math.max(...per.map(p=>p.day),0)||1,ce=u.contractEnd?daysTo(u.contractEnd):null,tb=billsOf(u.id).slice(-6),bmx=Math.max(...tb.map(b=>b.amount),1),old=unit&&(!s2.last||daysTo(s2.last.d)<-30),open=billsOf(u.id).some(b=>!b.paid);
-    const stats=[st('Prossima stimata',C.n?'~'+eur0(C.next):'',C.nextDue&&!open?'verso '+esc(shortDate(C.nextDue)):''),st('Costo per '+esc(unit),unit&&C.unit?eur3(C.unit):''),st('Consumo al mese',unit&&s2.month!==undefined?fmtQ(s2.month,0)+' '+unit:''),st('Rispetto a prima',unit&&s2.trend!=null?(s2.trend>0?'+':'')+s2.trend+'%':'')].join('');
+    const stats=[st('Prossima stimata',C.n?'~'+eur0(C.next):'',C.nextDue&&!open?'verso '+esc(shortDate(C.nextDue)):''),st('Costo per '+esc(unit),unit&&C.unit?eur3(C.unit):''),st('Consumo al mese',unit&&s2.month!==undefined?fmtQ(s2.month,0)+' '+esc(unit):''),st('Rispetto a prima',unit&&s2.trend!=null?(s2.trend>0?'+':'')+s2.trend+'%':'')].join('');
     return fold('ut-'+u.id,`${esc(u.name)} <small>${ce!==null&&ce<=60?(ce<0?'offerta scaduta':'offerta in scadenza'):C.n?eur0(C.monthly)+' al mese':old?'da leggere':'nessuna bolletta'}</small>`,
       `<p class="note" style="margin:0 0 10px">${u.provider?esc(u.provider)+' · ':''}${({1:'ogni mese',2:'ogni 2 mesi',3:'ogni 3 mesi',6:'ogni 6 mesi',12:'una volta l\'anno'})[C.cyc]||'ogni '+C.cyc+' mesi'} · ${u.pay==='rid'?'addebito automatico':'pagamento manuale'}</p>
       ${ce!==null?`<p class="note" style="margin:0 0 10px">${ce<0?'<b>Offerta scaduta.</b> ':ce<=60?`<b>L'offerta scade ${inDays(ce)}.</b> `:'Offerta valida fino al '+esc(shortDate(u.contractEnd))+'. '}${ce<=60&&['luce','gas'].includes(u.kind)?'<a href="https://www.ilportaleofferte.it" target="_blank" rel="noopener noreferrer">Confronta le tariffe sul Portale Offerte</a>, il sito pubblico di ARERA.':''}</p>`:''}
       ${stats?`<div class="ustats two">${stats}</div>`:''}
-      ${bars(tb,'Ultime bollette',b=>Math.round(b.amount/bmx*100),b=>eur(b.amount),b=>b.due)}${bars(unit?per:[],'Consumo al giorno',p=>Math.round(p.day/mx*100),p=>fmtQ(p.day,2)+' '+unit+'/giorno',p=>p.d)}
-      ${unit?`<p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${unit}</b> · ${esc(shortDate(s2.last.d))}${old?' · <b>è ora di rifarla</b>':''}`:'Con due letture del contatore calcolo i consumi.'}</p>`:''}
+      ${bars(tb,'Ultime bollette',b=>Math.round(b.amount/bmx*100),b=>eur(b.amount),b=>b.due)}${bars(unit?per:[],'Consumo al giorno',p=>Math.round(p.day/mx*100),p=>fmtQ(p.day,2)+' '+esc(unit)+'/giorno',p=>p.d)}
+      ${unit?`<p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${esc(unit)}</b> · ${esc(shortDate(s2.last.d))}${old?' · <b>è ora di rifarla</b>':''}`:'Con due letture del contatore calcolo i consumi.'}</p>`:''}
       <div class="btns" style="margin-top:12px">${unit?`<button class="btn sm${old?' pri':''}" data-act="reading" data-v="${u.id}">+ Lettura</button>`:''}<button class="btn sm" data-act="form" data-k="bill" data-v="${u.id}">+ Bolletta</button>${(u.readings||[]).length?`<button class="btn sm" data-act="form" data-k="readings" data-id="${u.id}">Letture</button>`:''}<button class="btn sm" data-act="form" data-k="util" data-id="${u.id}">Modifica</button></div>`)};
   return `${P.open}${us.map(card).join('')||'<section class="panel"><p style="margin:0">Aggiungi luce, gas, acqua e internet: vedi quanto spendi, quando pagare e quanto consumi.</p></section>'}
    <div class="btns" style="margin-bottom:12px"><button class="btn${us.length?'':' pri'}" data-act="form" data-k="util">+ Utenza</button></div>
@@ -1805,7 +1827,7 @@ xsic(){const C=secState(),logs=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.a
 const CLIP_TEST='ATLAS|12,50|Bar Centrale|Carta';
 /* controlli di sicurezza: quelli segnati a mano più il backup cifrato, che Atlas verifica da solo */
 function secState(){const c=S.settings.secChecks||{},lb=ls.get('lastBackup');
-  const all=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva (verificata)'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']].map(([k,t])=>({k,t,on:!!c[k]}));
+  const all=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']].map(([k,t])=>({k,t,on:!!c[k]}));
   all.push({k:'backup',auto:true,t:'Backup cifrato negli ultimi 35 giorni',on:!!lb&&lb>=addDays(todayStr(),-35)});return {all,ok:all.filter(x=>x.on).length}}
 /* ---------- Movimenti (V13): una lista unica con filtri ----------
    Ogni segnalazione di Atlas apre questa scheda già filtrata con openMov({...}); il filtro resta visibile con «Togli».
@@ -2041,7 +2063,7 @@ function calendarHtml(st){const ym=S.ym,D=dim(ym),first=(new Date(ym+'-01T12:00:
 
 /* scadenze + calendario del telefono (.ics) */
 function icsDate(d){return d.replace(/-/g,'')}
-function icsEsc(s){return String(s||'').replace(/[\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n')}
+function icsEsc(s){return String(s||'').replace(/[\\;,]/g,m=>'\\'+m).replace(/\r\n?|\n/g,'\\n')}
 function icsDownload(name,events,quiet){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,...(e.triggers||[e.trigger||'PT0M']).flatMap(tr=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+tr,'END:VALARM']),'END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);if(!quiet)toast('Apri il file e scegli "Aggiungi al calendario"')}
@@ -2254,7 +2276,8 @@ function quickHtml(){const q=E.ql=quickList(E.accSel?E.acc:null),A=S.settings.ac
   return `<div class="quick"><span class="note" style="margin:0">Un tocco e registri${A.length>1?', pagando con:':':'}</span>${A.length>1?`<div class="chips scroll" id="qaccs">${acc('','Abituale')}${A.map(a=>acc(a.id,a.name)).join('')}</div>`:''}
    ${q.map((x,i)=>`<button class="qk" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(x.t.cat).color}"></span><span class="qt"><span>${esc(quickName(x.t))}</span><small>${esc(accName(x.acc))}</small></span><b class="num">${eur(x.t.amount)}</b></button>`).join('')}</div>`}
 function quickSave(x){if(!x)return;const q=x.t,t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:x.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+quickName(t)+' · '+accName(t.acc),()=>saveRows([],[t]))})}
-function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
+/* un foglio chiuso non resta nella pagina: può contenere importi, frasi o codici */
+function closeSheet(){sheet.innerHTML='';S.bioPending=null;S.newToken=null;sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};
@@ -2355,7 +2378,7 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     closeSheet();return}
   if(k==='opph'){const m=parseHours(v('f1'));if(isNaN(m)||m>24*60){toast('Ore non valide: usa es. 1,5 o 1:30');return}const d=v('f2')||todayStr(),n=v('f3').trim();
     mutateSettings(st=>{const o=st.opps.find(x=>x.id===id);(o.hours=o.hours||[]).push({d,m,n})});closeSheet();toast('Registrate '+fmtH(m));return}
-  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Almeno 14 caratteri');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
+  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Troppo debole: meglio 4-5 parole a caso');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
     let nk;try{nk=await Vault.rewrap(S.keys,'pass',o,n1)}catch(e){toast('Frase attuale non corretta');return}
     const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'frase');return}
     S.keys=nk;storeKeys(nk);closeSheet();ls.set('atlas.lastPass',todayStr());logEvent('frase');toast('Frase segreta cambiata');return}
@@ -2364,8 +2387,9 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     if(sv)sv.disabled=true;try{const r=await bioEnable(v('f1'));if(r==='confirm'){document.getElementById('bioconf').innerHTML='<p class="note"><b>Ultimo passo:</b> tocca "Conferma" per verificare Face ID una seconda volta.</p>';if(sv){sv.disabled=false;sv.textContent='Conferma'}return}
       closeSheet();draw();toast('Face ID attivo')}catch(e){if(sv)sv.disabled=false;toast(e.name==='NotAllowedError'?'Face ID annullato':e.name==='InvalidStateError'?'Esiste già una chiave Atlas: riprova':(e.message||'Face ID non disponibile'))}return}
   if(k==='vcode'){const out=document.getElementById('vcodeout');if(out&&out.dataset.done){closeSheet();return}let r;try{r=await Vault.newCode(S.keys,v('f1'))}catch(e){toast('Frase non corretta');return}
+    if(!out.isConnected)return; /* foglio chiuso nel frattempo: il codice nuovo non si potrebbe leggere, resta valido il vecchio */
     const {error}=await sb.from('vault_keys').update({rsalt:r.keys.rsalt,riter:r.keys.riter,rwrapped:r.keys.rwrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'codice');return}
-    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
+    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');if(!out.isConnected){toast('Foglio chiuso prima di mostrare il codice: generane un altro');return}out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
   if(k==='opprate'){const r=parseEur(v('f1'));if(!r||isNaN(r)){toast('Valore non valido');return}mutateSettings(st=>{st.oppRate=r});closeSheet();return}
   if(k==='dl'){const name=v('f1').trim(),date=v('f2'),amount=parseEur(v('f3'))||0,repeat=v('f4')||'none',cat=v('f5')||null;
     if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono nome e data');return}const did=id||nid();
@@ -2422,12 +2446,12 @@ function delForm(){if(AF[F.k])return delAF(F);const {k,id}=F;const s=S.settings;
   mutateSettings(st=>{st[key]=st[key].filter(x=>x.id!==id)});closeSheet();
   toast('Eliminato',()=>mutateSettings(st=>{if(!st[key].some(x=>x.id===id))st[key].splice(idx,0,item)}))}
 async function openFactors(){E=null;F={k:'factors'};sheet.classList.remove('entry');sheet.innerHTML='<p>Carico…</p>';ov.classList.add('open');
-  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');
+  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');if(!F||F.k!=='factors')return;
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Dispositivi 2FA</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    ${fs.map(f=>`<div class="row"><div class="nm"><span>${esc(f.friendly_name||'Dispositivo')}</span></div><div class="vl">${fs.length>1?`<button class="btn sm del" data-e="unenroll" data-v="${f.id}">Rimuovi</button>`:'<small>unico</small>'}</div></div>`).join('')}
    <div id="enr"></div><button class="btn pri" data-e="addfactor">+ Aggiungi dispositivo</button>`}
 async function addFactor(){const box=document.getElementById('enr');const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Dispositivo '+todayStr()+' '+nid().slice(-4)});
-  if(error){toast(authErr(error));return}F.enroll=data.id;
+  if(error){toast(authErr(error));return}if(!F||!box.isConnected)return;F.enroll=data.id;
   box.innerHTML=`<img class="qr" src="${esc(data.totp.qr_code)}" alt="Codice QR"><div class="secret" style="margin:10px 0">${esc(data.totp.secret)}</div>${fld('fcode','Codice a 6 cifre dal nuovo dispositivo','inputmode="numeric" maxlength="6"')}<button class="btn pri" style="margin-top:10px" data-e="verifyfactor">Conferma</button>`}
 
 /* ================= CSV ================= */
@@ -2465,6 +2489,7 @@ let tt=0;function toast(msg,undo,label){const el=document.getElementById('toast'
 
 /* ================= eventi ================= */
 /* conti, ricorrenti e categorie stanno in Altro ma servono a Finanze: aperti da lì, «indietro» riporta lì */
+Object.setPrototypeOf(V,null); /* #toString o #constructor nell'indirizzo non sono schede */
 const FIN_SET=['xconti','xric','xcat'];
 const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-80))};
 /* entrando in Agenda (o uscendone) si riparte da oggi, salvo che si chieda un giorno preciso */
@@ -2594,7 +2619,7 @@ Object.assign(V,AGV,CASAV,{home:homeView});
 /* ================= blocco automatico ================= */
 function lockH(){const v=Number(ls.get('lockH'));return [1,8,24,168].includes(v)?v:24}
 function touch(){ls.set('lastActive',String(Date.now()))}
-async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;S.auth.err=msg||'';S.auth.msg='';closeSheet();draw()}
+async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';S.auth.err=msg||'';S.auth.msg='';draw()}
 async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
   if(last&&Date.now()-last>lockH()*3600e3){const {data:{session}}=await sb.auth.getSession();if(session){await logout('local','Sessione chiusa per inattività: accedi di nuovo.');return true}}
   touch();return false}
@@ -2602,7 +2627,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.28-6';
+const APP_V='2026.12.28-7';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2620,7 +2645,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.service
   navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
-  else if(ev==='SIGNED_OUT'){Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
+  else if(ev==='SIGNED_OUT'){wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';draw()}});}
 /* ===================== CRESCITA: coach fitness e studio =====================
    Tutto sul telefono, nessuna IA esterna: programmi scritti in growth.js, progressione con regole.
    Record cifrati: fitp (profilo coach), wlog (allenamenti), body (peso e misure), daylog (passi, sonno),

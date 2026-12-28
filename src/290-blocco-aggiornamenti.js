@@ -1,7 +1,7 @@
 /* ================= blocco automatico ================= */
 function lockH(){const v=Number(ls.get('lockH'));return [1,8,24,168].includes(v)?v:24}
 function touch(){ls.set('lastActive',String(Date.now()))}
-async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;S.auth.err=msg||'';S.auth.msg='';closeSheet();draw()}
+async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';S.auth.err=msg||'';S.auth.msg='';draw()}
 async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
   if(last&&Date.now()-last>lockH()*3600e3){const {data:{session}}=await sb.auth.getSession();if(session){await logout('local','Sessione chiusa per inattività: accedi di nuovo.');return true}}
   touch();return false}
@@ -9,7 +9,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.28-6';
+const APP_V='2026.12.28-7';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -27,4 +27,4 @@ if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.service
   navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
-  else if(ev==='SIGNED_OUT'){Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
+  else if(ev==='SIGNED_OUT'){wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';draw()}});}

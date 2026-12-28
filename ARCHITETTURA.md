@@ -48,6 +48,8 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 - Tipi principali: `ev` impegno, `task` attività, `tx` movimento, `util` utenza, `bill` bolletta, `maint` manutenzione, `daylog` salute del giorno, `coach` anamnesi, record dei corsi.
 - `S.settings` (cifrato): conti, categorie, ricorrenze, scadenze, preferenze.
 - Copia locale cifrata per l'uso offline; sincronizzazione incrementale (`syncDelta`).
+- Coda delle modifiche offline (`flushQueue`): un'operazione esce dalla coda solo quando il server l'ha accettata. Finché resta, la voce si vede (`overlayQ`) e un avviso lo dice (`S.held`). Una scrittura più recente toglie dalla coda le versioni vecchie della stessa voce (`dropQ`).
+- Blocco e uscita passano da `wipePlain()`: niente dati in chiaro in memoria o nella pagina. Un nuovo campo di `S` con dati personali va aggiunto lì. `closeSheet()` svuota il foglio: leggere i campi prima di chiuderlo.
 
 ## Come è fatto il codice
 
