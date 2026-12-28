@@ -40,6 +40,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_finanze.py` | «Pagata» registra la spesa e chiude la scadenza, i consigli aprono la parte giusta del Piano, «indietro» torna in Finanze, niente consigli ripetuti, confronto fra mesi a parità di giorni, scadenze scadute tolte dal disponibile |
 | `test_agenda.py` | ogni voce una volta sola, pagamenti dalla Giornata, scadute che restano su oggi, manutenzione chiusa dalla sua attività, «Salta solo», ritorno a oggi, file .ics con eccezioni e fine ripetizione |
 | `test_attese.py` | «Tengo d'occhio»: frasi riconosciute nella barra, silenzio fino alla data, una sola volta in Home, sollecito chiuso insieme all'attesa, avviso del mattino, impaginazione |
+| `test_comandi.py` | comandi della barra: frasi riconosciute e no, niente cambia prima del sì, risposte a voce, impegni ripetuti, sovrapposizioni, voci simili, pagamenti, voce cambiata nel frattempo, blocco, impaginazione |
 | `test_layout.py` | a 390 pt e, per margine, a 320 pt, in ogni schermata, filtro e foglio: niente fuori schermo, testo tagliato, sovrapposizioni, etichette che escono dal pulsante |
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_scorciatoie.py` | «Un tocco e registri»: conto visibile, scelta prima del tocco, conto cancellato, impaginazione |
