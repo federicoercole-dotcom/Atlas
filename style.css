@@ -957,3 +957,4 @@ body[data-area=set] .goal .gh{align-items:center}
 @media (max-width:360px){body[data-area=set] .panel>h2,body[data-area=set] .fold>summary h2{flex-wrap:nowrap}body[data-area=set] .panel>h2 small,body[data-area=set] .fold>summary h2 small,body[data-area=set] .panel>h2 .btn{flex:none;width:auto;margin-top:0}}
 /* avvisi */
 .pmsg{margin:12px 0 0;color:var(--ink)}.pmsg.bad{color:var(--bad)}
+.pset .pr{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.pset .pr:last-child{border-bottom:0}.pset .check{flex:1;min-width:0}.pset .check small{display:block;font-size:13px;line-height:1.35}.pset .ptime{flex:none;width:104px;height:44px;border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);padding:0 10px;font-size:16px;line-height:42px}.pset .ptime::-webkit-calendar-picker-indicator{display:none}

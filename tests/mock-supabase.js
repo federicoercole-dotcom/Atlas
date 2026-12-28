@@ -18,7 +18,10 @@ function Q(table){let rows=null,filters=[],op='select',payload=null,opts={},sing
   return {data:single?(out[0]||null):JSON.parse(JSON.stringify(out)),error:null}}
  return api}
 const cbs=[];
-window.supabase={createClient(){return{from:Q,auth:{
+/* 04-avvisi.sql: sostituisce gli avvisi futuri dell'utente */
+async function rpc(name,{p}={}){if(name!=='avvisi_programma'||window.__noAvvisi)return {data:null,error:{code:'PGRST202',message:'Could not find the function'}};if(window.__offline)return {data:null,error:{message:'TypeError: Failed to fetch'}};if(aal!=='aal2')return {data:null,error:{code:'42501',message:'rls'}};
+ window.__piani=(window.__piani||0)+1;const now=new Date().toISOString();db.avvisi_coda=(db.avvisi_coda||[]).filter(r=>r.stato||(p.length&&r.at<=now)).concat(p.filter(x=>x.at>now).map(x=>({...x,user_id:'u1',stato:null})));save();return {data:p.length,error:null}}
+window.supabase={createClient(){return{from:Q,rpc,auth:{
  getSession:async()=>({data:{session}}),onAuthStateChange(cb){cbs.push(cb)},
  signInWithPassword:async({email,password})=>{if(password!=='passwordlunga1')return {error:{message:'Invalid login credentials'}};session={user:{id:'u1',email}};aal='aal1';return {error:null}},
  signUp:async()=>({data:{session:null},error:null}),signOut:async(o)=>{window.__signout=(o&&o.scope)||'global';session=null;cbs.forEach(c=>c('SIGNED_OUT'));return {}},

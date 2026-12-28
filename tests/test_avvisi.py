@@ -1,8 +1,10 @@
 """Avvisi ad app chiusa: cifratura, firma, ciò che arriva al server, messaggi d'errore, service worker."""
+import datetime
 import json
 import os
+from zoneinfo import ZoneInfo
 import pytest
-from conftest import open_app, ROOT
+from conftest import open_app, today, iso, ROOT
 
 # esempio ufficiale: RFC 8291, sezione 5 e appendice A
 RFC = dict(
@@ -56,9 +58,9 @@ def test_firma_valida_e_pronta_in_anticipo(app):
 def test_attiva_e_manda_la_prova(app):
     inviati = pronta(app)
     app.click('[data-act=pushon]', 700)
-    assert app.pg.locator('[data-act=pushtest]').count() == 1
+    assert app.pg.locator('[data-act=pushtest]').count() == 1 and 'attivi' in app.text('.panel h2')
     app.click('[data-act=pushtest]', 700)
-    assert 'Chiudi Atlas adesso' in app.text('.pmsg')
+    assert 'Chiudi Atlas adesso' in app.text('.pout')
     d = json.loads(inviati[0])
     assert sorted(d) == ['endpoint', 'items'] and [x['after'] for x in d['items']] == [0, 30]
     assert len({len(x['body']) for x in d['items']}) == 1       # la lunghezza non rivela il testo
@@ -76,14 +78,14 @@ def test_attiva_e_manda_la_prova(app):
 def test_errori_spiegati(app, stato, corpo, atteso):
     pronta(app, stato, corpo)
     app.click('[data-act=pushon]', 700); app.click('[data-act=pushtest]', 700)
-    assert atteso in app.text('.pmsg.bad')
+    assert atteso in app.text('.pout.bad')
 
 
 @pytest.mark.parametrize('width,height', [(390, 844), (320, 693)])
 def test_impaginazione_e_permesso_negato(browser, width, height):
     app = open_app(browser, width=width, height=height); pronta(app, 200, {'stato': 403, 'motivo': 'VapidPkHashMismatch'})
     assert not app.overflow() + app.overlap()
-    app.click('[data-act=pushon]', 700); app.click('[data-act=pushtest]', 700)
+    app.click('[data-act=pushon]', 1500); app.click('[data-act=pushtest]', 700)
     assert not app.overflow() + app.overlap()
     app.js("__p.perm='denied';__t.draw()")
     assert 'Impostazioni, Notifiche, Atlas' in app.text() and not app.overflow() + app.overlap()
@@ -100,3 +102,105 @@ def test_service_worker_mostra_sempre_qualcosa(browser):
                     open(os.path.join(ROOT, 'sw.js')).read())
     assert r[0] == ['Prova', 'Testo'] and r[1][0] == 'Atlas' and r[2] == ['Già letto', 'ok'] and r[3] == 'https://app.test/#home'
     pg.close()
+
+
+# ---------- avvisi veri: quali, quando, e come arrivano sul server ----------
+def quando(giorni, ora):
+    d = today() + datetime.timedelta(days=giorni)
+    return int(datetime.datetime.combine(d, datetime.time.fromisoformat(ora), ZoneInfo('Europe/Rome')).timestamp() * 1000)
+
+
+def ev(i, giorni, ora='', **k):
+    return {'_k': 'ev', 'id': i, 'title': 'Visita inventata', 'date': iso(giorni), 'time': ora, 'rep': 'none', 'alert': '', 'cat': 'personale', **k}
+
+
+def lista(app, pref=None):
+    if pref is not None:
+        app.js("p=>{__t.S.items.set('pushkeys',{_k:'pushkeys',id:'pushkeys',pref:p})}", pref)
+    return [x for x in app.js('__t.pushList()') if not x.get('end')]
+
+
+def test_avvisi_prima_degli_impegni(app):
+    app.seed([ev('a', 2, '15:00'), ev('b', 3, '10:00', alert='60'), ev('c', 4, '09:00', alert='no'), ev('d', 5, '18:00', alert='1440'), ev('e', 6)])
+    vista = lista(app, {'am': '', 'pm': ''})
+    assert [(x['at'], x['t']) for x in vista] == [(quando(2, '14:30'), 'Tra 30 minuti hai un impegno'), (quando(3, '09:00'), "Tra un'ora hai un impegno"),
+                                                  (quando(4, '18:00'), 'Domani hai un impegno')]
+    assert 'inventata' not in json.dumps(vista)                  # di serie nessun nome sullo schermo bloccato
+    assert lista(app, {'am': '', 'pm': '', 'names': True})[0]['t'] == 'Visita inventata'
+    # già nel calendario dell'iPhone: suona da lì, a meno che poi sia cambiato
+    app.js("()=>{const e=__t.calEntries().find(x=>x.uid==='ev-a');__t.S.items.set('calsync',{_k:'calsync',id:'calsync',m:{'ev-a':e.sig}})}")
+    assert len(lista(app)) == 2
+    app.js("()=>{__t.S.items.get('a').time='16:00'}")
+    assert lista(app)[0]['at'] == quando(2, '15:30')
+
+
+def test_mattina_e_sera_solo_se_serve(app):
+    app.seed([ev('a', 2, '15:00'), ev('b', 2, '09:30'), {'_k': 'task', 'id': 't', 'title': 'Pacco inventato', 'due': iso(2), 'done': False, 'created': 1},
+              {'_k': 'bill', 'id': 'bl', 'name': 'Bolletta inventata', 'amount': 987654, 'due': iso(5), 'paid': ''}])
+    nomi = ' '.join(x['t'] + ' ' + x['b'] for x in lista(app, {'ev': False, 'names': True}))
+    assert 'Bolletta inventata' in nomi and '987' not in nomi and '€' not in nomi   # mai importi, nemmeno con i nomi
+    assert {(x['at'], x['t']): x['b'] for x in lista(app, {'ev': False})} == {
+        (quando(1, '20:30'), 'Prepara domani'): 'Domani 2 impegni, il primo alle 09:30.',
+        (quando(2, '08:00'), 'La tua giornata'): '2 impegni, 1 attività, 1 scadenza tra 3 giorni.',
+        (quando(2, '20:30'), 'Prepara domani'): '1 attività di oggi è ancora aperta.',
+        (quando(3, '08:00'), 'La tua giornata'): '1 attività in ritardo.',
+        (quando(4, '20:30'), 'Prepara domani'): '1 scadenza domani.',
+        (quando(5, '08:00'), 'La tua giornata'): '1 scadenza oggi, 1 attività in ritardo.'}
+
+
+def test_tanti_impegni_restano_nel_limite(app):
+    app.seed([ev(f'x{i}', 1, f'{8 + i // 6:02d}:{i % 6}0', rep='daily') for i in range(12)])
+    vista = app.js('__t.pushList()')
+    assert len(vista) == 61 and vista[-1]['end'] and vista == sorted(vista, key=lambda x: x['at'])
+
+
+def test_programma_cifrato_e_rifatto_a_ogni_modifica(app):
+    pronta(app)
+    app.seed([ev('a', 2, '15:00')])
+    app.click('[data-act=pushon]', 1500)
+    q = app.js('window.__db.avvisi_coda')
+    assert len(q) == len(app.js('__t.pushList()')) and 'Prossimo:' in app.text('.pnext')
+    assert len({len(x['body']) for x in q}) == 1 and len(q[0]['body']) < 5500
+    assert 'impegno' not in json.dumps(q) and 'inventata' not in json.dumps(q)
+    n = app.js('window.__piani')
+    app.js('__t.reindex()'); app.pg.wait_for_timeout(1900)
+    assert app.js('window.__piani') == n                         # niente di nuovo, nessun invio
+    app.pg.uncheck('input[data-push=am]'); app.pg.wait_for_timeout(2300)
+    assert app.js('window.__piani') == n + 1 and app.pg.locator('.ptime').count() == 1
+    app.pg.fill('.ptime', '21:15'); app.js('document.activeElement.blur()'); app.pg.wait_for_timeout(2300)
+    assert app.js('__t.pushKeys().pref.pm') == '21:15' and app.js('window.__piani') == n + 2
+    app.js('__t.lockNow()')                                      # blocco: nessun nome resta in memoria
+    assert app.js("__t.S.push.list===undefined&&__t.S.pushSig===''")
+
+
+def test_disattiva_svuota_la_coda(app):
+    pronta(app); app.seed([ev('a', 2, '15:00')])
+    app.click('[data-act=pushon]', 1500)
+    assert app.js('window.__db.avvisi_coda.length') > 0
+    app.click('[data-act=pushoff]', 700)
+    assert app.js('window.__db.avvisi_coda.length') == 0 and app.js('__t.pushKeys().sub') is None
+    app.js('__t.reindex()'); app.pg.wait_for_timeout(1900)
+    assert app.js('window.__db.avvisi_coda.length') == 0
+
+
+def test_altro_dispositivo_prepara_per_il_telefono(app):
+    pronta(app); app.click('[data-act=pushon]', 1500)
+    # stesso archivio visto da un computer: nessuna iscrizione sua, altra sigla
+    app.js("()=>{localStorage.setItem('pushdev','altro');__p.sub=null;__t.S.push=undefined;__t.draw()}"); app.pg.wait_for_timeout(500)
+    assert 'attivi su' in app.text('.panel h2')
+    n = app.js('window.__piani'); app.seed([ev('z', 3, '11:00')]); app.js('__t.pushPlan()'); app.pg.wait_for_timeout(700)
+    assert app.js('window.__piani') == n + 1
+
+
+def test_iscrizione_della_prova_adottata_allo_sblocco(app):
+    # chi aveva attivato la prova (nessun `sub` salvato) riceve gli avvisi veri senza toccare nulla
+    pronta(app); app.click('[data-act=pushon]', 1500)
+    app.js("()=>{const k=__t.pushKeys();delete k.sub;__t.S.pushSig='';window.__db.avvisi_coda=[];__t.S.push=undefined;__t.draw()}"); app.pg.wait_for_timeout(2500)
+    assert app.js('!!__t.pushKeys().sub') and app.js('window.__db.avvisi_coda.length') > 0
+
+
+def test_script_mancante_e_avviso_non_partito(app):
+    pronta(app); app.js('()=>{window.__noAvvisi=1}'); app.click('[data-act=pushon]', 1500)
+    assert '04-avvisi.sql' in app.text('.pnext.bad')
+    app.js("()=>{window.__noAvvisi=0;window.__db.avvisi_coda=[{at:new Date(Date.now()-36e5).toISOString(),stato:null}];__t.S.push={on:true};__t.draw()}"); app.pg.wait_for_timeout(500)
+    assert 'non è partito' in app.text('.pnext.bad')

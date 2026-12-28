@@ -190,7 +190,7 @@ async function runRecurring(){if(S.offline||navigator.onLine===false)return;cons
 /* ================= offline: copia locale cifrata ================= */
 const SNAP='atlas.snap.v2',QK='atlas.queue.v2',KEYS='atlas.keys.v1';let snapT=0;
 try{localStorage.removeItem('budget.snap.v1')}catch(e){} /* vecchia copia in chiaro */
-function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800)}
+function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800);pushSoon()}
 async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app'&&S.phase!=='loading')return;
   try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
@@ -292,9 +292,10 @@ function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='
    <details class="fold sub" data-fold="sqset"${ls.get('fold.sqset')==='1'?' open':''}><summary>Impostazioni della squadra</summary><div class="btns"><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
    <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></details></section>`}
 
-/* ===================== AVVISI AD APP CHIUSA (prova) =====================
+/* ===================== AVVISI AD APP CHIUSA =====================
    Il telefono scrive l'avviso, lo cifra per se stesso (RFC 8291) e firma il permesso di spedirlo (VAPID).
-   La funzione «avvisi» su Supabase lo consegna ad Apple e basta: non ha chiavi, non può leggerlo né scriverne altri.
+   Gli avvisi dei prossimi giorni aspettano su Supabase in buste chiuse (04-avvisi.sql); all'ora giusta la funzione «avvisi»
+   li consegna ad Apple e basta: non ha chiavi, non può leggerli né scriverne altri.
    La firma si può preparare in anticipo: Apple guarda solo che scada entro un giorno dal momento della spedizione. */
 const b64u=u=>Vault.b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');return Vault.unb64(s+'==='.slice((s.length+3)%4))};
@@ -319,7 +320,15 @@ const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notific
 async function pushSub(){const r=pushOk()&&await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
 /* un'iscrizione vale solo con la chiave con cui è nata */
 const pushMine=(s,k)=>!!(s&&k&&s.options&&s.options.applicationServerKey&&b64u(s.options.applicationServerKey)===k.pub);
-async function pushCheck(){let on=false;try{on=pushMine(await pushSub(),pushKeys())}catch(e){console.warn('avvisi',e)}if(!S.push||S.push.on!==on){S.push={...S.push,on};if(S.view==='xprom')draw()}}
+/* un solo dispositivo riceve gli avvisi (k.sub), ma li prepara qualunque Atlas aperto: un impegno scritto sul computer avvisa il telefono.
+   k.sub: undefined = mai scelto, null = spento */
+const pushDev=()=>{let d=ls.get('pushdev');if(!d)ls.set('pushdev',d=nid());return d};
+const pushTarget=s=>{const j=s.toJSON();return {endpoint:s.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,dev:pushDev(),name:devName().split(' ')[0]}};
+const pushSaveK=o=>saveItems([{...pushKeys(),...o}]);
+async function pushCheck(){let on=false;const k=pushKeys();
+  try{const s=await pushSub(),mine=pushMine(s,k);if(k&&mine&&(k.sub===undefined||k.sub&&k.sub.dev===pushDev()&&k.sub.endpoint!==s.endpoint))await pushSaveK({sub:pushTarget(s)});
+    on=mine&&pushKeys()?.sub?.endpoint===s.endpoint}catch(e){console.warn('avvisi',e)}
+  if(!S.push||S.push.on!==on){S.push={...S.push,on};if(S.view==='xprom')draw()}}
 const pushSay=(msg,bad)=>{S.push={...S.push,msg,bad:!!bad,busy:false};if(S.view==='xprom')draw()};
 async function pushOn(){if(!pushOk()||S.push?.busy)return;
   try{if(await Notification.requestPermission()!=='granted'){draw();return} /* la richiesta deve partire subito dal tocco */
@@ -330,9 +339,71 @@ async function pushOn(){if(!pushOk()||S.push?.busy)return;
     const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(new Error('chiudi e riapri Atlas, poi riprova')),8000))]);
     let s=await reg.pushManager.getSubscription();if(s&&!pushMine(s,k)){await s.unsubscribe();s=null}
     if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64u(k.pub)});
-    S.push={on:true};pushSay('Attivi su questo telefono. Ora manda la prova.')}
+    if(!/^https:\/\/[a-z0-9.-]+\.push\.apple\.com\//.test(s.endpoint)){await s.unsubscribe();pushSay('Gli avvisi funzionano solo sui dispositivi Apple, con Safari o con Atlas nella schermata Home.',true);return}
+    if(!(await pushSaveK({sub:pushTarget(s)}))){pushSay('Non sono riuscito a salvare: riprova.',true);return}
+    S.push={on:true};pushSay('Attivi su questo dispositivo. Ora manda la prova.');pushPlan(true)}
   catch(e){console.warn('avvisi',e);pushSay('Attivazione non riuscita: '+(e.message||'errore')+'.',true)}}
-async function pushOff(){try{const s=await pushSub();if(s)await s.unsubscribe();S.push={on:false};pushSay('Avvisi disattivati su questo telefono.')}catch(e){pushSay('Non riuscito: '+(e.message||'errore')+'.',true)}}
+async function pushClear(){const {error}=await sb.rpc('avvisi_programma',{p:[]});if(error&&!pushNoSql(error))throw error}
+async function pushOff(){try{if(S.offline||navigator.onLine===false){pushSay('Serve la connessione per disattivarli.',true);return}
+  await pushClear();if(!(await pushSaveK({sub:null}))){pushSay('Non riuscito: riprova.',true);return}const s=await pushSub();if(s)await s.unsubscribe();S.push={on:false};pushSay('Avvisi disattivati.')}catch(e){pushSay('Non riuscito: '+(e.message||'errore')+'.',true)}}
+/* uscita voluta dall'account sul dispositivo che riceve: gli avvisi preparati si cancellano. L'uscita automatica per inattività non li tocca */
+async function pushQuit(){if(S.push?.on)try{await Promise.race([pushClear(),new Promise(ok=>setTimeout(ok,3000))])}catch(e){console.warn('avvisi',e)}}
+
+/* ---------- avvisi veri: quali e quando ----------
+   Si preparano 14 giorni alla volta e si rifanno a ogni modifica: finché Atlas resta chiuso, i dati non cambiano e gli avvisi restano giusti. */
+const PUSH_DAYS=14,PUSH_MAX=60;
+const pushPref=()=>({ev:true,am:'08:00',pm:'20:30',names:false,...(pushKeys()?.pref||{})});
+const atMs=(d,hm)=>new Date(d+'T'+hm+':00').getTime();
+/* ciò che scade: solo il nome, mai l'importo */
+function pushDues(){const out=[];for(const x of S.settings.deadlines||[])out.push({d:x.date,n:x.name});for(const b of billsOpen())out.push({d:b.due,n:billName(b)});
+  for(const m of itemsOf('maint'))if(m.last&&!maintTask(m.id))out.push({d:maintNext(m),n:m.name});return out}
+function pushList(now=Date.now()){const P=pushPref(),t=todayStr(),out=[],dues=pushDues(),ot=openTasks(),sm=calRec().m||{};
+  /* un impegno già passato al calendario dell'iPhone suona da lì: niente doppione */
+  const inCal=new Set(calEntries().filter(e=>e.kind==='ev'&&sm[e.uid]===e.sig).map(e=>e.uid));
+  const names=l=>P.names&&l.length?': '+l.slice(0,3).map(x=>cut(x,40)).join(', ')+(l.length>3?'…':''):'';
+  const add=(at,ttl,title,body)=>{if(at>now+3e4)out.push({at,ttl,t:cut(title,70),b:cut(body,230)})};
+  for(let i=0;i<=PUSH_DAYS+1;i++){const d=addDays(t,i),ev=dayEvents(d);
+    if(P.ev)for(const e of ev){if(!e.time||e.alert==='no'||inCal.has('ev-'+e.id))continue;const lead=Number(e.alert)||30,at=atMs(d,e.time)-lead*6e4;if(at>=now+PUSH_DAYS*864e5)continue;
+      const w=lead>=1440?'Domani':lead===60?'Tra un\'ora':`Tra ${lead} minuti`;
+      add(at,Math.min(lead,60)*60,P.names?e.title:w+' hai un impegno',P.names?`${w}, alle ${e.time}${e.place?' · '+e.place:''}`:`Alle ${e.time}. Apri Atlas per vedere quale.`)}
+    if(i>=PUSH_DAYS)continue;
+    if(P.am){const tk=ot.filter(x=>x.due===d),late=ot.filter(x=>x.due&&x.due<d),td=dues.filter(x=>x.d===d),so=dues.filter(x=>x.d===addDays(d,3)),l=[];
+      if(ev.length)l.push(plur(ev.length,'1 impegno',ev.length+' impegni')+names(ev.map(e=>(e.time?e.time+' ':'')+e.title)));
+      if(tk.length)l.push(plur(tk.length,'1 attività',tk.length+' attività')+names(tk.map(x=>x.title)));
+      if(td.length)l.push(plur(td.length,'1 scadenza oggi',td.length+' scadenze oggi')+names(td.map(x=>x.n)));
+      if(so.length)l.push(plur(so.length,'1 scadenza tra 3 giorni',so.length+' scadenze tra 3 giorni')+names(so.map(x=>x.n)));
+      /* un'attività in ritardo si ricorda il giorno dopo, poi solo insieme ad altro: non ogni mattina */
+      if(late.length&&(l.length||late.some(x=>x.due===addDays(d,-1))))l.push(plur(late.length,'1 attività in ritardo',late.length+' attività in ritardo'));
+      if(l.length)add(atMs(d,P.am),14400,'La tua giornata',l.join(P.names?'\n':', ')+(P.names?'':'.'))}
+    if(P.pm){const tm=addDays(d,1),e2=dayEvents(tm),td=dues.filter(x=>x.d===tm),op=ot.filter(x=>x.due===d),f=e2.find(e=>e.time),l=[];
+      if(e2.length)l.push(`Domani ${plur(e2.length,'1 impegno',e2.length+' impegni')}${f?(e2.length>1?', il primo':'')+' alle '+f.time:''}${names(e2.map(e=>e.title))}.`);
+      if(td.length)l.push(`${plur(td.length,'1 scadenza','Ci sono '+td.length+' scadenze')} domani${names(td.map(x=>x.n))}.`);
+      if(op.length)l.push(plur(op.length,'1 attività di oggi è ancora aperta',op.length+' attività di oggi sono ancora aperte')+names(op.map(x=>x.title))+'.');
+      if(l.length)add(atMs(d,P.pm),10800,'Prepara domani',l.join(P.names?'\n':' '))}}
+  out.sort((a,b)=>a.at-b.at);const cutOff=out.length>PUSH_MAX,l=out.slice(0,PUSH_MAX);
+  /* l'ultimo avviso dice che sono finiti: meglio saperlo che credere di essere coperti */
+  if(P.ev||P.am||P.pm)l.push({at:cutOff?l[l.length-1].at+6e4:atMs(addDays(t,PUSH_DAYS),P.am||P.pm||'09:00'),ttl:14400,t:'Apri Atlas',b:'Gli avvisi preparati finiscono qui: aprilo e preparo i prossimi.',end:true});
+  return l}
+const pushNoSql=e=>e&&(e.code==='PGRST202'||e.code==='42883'||e.code==='PGRST205'||e.code==='42P01');
+/* dopo lo sblocco e al ritorno nell'app: chi riceve, che cosa manca, com'è andata */
+function pushWake(){S.pushSig='';if(S.push)S.push.last=undefined;if(pushKeys())pushCheck().then(pushSoon)}
+let pushT=0,pushRun=null,pushAgain=false;
+function pushSoon(){if(!pushKeys()?.sub)return;clearTimeout(pushT);pushT=setTimeout(()=>pushPlan(),1500)}
+/* prepara, cifra e manda al server gli avvisi futuri, al posto di quelli di prima. Uno alla volta; se intanto cambia qualcosa, si rifà */
+function pushPlan(force){clearTimeout(pushT);pushT=0;if(force)S.pushSig='';if(pushRun){pushAgain=true;return pushRun}
+  pushRun=pushPlan_().catch(e=>{console.warn('avvisi',e);pushState({err:isNetErr(e)?'Senza connessione: li aggiorno appena torna.':'Non sono riuscito ad aggiornarli: '+(e.message||'errore')+'.'})}).finally(()=>{pushRun=null;if(pushAgain){pushAgain=false;pushSoon()}});return pushRun}
+const pushState=o=>{S.push={...S.push,...o};if(S.view==='xprom'&&!main.contains(document.activeElement))draw()};
+async function pushPlan_(){const k=pushKeys(),T=k&&k.sub;if(!T||S.phase!=='app'||S.syncing||S.offline||navigator.onLine===false)return;
+  const L=pushList(),sig=JSON.stringify([T.endpoint,L]);if(sig===S.pushSig)return;
+  const ua=unb64u(T.p256dh),au=unb64u(T.auth),p=[];
+  for(const x of L)p.push({at:new Date(x.at).toISOString(),ttl:x.ttl,endpoint:T.endpoint,auth:await pushAuth(T.endpoint,x.at,k),body:Vault.b64(await pushSeal(pushMsg(x.t,x.b),ua,au,1100))});
+  const {error}=await sb.rpc('avvisi_programma',{p});
+  if(error){if(!pushNoSql(error))throw error;pushState({err:'Su Supabase manca ancora lo script 04-avvisi.sql.'});return}
+  S.pushSig=sig;pushState({err:'',list:L.filter(x=>!x.end)})}
+/* com'è andato l'ultimo avviso: Apple l'ha preso, l'ha rifiutato o non è mai partito */
+async function pushLast(){S.push={...S.push,last:null};try{const {data,error}=await sb.from('avvisi_coda').select('at,stato,motivo').lt('at',new Date(Date.now()-3e5).toISOString()).order('at',{ascending:false}).limit(1);
+  if(!error&&data&&data[0])pushState({last:data[0]})}catch(e){console.warn('avvisi',e)}}
+const pushWhen=ms=>{const d=new Date(ms),n=daysTo(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()));return (n===0?'oggi':n===1?'domani':n===-1?'ieri':d.toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))+' alle '+pad(d.getHours())+':'+pad(d.getMinutes())};
 /* due avvisi: uno subito, che dice se la catena funziona, e uno dopo 30 secondi, da ricevere con Atlas chiuso */
 async function pushTest(){if(S.push?.busy)return;S.push={...S.push,busy:true,msg:''};draw();
   try{const k=pushKeys(),s=await pushSub();if(!pushMine(s,k)){S.push={on:false};pushSay('L\'iscrizione è scaduta: attiva di nuovo gli avvisi.',true);return}
@@ -348,13 +419,27 @@ async function pushTest(){if(S.push?.busy)return;S.push={...S.push,busy:true,msg
     else if(d.stato!==201)pushSay(`Apple ha rifiutato l'avviso: ${d.stato}${d.motivo?' '+d.motivo:''}.`,true);
     else pushSay('Apple ha accettato il primo avviso. Chiudi Atlas adesso: il secondo arriva tra 30 secondi.')}
   catch(e){console.warn('avvisi',e);pushSay('Prova non riuscita: '+(e.message||'errore')+'.',true)}}
-function pushPanel(){const P=S.push||{},ok=pushOk(),perm=ok?Notification.permission:'';if(ok&&P.on===undefined)pushCheck();
-  const on=P.on&&perm==='granted',msg=P.msg?`<p class="note pmsg${P.bad?' bad':''}" role="status">${esc(P.msg)}</p>`:'';
-  const b=(act,l,c)=>`<button class="btn${c||''}" data-act="${act}"${P.busy?' disabled':''}>${l}</button>`;
-  return `<section class="panel"><h2>Avvisi di Atlas <small>in prova</small></h2>`+(
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&pushT)pushPlan()});
+window.addEventListener('online',()=>pushSoon());
+async function pushSet(k,v){const p={...pushPref(),[k]:v};if(JSON.stringify(p)===JSON.stringify(pushPref()))return;await pushSaveK({pref:p})}
+function pushPanel(){const P=S.push||{},ok=pushOk(),perm=ok?Notification.permission:'',k=pushKeys(),T=k&&k.sub;if(P.on===undefined&&ok)pushCheck();if(T&&P.last===undefined)pushLast();
+  const on=!!T&&P.on&&perm==='granted',away=!!T&&!P.on&&T.dev!==pushDev(),msg=P.msg?`<p class="note pmsg pout${P.bad?' bad':''}" role="status">${esc(P.msg)}</p>`:'';
+  const b=(act,l,c)=>`<button class="btn${c||''}" data-act="${act}"${P.busy?' disabled':''}>${l}</button>`,head=s=>`<section class="panel"><h2>Avvisi di Atlas <small>${s}</small></h2>`;
+  if(!on&&!away)return head('spenti')+(
    !ok?'<p class="note" style="margin:0">Qui non sono disponibili. Apri Atlas dall\'icona nella schermata Home dell\'iPhone, non da Safari.</p>'
    :perm==='denied'?'<p class="note" style="margin:0">Sono bloccati dall\'iPhone. Apri <b>Impostazioni, Notifiche, Atlas</b> e attiva «Consenti notifiche», poi riapri Atlas.</p>'
-   :`<p class="note" style="margin:0 0 12px">${on?'La prova manda due avvisi: uno subito e uno dopo 30 secondi, da ricevere con Atlas chiuso.':'Arrivano anche ad app chiusa. Il testo parte già cifrato dal telefono: il server lo spedisce senza poterlo leggere.'}</p><div class="btns">${on?b('pushtest',P.busy?'Invio…':'Manda la prova',' pri')+b('pushoff','Disattiva'):b('pushon',P.busy?'Attivo…':'Attiva gli avvisi',' pri')}</div>${msg}`)+'</section>'}
+   :`<p class="note" style="margin:0 0 12px">Arrivano anche ad app chiusa. Il testo parte già cifrato dal telefono: il server lo spedisce senza poterlo leggere.</p><div class="btns">${b('pushon',P.busy?'Attivo…':'Attiva gli avvisi',' pri')}</div>`)+msg+'</section>';
+  const R=pushPref(),l=(P.list||[]).filter(x=>x.at>Date.now()),chk=(n,v,t,s)=>`<label class="check"><input type="checkbox" data-push="${n}"${v?' checked':''}><span>${t}<small>${s}</small></span></label>`;
+  const day=(n,v,d,t,s)=>chk(n,v,t,s)+(v?`<input type="time" class="ptime" data-push="${n}" value="${esc(v)}" aria-label="Orario: ${t}">`:'');
+  const L=P.last,bad=P.err||(L&&L.stato!==201?(L.stato?`L'ultimo avviso è stato rifiutato da Apple (${L.stato}${L.motivo?' '+L.motivo:''}).${L.stato===410||L.stato===404?' Disattiva e riattiva gli avvisi.':''}`:`L'avviso di ${pushWhen(Date.parse(L.at))} non è partito: controlla la funzione «avvisi» su Supabase.`):'');
+  return head(away?'attivi su '+esc(T.name||'un altro dispositivo'):'attivi')+`<div class="pset">
+   <div class="pr">${chk('ev',R.ev,'Prima di ogni impegno','30 minuti prima, o quanto hai scelto nell\'impegno')}</div>
+   <div class="pr">${day('am',R.am,'08:00','La mattina','Impegni, attività e scadenze del giorno')}</div>
+   <div class="pr">${day('pm',R.pm,'20:30','La sera','Domani, e ciò che oggi è rimasto aperto')}</div>
+   <div class="pr">${chk('names',R.names,'Mostra i nomi','Spento, l\'avviso dice solo quanti e a che ora')}</div></div>
+   ${bad?`<p class="note pmsg pnext bad" role="status">${esc(bad)}</p>`:P.list?`<p class="note pmsg pnext">${l.length?`Prossimo: <b>${esc(pushWhen(l[0].at))}</b>. ${l.length} ${plur(l.length,'preparato','preparati')} per ${PUSH_DAYS} giorni.`:`Niente da ricordarti nei prossimi ${PUSH_DAYS} giorni.`}</p>`:''}
+   <div class="btns" style="margin-top:12px">${on?b('pushtest',P.busy?'Invio…':'Manda la prova'):ok&&perm!=='denied'?b('pushon','Ricevili qui'):''}${b('pushoff','Disattiva')}</div>${msg}
+   <p class="note" style="margin-bottom:0">Un impegno già aggiunto al calendario dell'iPhone suona da lì, non due volte.</p></section>`}
 /* ================= backup cifrato ================= */
 async function backupExport(){if(!Vault.ready()||S.offline){toast('Serve la connessione');return}toast('Preparo il backup…');
   try{const rows=(await fetchVault()).map(r=>({id:r.id,k:r.k,iv:r.iv,ct:r.ct}));const keys=pickKeys(S.keys);
@@ -489,11 +574,11 @@ async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati�
     (async()=>{try{if(navigator.onLine===false)throw new TypeError('Failed to fetch');if(!ls.get('atlas.migrated')){await migratePlain();ls.set('atlas.migrated','1')}
         await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth();squadPull().catch(()=>{})}
       catch(e){if(isNetErr(e))S.offline=true;else console.warn(e)}
-      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app')logEvent('sblocco',method)}})();return}
+      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app'){logEvent('sblocco',method);pushWake()}}})();return}
   try{
     if(navigator.onLine!==false&&!ls.get('atlas.migrated')){let n=0;try{S.auth.msg='Controllo i dati da proteggere…';draw();n=await migratePlain();ls.set('atlas.migrated','1')}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
       if(n)setTimeout(()=>toast('Dati cifrati: da ora sul server ci sono solo dati illeggibili'),400)}
-    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method)}
+    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method);pushWake()}
   catch(e){console.warn(e);S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
   draw()}
 /* ---------- registro di sicurezza (cifrato come il resto) ---------- */
@@ -521,7 +606,7 @@ async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pa
 async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
   try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
   catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
-function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.pushSig='';if(S.push)S.push={on:S.push.on};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}
@@ -1373,7 +1458,7 @@ const AF={
    +`<div class="grid2">${fld('f2','Data',`type="date" value="${x.date||todayStr()}"`)}<label class="field">Categoria${sel('f8',Object.entries(EVCAT).map(([k,v])=>[k,v[0]]),x.cat||'personale')}</label></div>`
    +`<div class="grid2">${fld('f3','Inizio',`type="time" value="${x.time||''}"`)}${fld('f4','Fine',`type="time" value="${x.end||''}"`)}</div><p class="note" style="margin:-4px 0 10px">Senza ora di inizio l'impegno dura tutto il giorno.</p>`
    +fld('f5','Luogo',`value="${esc(x.place||'')}" maxlength="80"`)
-   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','30 min prima'],['no','Nessuno'],['10','10 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert==='30'?'':x.alert||'')}</label></div>`
+   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso${sel('f7',[['','30 min prima'],['no','Nessuno'],['10','10 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert==='30'?'':x.alert||'')}</label></div>`
    +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&F.pre&&F.pre.date&&occursOn(x,F.pre.date)?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${F.pre.date}">Salta solo ${esc(dayName(F.pre.date))}</button>`:''}</div>`:''),
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
@@ -1637,7 +1722,7 @@ altro(){const s=S.settings,lb=ls.get('lastBackup'),old=!lb||-daysTo(lb)>=45,C=se
     np=itemsOf('prop').filter(x=>x.kind==='proposal'&&x.status==='nuova').length+s.opps.filter(o=>o.status==='proposta').length,na=s.opps.filter(o=>o.status==='attiva').length;
   const G=[['Protezione',[['xdati','box','Backup e dati',lb?'Ultimo backup '+shortDate(lb):'Nessun backup ancora',old],['xsic','lock','Sicurezza',`Face ID ${bioGet()?'attivo':'non attivo'} · controlli ${C.ok} su ${C.all.length}`]]],
    ['Impostazioni di Finanze',[['xconti','coin','Conti e metodi',plur(s.accounts.length,'1 conto',s.accounts.length+' conti')],['xric','list','Voci ricorrenti',s.recurring.length?plur(s.recurring.length,'1 voce',s.recurring.length+' voci')+(rx?` · ${eur0(rx)} l'anno`:''):'Stipendio, affitto, abbonamenti'],['xcat','dots','Categorie',s.cats.filter(c=>!c.fund&&!c.debt&&!c.opp).length+' categorie']]],
-   ['Strumenti',[['opportunita','spark','Opportunità',np?np+' da valutare':na?plur(na,'1 attiva',na+' attive'):'Entrate extra e valore del tempo'],['xauto','bolt','Apple Pay e Siri','Spese dal pagamento o a voce'],['xprom','cal','Promemoria','Sera e mattino sul telefono'],['xvoce','vol','Voce di Atlas',itVoice?itVoice.name:'Voce e velocità']]]];
+   ['Strumenti',[['opportunita','spark','Opportunità',np?np+' da valutare':na?plur(na,'1 attiva',na+' attive'):'Entrate extra e valore del tempo'],['xauto','bolt','Apple Pay e Siri','Spese dal pagamento o a voce'],['xprom','cal','Promemoria',pushKeys()?.sub?'Avvisi attivi':'Avvisi sul telefono'],['xvoce','vol','Voce di Atlas',itVoice?itVoice.name:'Voce e velocità']]]];
   return `<header class="top"><h1 style="text-align:left"><span class="kick">Impostazioni e strumenti</span>Altro</h1></header>
    ${G.map(([g,l])=>`<section class="panel menu"><h2>${g}</h2>${l.map(([k,ic,n,d,w])=>`<button class="tx" data-go="${k}"><span class="ic">${ico(ic)}</span><span><span class="t1">${n}</span><span class="t2${w?' w':''}">${esc(d)}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>`).join('')}
   <section class="panel ver"><div><b>Atlas ${APP_V}</b><span>${S.newV?'disponibile '+esc(S.newV):'versione installata'}</span></div><button class="btn sm${S.newV?' pri':''}" data-act="updcheck">${S.newV?'Aggiorna':'Controlla'}</button></section>`},
@@ -1680,7 +1765,7 @@ xauto(){const step=(n,t,d)=>`<li><b>${t}</b>${d?`<span>${d}</span>`:''}</li>`;
 xprom(){const row=(k,l,d)=>`<div class="prow one"><label class="field">${l}<input id="t-${k}" type="time" value="${esc(ls.get('ics.'+k)||d)}"></label><button class="btn pri" data-act="icsday" data-v="${k}" aria-label="Aggiungi al calendario: ${l}">Aggiungi</button></div>`,n=(S.settings.deadlines||[]).length,pn=calPending().length;
   return backNav('Altro','Promemoria')+pushPanel()+`<section class="panel"><h2>Ogni giorno</h2>
    <p class="note" style="margin:0 0 12px">Un evento quotidiano nel <b>calendario dell'iPhone</b>, che ti avvisa anche ad app chiusa.</p>
-   ${row('sera','Registrare le spese','21:30')}${row('mattina','Leggere il briefing','08:00')}
+   ${row('sera','Registrare le spese','21:30')}${pushKeys()?.sub&&pushPref().am?'':row('mattina','Leggere il briefing','08:00')}
    <p class="note" style="margin-bottom:0">Apri il file scaricato e conferma l'aggiunta. Per cambiare orario, elimina prima il vecchio evento dal calendario.</p></section>
   <section class="panel menu"><h2>Con una data</h2><button class="tx" data-go="agenda" data-sec="agics"><span class="ic">${ico('cal')}</span><span><span class="t1">Calendario dell'iPhone</span><span class="t2">${pn?pn+' da aggiungere':'in pari'}</span></span><span class="am" aria-hidden="true">›</span></button>
    <button class="tx" data-go="piano" data-sec="pscad2"><span class="ic">${ico('list')}</span><span><span class="t1">Scadenze</span><span class="t2">${n?plur(n,'1 in Finanze, Piano',n+' in Finanze, Piano'):'Bollo, tasse, rinnovi'}</span></span><span class="am" aria-hidden="true">›</span></button></section>`},
@@ -2390,7 +2475,7 @@ function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(port
 document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.target))return;if(e.target.id==='fTask'){quickTask();return}if(['fUnlock','fSetup','fRec','fCode'].includes(e.target.id))onVaultSubmit(e.target.id);else onAuthSubmit(e.target.id)});
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
-  if(au){const k=au.dataset.auth;if(k==='logout'){logout('local');return}
+  if(au){const k=au.dataset.auth;if(k==='logout'){pushQuit().then(()=>logout('local'));return}
     if(k==='bio'){bioUnlock();return}
     if(k==='vrec'){S.phase='vaultrec';S.auth.err='';draw();return}if(k==='vunlock'){S.phase='unlock';S.auth.err='';draw();return}
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
@@ -2409,8 +2494,8 @@ document.addEventListener('click',e=>{
     else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){openMov({acc:ac.id,label:ac.name})}else openForm('acc',a.dataset.id)}
     else if(act==='export')exportCsv();
     else if(act==='factors')openFactors();
-    else if(act==='logout')logout('local');
-    else if(act==='logoutall')logout('global');
+    else if(act==='logout')pushQuit().then(()=>logout('local'));
+    else if(act==='logoutall')pushQuit().then(()=>logout('global'));
     else if(act==='oppst'){const st=a.dataset.v,oid=a.dataset.id;mutateSettings(x=>{const o=x.opps.find(y=>y.id===oid);o.status=st;if(st==='attiva'&&!o.review){const d=new Date();d.setDate(d.getDate()+60);o.review=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}});
       toast(st==='attiva'?'Attiva: revisione tra 60 giorni (modificabile)':st==='pausa'?'In pausa':'Archiviata')}
     else if(act==='oppinc'||act==='oppcost'){const o=oppById(a.dataset.id);if(o)openEntry(null,act==='oppinc'?{type:'inc',cat:o.incCat,note:''}:{type:'exp',cat:o.expCat,note:''})}
@@ -2484,19 +2569,22 @@ main.addEventListener('input',e=>{if(S.view==='movimenti'&&movInput(e))return;
   if(e.target.id==='code'&&e.target.value.replace(/\D/g,'').length===6)e.target.form?.requestSubmit()});
 main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('vrate',t.value);speak('Velocità aggiornata.');return}
   if(t.dataset.step){const [oid,sid]=t.dataset.step.split('|');const on=t.checked;t.blur();mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);const s2=o&&o.steps.find(x=>x.id===sid);if(s2)s2.done=on});return}
+  if(t.dataset.push&&t.type==='checkbox'){const k=t.dataset.push;t.blur();pushSet(k,k==='am'||k==='pm'?(t.checked?{am:'08:00',pm:'20:30'}[k]:''):t.checked);return}
   if(t.dataset.sec){const k=t.dataset.sec,on=t.checked;t.blur();mutateSettings(st=>{st.secChecks=st.secChecks||{};st.secChecks[k]=on});return}
   else if(t.id==='imp'&&t.files[0]){importCsv(t.files[0]);t.value=''}
   else if(t.id==='icsimp'&&t.files[0]){importIcs(t.files[0]);t.value=''}
   else if(t.id==='bkimp'&&t.files[0]){backupImport(t.files[0]);t.value=''}
   else if(t.dataset.bud){const val=parseEur(t.value);if(isNaN(val)){toast('Importo non valido');t.value='';return}const id=t.dataset.bud;
     if((catById(id).budget||0)!==val)mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=val})}});
+/* l'orario si salva quando lasci il campo: a ogni scatto della rotella si chiuderebbe */
+main.addEventListener('focusout',e=>{const t=e.target;if(t.dataset.push&&t.type==='time'&&t.value)pushSet(t.dataset.push,t.value)});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){agReset(areaOf(S.view),areaOf(h));S.view=h;draw()}});
 {let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h))S.view=h}
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}pushWake();squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
 
 Object.assign(V,AGV,CASAV,{home:homeView});
 /* ================= blocco automatico ================= */
@@ -2510,7 +2598,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.28-4';
+const APP_V='2026.12.28-5';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
