@@ -10,7 +10,7 @@ const AF={
    +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&F.pre&&F.pre.date&&occursOn(x,F.pre.date)?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${F.pre.date}">Salta solo ${esc(dayName(F.pre.date))}</button>`:''}</div>`:''),
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
-     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim()};
+     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim(),upd:Date.now()};
      closeSheet();if(await saveItems([o]))calOffer('ev-'+o.id,(F.id?'Impegno aggiornato':'Impegno aggiunto · '+shortDate(date)+(o.time?' alle '+o.time:'')))}},
  task:{title:x=>x.id?'Modifica attività':'Nuova attività',html:x=>fld('f1','Cosa fare',`value="${esc(x.title||'')}" maxlength="100"`)
    +`<div class="grid2">${fld('f2','Entro il (facoltativo)',`type="date" value="${x.due||''}"`)}<label class="field">Priorità${sel('f3',[['0','Normale'],['1','Alta']],x.prio||0)}</label></div>`
