@@ -14,7 +14,7 @@ function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(port
 document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.target))return;if(e.target.id==='fTask'){quickTask();return}if(['fUnlock','fSetup','fRec','fCode'].includes(e.target.id))onVaultSubmit(e.target.id);else onAuthSubmit(e.target.id)});
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
-  if(au){const k=au.dataset.auth;if(k==='logout'){logout('local');return}
+  if(au){const k=au.dataset.auth;if(k==='logout'){pushQuit().then(()=>logout('local'));return}
     if(k==='bio'){bioUnlock();return}
     if(k==='vrec'){S.phase='vaultrec';S.auth.err='';draw();return}if(k==='vunlock'){S.phase='unlock';S.auth.err='';draw();return}
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
@@ -33,8 +33,8 @@ document.addEventListener('click',e=>{
     else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){openMov({acc:ac.id,label:ac.name})}else openForm('acc',a.dataset.id)}
     else if(act==='export')exportCsv();
     else if(act==='factors')openFactors();
-    else if(act==='logout')logout('local');
-    else if(act==='logoutall')logout('global');
+    else if(act==='logout')pushQuit().then(()=>logout('local'));
+    else if(act==='logoutall')pushQuit().then(()=>logout('global'));
     else if(act==='oppst'){const st=a.dataset.v,oid=a.dataset.id;mutateSettings(x=>{const o=x.opps.find(y=>y.id===oid);o.status=st;if(st==='attiva'&&!o.review){const d=new Date();d.setDate(d.getDate()+60);o.review=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}});
       toast(st==='attiva'?'Attiva: revisione tra 60 giorni (modificabile)':st==='pausa'?'In pausa':'Archiviata')}
     else if(act==='oppinc'||act==='oppcost'){const o=oppById(a.dataset.id);if(o)openEntry(null,act==='oppinc'?{type:'inc',cat:o.incCat,note:''}:{type:'exp',cat:o.expCat,note:''})}
@@ -108,18 +108,21 @@ main.addEventListener('input',e=>{if(S.view==='movimenti'&&movInput(e))return;
   if(e.target.id==='code'&&e.target.value.replace(/\D/g,'').length===6)e.target.form?.requestSubmit()});
 main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('vrate',t.value);speak('Velocità aggiornata.');return}
   if(t.dataset.step){const [oid,sid]=t.dataset.step.split('|');const on=t.checked;t.blur();mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);const s2=o&&o.steps.find(x=>x.id===sid);if(s2)s2.done=on});return}
+  if(t.dataset.push&&t.type==='checkbox'){const k=t.dataset.push;t.blur();pushSet(k,k==='am'||k==='pm'?(t.checked?{am:'08:00',pm:'20:30'}[k]:''):t.checked);return}
   if(t.dataset.sec){const k=t.dataset.sec,on=t.checked;t.blur();mutateSettings(st=>{st.secChecks=st.secChecks||{};st.secChecks[k]=on});return}
   else if(t.id==='imp'&&t.files[0]){importCsv(t.files[0]);t.value=''}
   else if(t.id==='icsimp'&&t.files[0]){importIcs(t.files[0]);t.value=''}
   else if(t.id==='bkimp'&&t.files[0]){backupImport(t.files[0]);t.value=''}
   else if(t.dataset.bud){const val=parseEur(t.value);if(isNaN(val)){toast('Importo non valido');t.value='';return}const id=t.dataset.bud;
     if((catById(id).budget||0)!==val)mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=val})}});
+/* l'orario si salva quando lasci il campo: a ogni scatto della rotella si chiuderebbe */
+main.addEventListener('focusout',e=>{const t=e.target;if(t.dataset.push&&t.type==='time'&&t.value)pushSet(t.dataset.push,t.value)});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){agReset(areaOf(S.view),areaOf(h));S.view=h;draw()}});
 {let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h))S.view=h}
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}pushWake();squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
 
 Object.assign(V,AGV,CASAV,{home:homeView});

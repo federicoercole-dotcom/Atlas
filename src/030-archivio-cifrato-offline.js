@@ -85,7 +85,7 @@ async function runRecurring(){if(S.offline||navigator.onLine===false)return;cons
 /* ================= offline: copia locale cifrata ================= */
 const SNAP='atlas.snap.v2',QK='atlas.queue.v2',KEYS='atlas.keys.v1';let snapT=0;
 try{localStorage.removeItem('budget.snap.v1')}catch(e){} /* vecchia copia in chiaro */
-function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800)}
+function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800);pushSoon()}
 async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app'&&S.phase!=='loading')return;
   try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}

@@ -36,11 +36,11 @@ async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi datiâ€
     (async()=>{try{if(navigator.onLine===false)throw new TypeError('Failed to fetch');if(!ls.get('atlas.migrated')){await migratePlain();ls.set('atlas.migrated','1')}
         await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth();squadPull().catch(()=>{})}
       catch(e){if(isNetErr(e))S.offline=true;else console.warn(e)}
-      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app')logEvent('sblocco',method)}})();return}
+      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app'){logEvent('sblocco',method);pushWake()}}})();return}
   try{
     if(navigator.onLine!==false&&!ls.get('atlas.migrated')){let n=0;try{S.auth.msg='Controllo i dati da proteggereâ€¦';draw();n=await migratePlain();ls.set('atlas.migrated','1')}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
       if(n)setTimeout(()=>toast('Dati cifrati: da ora sul server ci sono solo dati illeggibili'),400)}
-    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method)}
+    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method);pushWake()}
   catch(e){console.warn(e);S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
   draw()}
 /* ---------- registro di sicurezza (cifrato come il resto) ---------- */
@@ -68,7 +68,7 @@ async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pa
 async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
   try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
   catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
-function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.pushSig='';if(S.push)S.push={on:S.push.on};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}

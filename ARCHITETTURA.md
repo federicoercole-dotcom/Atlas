@@ -35,6 +35,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `listen.js` | ascolto dal microfono: altezza note (autocorrelazione), cromagramma, accordi |
 | `style.css` | grafica |
 | `sw.js` | service worker: offline e aggiornamenti |
+| `supabase/04-avvisi.sql` | coda degli avvisi (buste chiuse e orario) e orologio che ogni minuto sveglia la funzione `avvisi` (lo esegue il proprietario) |
 | `supabase/functions/avvisi/` | funzione che consegna ad Apple gli avvisi già cifrati e firmati dal telefono (la incolla il proprietario) |
 | `supabase/*.sql` | tabelle `vault`, `vault_keys`, regole RLS + obbligo 2FA (aal2) |
 | `tools/release.py` | rilascio |
@@ -61,7 +62,7 @@ passa da `saveItems`, `saveRows`, `mutateSettings`.
 
 Collegamenti: ogni segnalazione (cervello, briefing, Consulente, Piano) porta al punto esatto. `openMov({cat, acc, per, type, avoid, label})` apre Movimenti già filtrati; `lnkA(x)` genera il collegamento da `x.mov` o `x.go`; con `x.sec` (la chiave di un `fold`) apre anche il riquadro giusto della scheda. Una segnalazione nuova deve avere il suo.
 
-Cosa conta adesso (`src/125-cosa-conta.js`): solo dati, senza grafica, perché lo stesso giudizio serva alla Home e, in futuro, agli avvisi. `dayPhase()` dice mattina, giorno o sera (dalle 20); `areaNums()` dà numero e destinazione delle quattro aree; `areaChecks(area, todoList())` dà l'esito dei controlli: da decidere, rimandato da te, a posto, dati mancanti. Ogni segnale porta il nome del suo controllo (`c`; per il cervello la tabella `BRAIN_C`): un controllo risulta a posto solo se nessun segnale lo riguarda. Una regola nuova va collegata a un controllo.
+Cosa conta adesso (`src/125-cosa-conta.js`): solo dati, senza grafica, perché lo stesso giudizio serva alla Home e a chi verrà dopo. `dayPhase()` dice mattina, giorno o sera (dalle 20); `areaNums()` dà numero e destinazione delle quattro aree; `areaChecks(area, todoList())` dà l'esito dei controlli: da decidere, rimandato da te, a posto, dati mancanti. Ogni segnale porta il nome del suo controllo (`c`; per il cervello la tabella `BRAIN_C`): un controllo risulta a posto solo se nessun segnale lo riguarda. Una regola nuova va collegata a un controllo.
 
 Home: una frase, la barra con il microfono, le quattro aree (il bollino conta le cose da decidere, il tocco apre il foglio dei controlli), la lista «Da decidere» e la giornata. La sera propone di spostare ciò che è rimasto aperto e mostra domani. `todoList(area)` (senza area: Home; `'fin'`: Riepilogo di Finanze) unisce proposte del cervello (`brainList`), segnali (`homeBrief`) e voci da mettere nel calendario, senza doppioni: una segnalazione nuova va aggiunta a una di queste fonti, non come nuovo riquadro. Le urgenze (`p<=1`) restano sempre in vista, fino a tre.
 
@@ -71,7 +72,7 @@ Agenda: `dayPlan(d)` è l'unica fonte di ciò che riguarda un giorno (impegni, a
 
 Casa: Stato = cosa fare nei prossimi 14 giorni (`casaAgenda`, `casaRow`: toccare apre, il pulsante chiude); Interventi = tutte le manutenzioni; Utenze = pagamenti aperti, poi un riquadro chiuso per utenza con il costo nel titolo. Una bolletta aperta compare solo in «Da pagare».
 
-Avvisi ad app chiusa (`src/045-avvisi.js`, in prova): il telefono cifra l'avviso per la propria iscrizione (RFC 8291) e firma il permesso di spedirlo con una chiave VAPID che sta nella cassaforte (`pushkeys`). La funzione `avvisi` su Supabase non ha chiavi: riceve busta chiusa, firma e indirizzo di Apple, e consegna. Il server vede quando e a quale dispositivo, mai il testo. I testi restano comunque generici, perché compaiono sullo schermo bloccato.
+Avvisi ad app chiusa (`src/045-avvisi.js`): il telefono cifra l'avviso per la propria iscrizione (RFC 8291) e firma il permesso di spedirlo con una chiave VAPID che sta nella cassaforte (`pushkeys`). La funzione `avvisi` su Supabase non ha chiavi: riceve busta chiusa, firma e indirizzo di Apple, e consegna. Il server vede quando e a quale dispositivo, mai il testo. I testi restano comunque generici, perché compaiono sullo schermo bloccato. `pushList()` decide quali: prima di ogni impegno con un'ora, la mattina e la sera solo se c'è qualcosa; mai importi, e i nomi solo se il proprietario lo sceglie. `pushPlan()` li prepara per 14 giorni e sostituisce la coda sul server (`avvisi_programma`) a ogni sblocco, ritorno nell'app e modifica: finché Atlas resta chiuso i dati non cambiano, quindi gli avvisi restano giusti. L'iscrizione del telefono sta nella cassaforte (`pushkeys.sub`), così anche Atlas aperto sul computer prepara avvisi per il telefono. Sul server `pg_cron` sveglia la funzione con un biglietto usa e getta (`giro`): niente chiavi segrete; tre tentativi se Apple non risponde. La funzione va tenuta con «Verify JWT» spento, perché i controlli li fa da sé.
 
 ## Piano di riorganizzazione (in corso)
 
