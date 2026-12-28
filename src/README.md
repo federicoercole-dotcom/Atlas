@@ -9,7 +9,7 @@ Tutti i moduli condividono lo stesso spazio di nomi (stato `S`, `draw()`, `esc()
 
 | Moduli | Area |
 |---|---|
-| 010–070 | fondamenta: utilità, stato, dati, archivio cifrato e offline, agenti, backup, calcoli finanziari, accesso e cassaforte |
+| 010–070 | fondamenta: utilità, stato, dati, archivio cifrato e offline, agenti, avvisi ad app chiusa (045), backup, calcoli finanziari, accesso e cassaforte |
 | 080–095 | disegno delle viste, macroaree e navigazione, panoramiche stile Atlas di Finanze, Agenda e Casa |
 | 100, 170 | Agenda: dati e viste |
 | 110, 180 | Casa: dati (bollette, costi, pagamenti) e viste |

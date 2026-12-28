@@ -955,3 +955,5 @@ main > .hm-todo{content-visibility:visible}
 body[data-area=set] .goal .gh{align-items:center}
 [data-fold=seccheck] .check{padding:6px 0}
 @media (max-width:360px){body[data-area=set] .panel>h2,body[data-area=set] .fold>summary h2{flex-wrap:nowrap}body[data-area=set] .panel>h2 small,body[data-area=set] .fold>summary h2 small,body[data-area=set] .panel>h2 .btn{flex:none;width:auto;margin-top:0}}
+/* avvisi */
+.pmsg{margin:12px 0 0;color:var(--ink)}.pmsg.bad{color:var(--bad)}
