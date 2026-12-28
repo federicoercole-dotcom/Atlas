@@ -94,7 +94,7 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
 async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
+const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen']);
 function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
@@ -142,6 +142,9 @@ async function areaAct(act,val,el){
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='arealook'){areaSheet(val);return true}
+  if(act==='areago'){closeSheet();go(val);return true}
+  if(act==='agopen'){go('agenda',{day:val});return true}
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
   if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}

@@ -13,7 +13,7 @@ Tutti i moduli condividono lo stesso spazio di nomi (stato `S`, `draw()`, `esc()
 | 080–095 | disegno delle viste, macroaree e navigazione, panoramiche stile Atlas di Finanze, Agenda e Casa |
 | 100, 170 | Agenda: dati e viste |
 | 110, 180 | Casa: dati (bollette, costi, pagamenti) e viste |
-| 120–150 | brief generale, cervello a regole, voce e comprensione delle domande, Home |
+| 120–150 | brief generale, cosa conta adesso (125: momento del giorno, numeri e controlli delle aree, solo dati), cervello a regole, voce e comprensione delle domande, Home |
 | 160, 250 | navigazione fluida, inserimento universale, Apple Pay/Siri, inserimento rapido |
 | 190, 260 | moduli (form) delle aree e di Finanze |
 | 200 | calendario del telefono, import .ics |
