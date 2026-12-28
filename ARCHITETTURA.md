@@ -35,6 +35,7 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `listen.js` | ascolto dal microfono: altezza note (autocorrelazione), cromagramma, accordi |
 | `style.css` | grafica |
 | `sw.js` | service worker: offline e aggiornamenti |
+| `supabase/functions/avvisi/` | funzione che consegna ad Apple gli avvisi già cifrati e firmati dal telefono (la incolla il proprietario) |
 | `supabase/*.sql` | tabelle `vault`, `vault_keys`, regole RLS + obbligo 2FA (aal2) |
 | `tools/release.py` | rilascio |
 | `tools/test_mirati.py` | mentre si lavora: lancia solo i test delle parti toccate (nel dubbio, tutti) |
@@ -69,6 +70,8 @@ Finanze: ogni informazione ha una sola scheda. Riepilogo = oggi e prossimi 10 gi
 Agenda: `dayPlan(d)` è l'unica fonte di ciò che riguarda un giorno (impegni, attività, manutenzioni, scadenze, bollette) per Home, Giornata e Calendario; `planRow` è l'unica riga: toccarla apre la voce, il cerchio la chiude. `S.agDay` nullo significa oggi e si azzera entrando o uscendo dall'area (`agReset`). `taskClose` chiude anche la manutenzione da cui nasce un'attività (`mref`).
 
 Casa: Stato = cosa fare nei prossimi 14 giorni (`casaAgenda`, `casaRow`: toccare apre, il pulsante chiude); Interventi = tutte le manutenzioni; Utenze = pagamenti aperti, poi un riquadro chiuso per utenza con il costo nel titolo. Una bolletta aperta compare solo in «Da pagare».
+
+Avvisi ad app chiusa (`src/045-avvisi.js`, in prova): il telefono cifra l'avviso per la propria iscrizione (RFC 8291) e firma il permesso di spedirlo con una chiave VAPID che sta nella cassaforte (`pushkeys`). La funzione `avvisi` su Supabase non ha chiavi: riceve busta chiusa, firma e indirizzo di Apple, e consegna. Il server vede quando e a quale dispositivo, mai il testo. I testi restano comunque generici, perché compaiono sullo schermo bloccato.
 
 ## Piano di riorganizzazione (in corso)
 

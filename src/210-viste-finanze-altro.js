@@ -107,8 +107,8 @@ xauto(){const step=(n,t,d)=>`<li><b>${t}</b>${d?`<span>${d}</span>`:''}</li>`;
   <section class="panel"><h2>Prova adesso</h2><p class="note" style="margin:0 0 10px">Copia la riga di prova e incollala: si apre una spesa già compilata. Poi chiudila senza registrare.</p><div class="secret">${CLIP_TEST}</div>
    <div class="btns" style="margin-top:10px"><button class="btn" data-act="cliptest">Copia</button><button class="btn pri" data-act="clip">Incolla</button></div></section>`},
 xprom(){const row=(k,l,d)=>`<div class="prow one"><label class="field">${l}<input id="t-${k}" type="time" value="${esc(ls.get('ics.'+k)||d)}"></label><button class="btn pri" data-act="icsday" data-v="${k}" aria-label="Aggiungi al calendario: ${l}">Aggiungi</button></div>`,n=(S.settings.deadlines||[]).length,pn=calPending().length;
-  return backNav('Altro','Promemoria')+`<section class="panel"><h2>Ogni giorno</h2>
-   <p class="note" style="margin:0 0 12px">Atlas non può inviarti notifiche da sola: aggiunge un evento quotidiano al <b>calendario dell'iPhone</b>, che ti avvisa anche ad app chiusa.</p>
+  return backNav('Altro','Promemoria')+pushPanel()+`<section class="panel"><h2>Ogni giorno</h2>
+   <p class="note" style="margin:0 0 12px">Un evento quotidiano nel <b>calendario dell'iPhone</b>, che ti avvisa anche ad app chiusa.</p>
    ${row('sera','Registrare le spese','21:30')}${row('mattina','Leggere il briefing','08:00')}
    <p class="note" style="margin-bottom:0">Apri il file scaricato e conferma l'aggiunta. Per cambiare orario, elimina prima il vecchio evento dal calendario.</p></section>
   <section class="panel menu"><h2>Con una data</h2><button class="tx" data-go="agenda" data-sec="agics"><span class="ic">${ico('cal')}</span><span><span class="t1">Calendario dell'iPhone</span><span class="t2">${pn?pn+' da aggiungere':'in pari'}</span></span><span class="am" aria-hidden="true">›</span></button>
