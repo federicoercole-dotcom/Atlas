@@ -28,6 +28,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 5. stasera libera: chiudo un'attività senza data */
   if(H>=12&&H<20){const eve=dayEvents(t).some(e=>e.time&&e.time>='18:00');const nd=ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)||(a.created||0)-(b.created||0))[0];
     if(!eve&&nd)out.push({key:'eve:'+t+':'+nd.id,area:'ag',ic:'check',tone:'info',p:4,t:'Stasera sei libero',s:`Chiudiamo «${nd.title}»? La metto per oggi.`,acts:[['Mettila per oggi',{do:'due',id:nd.id,date:t}],['Non stasera',{do:'mute',days:1}]]})}
+  /* 15. sera: ciò che oggi è rimasto aperto passa a domani (o al primo giorno leggero, se domani è pieno) */
+  if(dayPhase()==='sera'){const tm=addDays(t,1),nd=dayLoad(tm)<=4?tm:freeDay(tm,1);for(const k of ot.filter(x=>x.due===t).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,3))
+    out.push({key:'eod:'+k.id+':'+t,area:'ag',ic:'check',tone:'info',p:1,t:`«${k.title}» è ancora aperta`,s:`La passo a ${dayName(nd)}?`,acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Lascia',{do:'mute',days:0}]]})}
   /* 6. attività senza data ferme da 3 settimane */
   for(const k of ot.filter(x=>!x.due&&x.created&&Date.now()-x.created>21*864e5).slice(0,2)){const sat=nextSat(t);
     out.push({key:'old:'+k.id,area:'ag',ic:'check',tone:'info',p:5,t:`«${k.title}» aspetta da ${Math.floor((Date.now()-k.created)/864e5/7)} settimane`,s:'Le do una data o la chiudiamo?',acts:[['Entro '+dayName(sat),{do:'due',id:k.id,date:sat}],['Chiudila',{do:'tdone',id:k.id}],['Più avanti',{do:'mute',days:14}]]})}

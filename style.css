@@ -887,10 +887,15 @@ body[data-area=home] main{background:radial-gradient(120% 340px at 50% 0,rgba(47
 .hm-top .hx-spk{width:44px;height:44px;margin-right:-4px;border:0;background:none}
 .hm-line{margin:0 0 14px;font:600 20px/1.35 Manrope,sans-serif;color:#F4F0E8;overflow-wrap:anywhere}
 
-.hm-nums{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin:0 0 18px}
-.hm-nums button{display:flex;align-items:baseline;gap:8px;min-height:48px;padding:10px 14px;border-radius:16px;border:1px solid rgba(233,239,233,.09);background:rgba(233,239,233,.03);text-align:left;color:#E9EFE9}
-.hm-nums b{font:600 21px/1.2 Fraunces,Georgia,serif;color:#F4F0E8}.hm-nums .a-fin b{color:#7FBF95}.hm-nums .a-cre b{color:#B58BD6}
-.hm-nums span{font-size:12.5px;line-height:1.25;color:rgba(233,239,233,.7)}
+.hm-nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 18px}
+.hm-nums button{display:grid;grid-template-columns:minmax(0,1fr) 22px;column-gap:8px;align-items:center;min-height:60px;padding:8px 12px;border-radius:16px;border:1px solid rgba(233,239,233,.09);background:rgba(233,239,233,.03);text-align:left;color:#E9EFE9}
+.hm-nums b{font:600 21px/1.2 Fraunces,Georgia,serif;color:var(--ac)}.hm-nums .a-cre{--ac:#B58BD6}
+.hm-nums span{grid-column:1/-1;font-size:12.5px;line-height:1.3;color:rgba(233,239,233,.7)}
+.hm-nums i,.ak i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:800 12.5px/1 Manrope,sans-serif;color:var(--good)}
+.hm-nums i svg,.ak i svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.hm-nums i.hot,.ak .dec i{background:#D9B77C;color:#0B1510}
+.ak{list-style:none;margin:0;padding:0}.ak li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;padding:11px 0;border-top:1px solid var(--line)}.ak li:first-child{border-top:0}
+.ak b{display:block;font-size:15px;line-height:1.35;overflow-wrap:anywhere}.ak span{display:block;font-size:13.5px;line-height:1.4;color:var(--muted)}.hm-nums i.na,.ak .na i,.ak .mute i{color:var(--muted)}
 .hm-todo{margin:0 0 18px}.hm-todo .bh h2,.hm-plan .bh h2{font-size:15px;letter-spacing:0;text-transform:none;color:#F4F0E8}
 .hm-todo .bic{display:none}.hm-todo .bcard{padding:13px 14px 13px 16px}.hm-todo .btx{flex-basis:100%}
 .hm-todo .bbtn,.hm-todo .bcard.br .bbtn{flex-basis:100%;margin:0}.hm-todo .bbtn .btn{min-height:44px}
@@ -939,6 +944,8 @@ body:not([data-area=home]) .hm-todo .ap{display:none}
 .panel>.fold.sub>summary h2{font-size:14.5px}.duo-top .cont+.cont{margin-top:8px}
 @media (max-width:360px){body[data-area=cre] .fold>summary h2{flex-wrap:nowrap}body[data-area=cre] .fold>summary h2 small{flex:none;width:auto;margin-top:0}.mini-hub[data-hub=cre] .cnode{gap:4px;padding-left:6px}.mini-hub[data-hub=cre] .cnode i{width:22px;height:22px}}
 body[data-area=cre] .note .tag:first-child{margin-left:0}body[data-area=cre] .grid3 input{padding-left:10px;padding-right:8px;appearance:textfield;-moz-appearance:textfield}body[data-area=cre] .grid3 input::-webkit-inner-spin-button{display:none}
+/* Home: la lista è nella prima schermata; con il disegno rimandato la pagina sobbalzava per un istante a ogni aggiornamento */
+main > .hm-todo{content-visibility:visible}
 /* ---------- Altro essenziale ---------- */
 .menu .tx .ic{background:color-mix(in srgb,var(--brass) 14%,transparent);color:var(--brass)}.menu h2{margin-bottom:2px}.menu h2+.tx{border-top:0}.menu .t2.w{color:var(--warn)}
 .ver .btn{flex:none;white-space:nowrap}.ver b{white-space:nowrap}
