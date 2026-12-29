@@ -54,7 +54,7 @@ function svgScore(ts,rh,lh){const beats=Number(ts.split('/')[0]),R=rh&&scParse(r
 const SCP={key:null,out:null,t:null};
 const scBtn=()=>{const b=SCP.key&&main.querySelector(`[data-g=scplay][data-v="${CSS.escape(SCP.key)}"]`);if(b){b.classList.remove('on');b.querySelector('b').textContent='Ascolta'}};
 function scStop(){clearTimeout(SCP.t);scBtn();if(SCP.out)SCP.out.disconnect();SCP.key=null;SCP.out=null}
-function scPlay(key,btn){const same=SCP.key===key;scStop();if(same)return;const [k,lid,bi]=key.split('|'),f=eduFind(k,lid),b=f&&f.L.blocks[bi],ctx=b&&tAC();if(!ctx)return;metroStop();lisStop(true);
+function scPlay(key,btn){const same=SCP.key===key;scStop();if(same)return;const [k,lid,bi]=key.split('|'),f=eduFind(k,lid),b=f&&f.L.blocks[bi],ctx=b&&(metroStop(),lisStop(true),audioOut(true));if(!ctx)return;
   const out=ctx.createGain();out.connect(ctx.destination);const via={createGain:()=>ctx.createGain(),createOscillator:()=>ctx.createOscillator(),destination:out},beat=60/b.bpm,t0=ctx.currentTime+.1;let end=0;
   for(const [h,vol] of [[b.rh,.32],[b.lh,.17]]){if(!h)continue;let t=0;for(const e of scParse(h).flat()){for(const n of e.n)tTone(via,midiOfNote(n),t0+t*beat,e.d*beat*.98,vol);t+=e.d}end=Math.max(end,t)}
   SCP.key=key;SCP.out=out;btn.classList.add('on');btn.querySelector('b').textContent='Stop';SCP.t=setTimeout(scStop,(end*beat+.4)*1000)}
@@ -66,13 +66,25 @@ function svgChord(name,frets,fingers){const x=i=>18+i*17,y=f=>34+f*24;let s=`<te
 const mdl=x=>esc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
 /* ---------- voce inglese, metronomo, timer ---------- */
 function speakEn(txt){if(!('speechSynthesis' in window))return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt),vs=speechSynthesis.getVoices().filter(v=>/^en[-_](GB|US)/i.test(v.lang)).sort((a,b)=>vScore(b)-vScore(a));u.lang=vs[0]?vs[0].lang:'en-GB';if(vs[0])u.voice=vs[0];u.rate=0.9;speechSynthesis.speak(u)}
-let AC=null;const metro={on:false,bpm:60,t:null,n:0,btn:null};
-function click(acc){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=acc?1500:1000;g.gain.setValueAtTime(.0001,AC.currentTime);g.gain.exponentialRampToValueAtTime(.6,AC.currentTime+.002);g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+.06);o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+.07)}catch(e){}}
-function metroStop(){clearInterval(metro.t);metro.on=false;if(metro.btn){metro.btn.classList.remove('on');metro.btn.querySelector('b').textContent='Metronomo'}metro.btn=null}
-function metroToggle(btn){const bpm=Number(btn.dataset.bpm)||60,beats=Number(btn.dataset.beats)||4;if(metro.on&&metro.btn===btn){metroStop();return}metroStop();metro.on=true;metro.btn=btn;metro.n=0;btn.classList.add('on');btn.querySelector('b').textContent='Stop';
-  const tick=()=>{click(metro.n%beats===0);btn.classList.toggle('beat',metro.n%2===0);metro.n++};tick();metro.t=setInterval(tick,60000/bpm)}
+/* suono in uscita, unico per metronomo, spartiti e teoria. Su iPhone un contesto audio può restare muto dopo il microfono,
+   una telefonata o il ritorno nell'app, anche quando dice di funzionare: perciò ogni tocco che fa partire un suono (tap) ne apre uno nuovo.
+   Mentre Atlas ascolta si usa lo stesso contesto del microfono. */
+let AC=null;
+function audioOut(tap){try{if(LIS.cur&&Ear.ctx)return Ear.ctx;
+  if(tap||!AC||AC.state==='closed'){const old=AC;AC=new (window.AudioContext||window.webkitAudioContext)();if(old&&old.state!=='closed')old.close().catch(()=>{})}
+  if(AC.state!=='running')AC.resume().catch(()=>{});
+  if(tap){const c=AC;setTimeout(()=>{if(AC===c&&c.state!=='running'&&c.state!=='closed')toast('L\'audio del telefono non parte: chiudi Atlas e riaprilo')},1500)}
+  return AC}catch(e){return null}}
+function click(acc){const c=audioOut();if(!c)return;try{const t=c.currentTime,o=c.createOscillator(),g=c.createGain();o.frequency.value=acc?1500:1000;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.6,t+.002);g.gain.exponentialRampToValueAtTime(.0001,t+.06);o.connect(g).connect(c.destination);o.start();o.stop(t+.07)}catch(e){}}
+/* il pulsante si ritrova per chiave: la lezione può essere ridisegnata mentre il metronomo suona */
+const metro={on:false,t:null,n:0,key:null};
+const metroBtn=()=>metro.key?main.querySelector(`[data-g=met][data-mk="${CSS.escape(metro.key)}"]`):null;
+function metroStop(){clearInterval(metro.t);const b=metroBtn();if(b){b.classList.remove('on','beat');b.querySelector('b').textContent='Metronomo'}metro.on=false;metro.key=null}
+function metroToggle(btn){const bpm=Number(btn.dataset.bpm)||60,beats=Number(btn.dataset.beats)||4,key=btn.dataset.mk,same=metro.on&&metro.key===key;metroStop();if(same)return;
+  if(LIS.cur)lisStop(true);scStop();audioOut(true);metro.on=true;metro.key=key;metro.n=0;
+  const tick=()=>{const b=metroBtn();if(!b){metroStop();return}b.classList.add('on');b.querySelector('b').textContent='Stop';click(metro.n%beats===0);b.classList.toggle('beat',metro.n%2===0);metro.n++};tick();metro.t=setInterval(tick,60000/bpm)}
 function timerRun(btn,sec,done){if(btn.dataset.run){clearInterval(Number(btn.dataset.run));delete btn.dataset.run;btn.querySelector('b').textContent=btn.dataset.lbl;return}
-  let n=sec;btn.dataset.lbl=btn.dataset.lbl||btn.querySelector('b').textContent;const f=()=>{btn.querySelector('b').textContent=Math.floor(n/60)+':'+pad(n%60);if(n--<=0){clearInterval(id);delete btn.dataset.run;btn.querySelector('b').textContent='Tempo!';click(true);setTimeout(()=>click(true),180);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}done&&done()}};const id=setInterval(f,1000);btn.dataset.run=id;f()}
+  audioOut(true);let n=sec;btn.dataset.lbl=btn.dataset.lbl||btn.querySelector('b').textContent;const f=()=>{btn.querySelector('b').textContent=Math.floor(n/60)+':'+pad(n%60);if(n--<=0){clearInterval(id);delete btn.dataset.run;btn.querySelector('b').textContent='Tempo!';click(true);setTimeout(()=>click(true),180);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}done&&done()}};const id=setInterval(f,1000);btn.dataset.run=id;f()}
 /* ---------- rendering dei blocchi ---------- */
 function drillHtml(k,lid,bi,b){const key=lid+':'+bi,D=(S.drill=S.drill||{})[key];(S.drillDef=S.drillDef||{})[key]=b;
   if(!D)return `<div class="blk drill"><h3>Lettura delle note <small>${b.n} note</small></h3><p>Atlas ti mostra una nota sul pentagramma: tocca il suo nome. Se vuoi, suonala prima sulla tastiera.</p><button class="btn pri" data-g="drgo" data-v="${key}">Inizia</button>${eduRec(k).drill[key]!=null?`<p class="note">Miglior risultato: ${eduRec(k).drill[key]}/${b.n}</p>`:''}</div>`;
@@ -100,7 +112,7 @@ function blockHtml(k,L,b,bi){const r=eduRec(k),exd=(r.ex[L.id]||{})[bi];if(b.k==
       <div class="exbtn"><button class="btn tim" data-g="tim" data-v="60">${ico('play')}<b>Avvia 1 minuto</b></button><input type="number" inputmode="numeric" placeholder="cambi" data-om="${key}" class="omin"><button class="btn sm" data-g="omsave" data-v="${key}|${k}|${L.id}|${bi}">Salva</button></div>
       ${hist.length?`<p class="note">Ultimo: ${hist[hist.length-1].n} · migliore: ${best} · obiettivo ${b.goal}${best>=b.goal?' ✓':''}</p>`:''}</div>`}
   case 'ex':return `<div class="blk exb${exd?' done':''}"><h3>${esc(b.t)}${b.min?` <small>${b.min} min</small>`:''}</h3><p>${mdl(b.x)}</p><div class="exbtn">
-      ${b.bpm?`<button class="btn met" data-g="met" data-bpm="${b.bpm}"${b.beats?` data-beats="${b.beats}"`:''}>${ico('music')}<b>Metronomo</b><em>${b.bpm} bpm</em></button>`:''}${b.min?`<button class="btn tim" data-g="tim" data-v="${b.min*60}">${ico('play')}<b>Timer ${b.min} min</b></button>`:''}
+      ${b.bpm?`<button class="btn met" data-g="met" data-mk="${L.id}:${bi}" data-bpm="${b.bpm}"${b.beats?` data-beats="${b.beats}"`:''}>${ico('music')}<b>Metronomo</b><em>${b.bpm} bpm</em></button>`:''}${b.min?`<button class="btn tim" data-g="tim" data-v="${b.min*60}">${ico('play')}<b>Timer ${b.min} min</b></button>`:''}
       <button class="btn sm exdone${exd?' on':''}" data-g="exdone" data-v="${k}|${L.id}|${bi}">${exd?'✓ Fatto':'Segna fatto'}</button></div></div>`;
   default:return ''}}
 function checkHtml(k,L,list,key,title){const Q=(S.chk=S.chk||{})[key]||{a:{}};
@@ -128,40 +140,59 @@ function lisHtml(k,key,b,inTest){const r=eduRec(k),hist=((r.lis||{})[key])||[],l
    <div class="exbtn"><button class="btn pri lgo" data-g="lgo" data-v="${esc(key)}">${ico('mic')}<b>${live?'Stop':b.mode==='tuner'?'Accorda':'Ascoltami'}</b></button>${best!=null&&b.mode!=='tuner'?`<span class="note">Migliore: ${best}% · ultimo: ${last.score}%</span>`:''}</div>
    ${last&&last.judge&&!live?`<div class="tipb lj"><span class="tav">${esc(T.name[0])}</span><p>${mdl(last.judge)}</p></div>`:''}${inTest&&S.lisRes&&S.lisRes[key]!=null?`<p class="lres ${S.lisRes[key]>=b.pass?'ok':'ko'}">${S.lisRes[key]}% · ${S.lisRes[key]>=b.pass?'superata':'serve almeno '+b.pass+'%'}</p>`:''}</div>`}
 function lisEl(key,sel){const box=main.querySelector(`[data-lk="${CSS.escape(key)}"]`);return box?(sel?box.querySelector(sel):box):null}
-async function lisStart(key){scStop();if(LIS.cur){const same=LIS.cur.key===key;lisStop(true);if(same)return}
-  const b=S.lisDef[key];if(!b)return;const st={key,b,k:b.k,phase:'count',t0:0,played:[],errs:[],idx:0,on:[],hold:null,holdN:0,lastMidi:null,chroma:null,chN:0,waitCh:0,silentSince:0};LIS.cur=st;
+/* quanto aspettare, in secondi: dall'ultima nota sentita (quiet) e in tutto (max) */
+function lisLimits(b){const beat=b.bpm?60/b.bpm:1;return b.mode==='tuner'?{quiet:120,max:600}:b.mode==='play'?{quiet:25,max:b.n*25}:b.mode==='chords'?{quiet:12,max:b.chords.length*8+10}
+  :b.mode==='rhythm'?{quiet:1e3,max:b.beats*beat/(b.sub||1)+3}:{quiet:Math.max(6,5*beat),max:b.notes.length*(b.bpm?beat*1.6:3)+12}}
+/* controllo con l'orologio del telefono, non con i fotogrammi del microfono: se il suono si ferma o tace, l'ascolto finisce comunque */
+function lisWatch(st){const now=performance.now(),lim=lisLimits(st.b),n=st.played.length+st.errs.length+st.on.length;if(n!==st.wn){st.wn=n;st.wt=now}
+  const first=n||st.b.mode==='tuner'?lim.quiet:Math.max(12,lim.quiet);if((now-st.wt)/1000>(st.b.mode==='rhythm'?lim.max:first)||(now-st.w0)/1000>lim.max)lisEnd(st)}
+/* fine dell'ascolto: con almeno una nota c'è sempre un giudizio, altrimenti si dice che cosa non ha funzionato */
+function lisEnd(st){if(LIS.cur!==st)return;if(st.b.mode==='tuner'){lisStop(true);return}if(st.played.length+st.errs.length+st.on.length){lisStop();return}
+  lisStop(true);const m=lisEl(st.key,'[data-lm]');if(m)m.textContent=st.loud?'Ho sentito un suono ma nessuna nota chiara: avvicina il telefono alla tastiera e riprova.':st.alive?'Non ho sentito nulla: avvicina il telefono, alza il volume dello strumento e riprova.':'Il microfono non ha risposto: tocca di nuovo «Ascoltami». Se succede ancora, chiudi e riapri Atlas.'}
+async function lisStart(key){scStop();metroStop();if(LIS.cur){const st=LIS.cur;if(st.key===key){if(st.phase==='listen'&&st.played.length+st.errs.length+st.on.length)lisStop();else lisStop(true);return}lisStop(true)}
+  const b=S.lisDef[key];if(!b)return;const st={key,b,k:b.k,phase:'count',t0:0,played:[],errs:[],idx:0,on:[],hold:null,holdN:0,lastMidi:null,chroma:null,chN:0,waitCh:0,miss:[],low:1,wn:0};LIS.cur=st;
   lisEl(key)?.classList.add('on');const btn=lisEl(key,'.lgo b');if(btn)btn.textContent='Stop';
-  try{await Ear.start(f=>lisFrame(st,f))}catch(e){LIS.cur=null;lisEl(key)?.classList.remove('on');if(btn)btn.textContent='Ascoltami';toast(e&&e.name==='NotAllowedError'?'Permesso del microfono negato: abilitalo in Impostazioni › Safari › Microfono':'Microfono non disponibile: '+(e.message||e));return}
+  try{await Ear.start(f=>lisFrame(st,f));if(LIS.cur!==st)return}catch(e){if(LIS.cur!==st)return;LIS.cur=null;lisEl(key)?.classList.remove('on');if(btn)btn.textContent='Ascoltami';toast(e&&e.name==='NotAllowedError'?'Permesso del microfono negato: abilitalo in Impostazioni › Safari › Microfono':'Microfono non disponibile: '+(e.message||e));return}
+  const watch=()=>{st.w0=st.wt=performance.now();st.watch=setInterval(()=>lisWatch(st),250)};
   const ctx=Ear.ctx,msg=t=>{const m=lisEl(key,'[data-lm]');if(m)m.textContent=t};
-  if(b.mode==='tuner'||b.mode==='play'||!b.bpm){st.phase='listen';st.t0=ctx.currentTime;msg(b.mode==='tuner'?'Suona una corda alla volta':b.mode==='play'?'Suona la nota che vedi':'Suona quando vuoi: ti seguo');if(b.mode==='play')lisPlayNext(st);return}
+  if(b.mode==='tuner'||b.mode==='play'||!b.bpm){st.phase='listen';st.t0=ctx.currentTime;watch();msg(b.mode==='tuner'?'Suona una corda alla volta':b.mode==='play'?'Suona la nota che vedi':'Suona quando vuoi: ti seguo');if(b.mode==='play')lisPlayNext(st);return}
   const beat=60/b.bpm,nc=b.mode==='seq'&&b.beats||4;msg(nc===3?'Conto: 1, 2, 3…':'Conto: 1, 2, 3, 4…');for(let i=0;i<nc;i++)setTimeout(()=>{if(LIS.cur!==st)return;click(i===0);lisPulse(st)},i*beat*1000);
-  setTimeout(()=>{if(LIS.cur!==st)return;st.phase='listen';st.t0=Ear.ctx.currentTime;msg('Vai! Segui il lampeggio');st.pulse=setInterval(()=>lisPulse(st),beat*1000/(b.sub||1));lisPulse(st)},nc*beat*1000)}
+  setTimeout(()=>{if(LIS.cur!==st)return;st.phase='listen';st.t0=Ear.ctx.currentTime;watch();msg('Vai! Segui il lampeggio');st.pulse=setInterval(()=>lisPulse(st),beat*1000/(b.sub||1));lisPulse(st)},nc*beat*1000)}
 function lisPulse(st){const el=lisEl(st.key,'[data-lb]');if(!el)return;el.classList.remove('p');void el.offsetWidth;el.classList.add('p')}
-function lisStop(silent){const st=LIS.cur;if(!st)return;clearInterval(st.pulse);Ear.stop();LIS.cur=null;const box=lisEl(st.key);box&&box.classList.remove('on');const btn=lisEl(st.key,'.lgo b');if(btn)btn.textContent=st.b.mode==='tuner'?'Accorda':'Ascoltami';if(!silent&&st.b.mode!=='tuner')lisFinish(st)}
+function lisStop(silent){const st=LIS.cur;if(!st)return;clearInterval(st.pulse);clearInterval(st.watch);Ear.stop();LIS.cur=null;const box=lisEl(st.key);box&&box.classList.remove('on');const btn=lisEl(st.key,'.lgo b');if(btn)btn.textContent=st.b.mode==='tuner'?'Accorda':'Ascoltami';if(!silent&&st.b.mode!=='tuner')lisFinish(st)}
 function lisPlayNext(st){const b=st.b;st.target=b.pool[Math.floor(Math.random()*b.pool.length)];const el=lisEl(st.key,'[data-pf]');if(el)el.innerHTML=svgStaff(midiOfNote(st.target)>=60?'treble':'bass',[st.target],false,true)+`<p class="note">${st.idx+1} di ${b.n}</p>`}
 function lisFrame(st,f){const b=st.b,msg=t=>{const m=lisEl(st.key,'[data-lm]');if(m)m.textContent=t};
+  if(f.rms>0)st.alive=true;if(f.rms>.02)st.loud=true;
   if(b.mode==='tuner'){if(!f.midi||f.rms<0.015)return;const strings=[40,45,50,55,59,64],m=f.midi,tg=strings.reduce((a,x)=>Math.abs(x-m)<Math.abs(a-m)?x:a),c=Math.round((m-tg)*100);
     const n=lisEl(st.key,'[data-tn]'),bar=lisEl(st.key,'[data-tc]'),tt=lisEl(st.key,'[data-tt]');if(n)n.textContent=Ear.nameOf(tg).replace(/\d/,'');if(bar){bar.style.left=(50+Math.max(-50,Math.min(50,c)))+'%';bar.className=Math.abs(c)<=5?'ok':''}if(tt)tt.textContent=Math.abs(c)<=5?'Intonata ✓':c>0?`Troppo alta di ${c} cent: allenta`:`Troppo bassa di ${-c} cent: tira`;return}
   if(st.phase!=='listen')return;const t=f.t-st.t0;
   if(b.mode==='rhythm'){if(f.onset){st.on.push(t);const n=st.on.length;msg(`${n} di ${b.beats}`)}const dur=b.beats*60/b.bpm/(b.sub||1);if(t>dur+0.4)lisStop();return}
   if(b.mode==='chords'){if(f.onset&&!st.waitCh){st.waitCh=f.t+0.12;st.chroma=new Float32Array(12);st.chN=0}
     if(st.waitCh&&f.t>=st.waitCh){for(let i=0;i<12;i++)st.chroma[i]+=f.chroma[i];st.chN++;if(st.chN>=10){const bc=Ear.bestChord(st.chroma,CH_CANDS),exp=b.chords[st.idx],ok=bc.n===exp;st.played.push({exp,got:bc.n,ok,s:bc.s});
-      const sp=lisEl(st.key,`[data-ci="${st.idx}"]`);if(sp)sp.className=ok?'ok':'ko';msg(ok?`${exp} ✓`:`Sentito ${bc.n} invece di ${exp}`);st.idx++;st.waitCh=0;if(st.idx>=b.chords.length)setTimeout(()=>lisStop(),300)}}
+      const sp=lisEl(st.key,`[data-ci="${st.idx}"]`);if(sp)sp.className=ok?'ok':'ko';msg(ok?`${exp} ✓`:`Sentito ${bc.n} invece di ${exp}`);st.idx++;st.waitCh=0;if(st.idx>=b.chords.length)setTimeout(()=>lisEnd(st),300)}}
     if(t>b.chords.length*6+8)lisStop();return}
   // note singole: una nota è "suonata" quando l'altezza resta stabile per 3 fotogrammi
   if(f.midi==null||f.rms<0.02){if(f.rms<0.01)st.lastMidi=null;st.hold=null;st.holdN=0;return}
-  const m=Math.round(f.midi);if(m===st.hold)st.holdN++;else{st.hold=m;st.holdN=1;st.holdT=t-0.02}
-  const fresh=st.holdN===3&&(m!==st.lastMidi||f.onset||t-(st.lastT||0)>0.35);if(!fresh)return;st.lastMidi=m;st.lastT=t;
+  const m=Math.round(f.midi),le=st.errs[st.errs.length-1],pc=i=>b.mode==='seq'&&b.notes[i]?Ear.pcOf(midiOfNote(b.notes[i])):-1,skip=!!le&&le.i===st.idx&&Ear.pcOf(le.got)===pc(st.idx+1)&&Ear.pcOf(m)===pc(st.idx+2);
+  // nota ribattuta (Mi Mi): l'altezza non cambia, conta il nuovo colpo. Solo se il brano la chiede, così un'eco non diventa un errore
+  st.low=Math.min(st.low,f.rms);const again=m===st.lastMidi&&st.holdN>=3&&(Ear.pcOf(m)===pc(st.idx)||skip)&&t-st.lastT>Math.max(.2,b.bpm?27/b.bpm:0)&&f.rms>st.low*1.5;
+  if(again)st.hold=null;if(m===st.hold)st.holdN++;else{st.hold=m;st.holdN=1;st.holdT=t-0.02}
+  const fresh=st.holdN===3&&(m!==st.lastMidi||f.onset||t-(st.lastT||0)>0.35);if(!fresh)return;st.lastMidi=m;st.lastT=t;st.low=f.rms;
   if(b.mode==='play'){const want=midiOfNote(st.target),ok=Ear.pcOf(m)===Ear.pcOf(want);st.played.push({exp:st.target,got:m,ok,oct:ok&&m!==want});msg(ok?(m!==want?`${noteName(st.target)} ✓ (ottava diversa)`:`${noteName(st.target)} ✓`):`Hai suonato ${Ear.nameOf(m).replace(/-?\d+$/,'')}, era ${noteName(st.target)}`);
-    st.idx++;st.lastMidi=null;if(st.idx>=b.n){setTimeout(()=>lisStop(),400);return}setTimeout(()=>{if(LIS.cur===st)lisPlayNext(st)},700);return}
+    st.idx++;st.lastMidi=null;if(st.idx>=b.n){setTimeout(()=>lisEnd(st),400);return}setTimeout(()=>{if(LIS.cur===st)lisPlayNext(st)},700);return}
   const exp=b.notes[st.idx],want=midiOfNote(exp),ok=Ear.pcOf(m)===Ear.pcOf(want);
-  if(ok){st.played.push({i:st.idx,t:st.holdT??t,oct:m!==want});lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('okn');st.idx++;msg(`${st.idx} di ${b.notes.length}`);if(st.idx>=b.notes.length)setTimeout(()=>lisStop(),300)}
-  else{st.errs.push({i:st.idx,exp,got:m});lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('kon');msg(`Nota ${st.idx+1}: hai suonato ${Ear.nameOf(m).replace(/-?\d+$/,'')}, serve ${noteName(exp)}`)}
-  if(t>b.notes.length*(b.bpm?60/b.bpm:1.5)+10)lisStop()}
+  if(st.idx>=b.notes.length)return;
+  // nota saltata: se le due successive sono giuste si prosegue da lì, invece di segnare sbagliato tutto il resto
+  if(!ok&&skip){st.errs.pop();st.miss.push(st.idx);const E=lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')||[];
+    for(const [i,tt,g] of [[st.idx+1,le.t,le.got],[st.idx+2,st.holdT??t,m]]){st.played.push({i,t:tt,oct:g!==midiOfNote(b.notes[i])});E[i]?.classList.add('okn')}st.idx+=3;msg(`${st.idx} di ${b.notes.length}`);if(st.idx>=b.notes.length)setTimeout(()=>lisEnd(st),300);return}
+  if(ok){st.played.push({i:st.idx,t:st.holdT??t,oct:m!==want});lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('okn');st.idx++;msg(`${st.idx} di ${b.notes.length}`);if(st.idx>=b.notes.length)setTimeout(()=>lisEnd(st),300)}
+  else{st.errs.push({i:st.idx,exp,got:m,t:st.holdT??t});lisEl(st.key,'[data-seqfig]')?.querySelectorAll('ellipse')[st.idx]?.classList.add('kon');msg(`Nota ${st.idx+1}: hai suonato ${Ear.nameOf(m).replace(/-?\d+$/,'')}, serve ${noteName(exp)}`)}
+}
 /* il giudizio del maestro: preciso, concreto, con il prossimo passo */
 function lisJudge(st){const b=st.b;let score=0,j='';
   if(b.mode==='seq'){const n=b.notes.length,okN=st.played.length,er=st.errs.length;score=Math.round(okN/(n+er)*100);
-    const parts=[];if(okN<n)parts.push(`Ti sei fermato alla nota ${okN+1} di ${n}: riprendi da lì, lentamente.`);
+    const parts=[];if(st.idx<n)parts.push(st.idx?`Ti ho seguito fino alla nota ${st.idx} di ${n}: riprendi da lì, lentamente.`:`Non ho riconosciuto la prima nota: si parte dal ${noteName(b.notes[0])}.`);
+    if(st.miss.length)parts.push(`Non ho sentito ${st.miss.length===1?'la nota':'le note'} ${st.miss.map(i=>`${i+1} (${noteName(b.notes[i])})`).join(', ')}.`);
     if(er){const e=st.errs[0];parts.push(`${er===1?'Un errore':er+' errori'}: ${er===1?'':'il primo '}alla nota ${e.i+1}, hai suonato ${Ear.nameOf(e.got).replace(/-?\d+$/,'')} invece di ${noteName(e.exp)}.`);const same=st.errs.filter(x=>x.i===e.i).length;if(same>1)parts.push('È sempre lo stesso punto: isolalo e ripetilo dieci volte lentissimo, poi rimettilo nel brano.')}
     if(b.bpm&&st.played.length>3){const LAT=0.06,beat=60/b.bpm,dev=st.played.map(p=>{const tt=p.t-LAT;return (tt-Math.round(tt/beat)*beat)*1000}),bias=dev.reduce((a,x)=>a+x,0)/dev.length,spread=Math.sqrt(dev.reduce((a,x)=>a+(x-bias)**2,0)/dev.length);
       const timeScore=Math.max(0,100-Math.round(spread/2));score=Math.round(score*0.7+timeScore*0.3);

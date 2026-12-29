@@ -73,3 +73,90 @@ def test_impaginazione_lezioni(browser, width, k, view):
     assert not bad, bad
     assert not app.errors, app.errors
     app.ctx.close()
+
+
+FINTO = """()=>{window.__f=null;window.__n=0;const now=()=>performance.now()/1000;
+  Object.defineProperty(Ear,'ctx',{configurable:true,get:()=>({get currentTime(){return now()}})});
+  Ear.start=async f=>{window.__n++;window.__f=f};Ear.stop=()=>{window.__f=null};
+  window.suona=(note,passo,dur)=>{const midi=n=>12*(Number(n[1])+1)+[0,2,4,5,7,9,11]['CDEFGAB'.indexOf(n[0])],t0=performance.now();clearInterval(window.__iv);
+    window.__iv=setInterval(()=>{const e=performance.now()-t0,i=Math.floor(e/passo),q=e%passo;if(!window.__f)return;const on=i<note.length&&note[i]!=='-';
+      window.__f({t:now(),rms:on?.12*Math.exp(-q/(dur||400)):0,midi:on?midi(note[i]):null,onset:false,chroma:new Float32Array(12)})},16)}}"""
+
+
+def ascolto(app):
+    """Prima frase dell'Inno alla gioia (note ribattute comprese), ascoltata da un finto microfono e senza metronomo."""
+    app.go('pianoforte'); app.js("__t.S.les={k:'piano',id:'p5'};__t.draw()"); app.js(FINTO)
+    return app.js("""()=>{const key=document.querySelector('.lis[data-lk]').dataset.lk;__t.S.lisDef[key].bpm=0;return key}""")
+
+
+def esiti(app, key):
+    return app.js("k=>(__t.eduRec('piano').lis||{})[k]||[]", key)
+
+
+def test_ascolto_due_volte_e_silenzio(app):
+    """Due ascolti di fila danno due giudizi; chi smette a metà lo riceve comunque; nel silenzio l'ascolto si chiude e lo dice."""
+    key = ascolto(app); note = app.js("k=>__t.S.lisDef[k].notes", key)
+    for n in (1, 2):
+        app.js("k=>{__t.S.lisDef[k].bpm=0}", key)
+        app.click('.lis .lgo', 50); app.js("n=>suona(n,320)", note)
+        app.pg.wait_for_function("([k,n])=>((__t.eduRec('piano').lis||{})[k]||[]).length===n", arg=[key, n], timeout=12000)
+        r = esiti(app, key)[-1]; assert r['score'] >= 95, r
+        assert app.text('.lis .lgo').strip() == 'Ascoltami'
+    # si ferma a metà e tace: il giudizio arriva da solo
+    app.js("k=>{__t.S.lisDef[k].bpm=0}", key); app.click('.lis .lgo', 50); app.js("n=>suona(n.slice(0,5),320)", note)
+    app.pg.wait_for_function("k=>__t.eduRec('piano').lis[k].length===3", arg=key, timeout=12000)
+    assert 'fino alla nota 5' in esiti(app, key)[-1]['judge']
+    # una nota saltata non rende sbagliate tutte le altre
+    app.js("k=>{__t.S.lisDef[k].bpm=0}", key); app.click('.lis .lgo', 50); app.js("n=>suona(n.filter((x,i)=>i!==2),320)", note)
+    app.pg.wait_for_function("k=>__t.eduRec('piano').lis[k].length===4", arg=key, timeout=12000)
+    r = esiti(app, key)[-1]; assert 'Non ho sentito la nota 3 (Fa)' in r['judge'] and r['score'] >= 85, r
+    # il tocco su Stop dopo aver suonato dà il giudizio
+    app.js("k=>{__t.S.lisDef[k].bpm=0}", key); app.click('.lis .lgo', 50); app.js("n=>suona(n.slice(0,3),320)", note); app.pg.wait_for_timeout(1200)
+    app.click('.lis .lgo', 300); assert len(esiti(app, key)) == 5
+
+
+def test_microfono_che_tace(app):
+    """Nessun fotogramma dal microfono (audio di iOS bloccato): l'ascolto si chiude da solo e non salva uno zero."""
+    key = ascolto(app)
+    app.click('.lis .lgo', 50)
+    app.pg.wait_for_function("()=>/non ha risposto/.test(document.querySelector('.lis [data-lm]').textContent)", timeout=16000)
+    assert esiti(app, key) == [] and app.text('.lis .lgo').strip() == 'Ascoltami'
+
+
+def test_metronomo_dopo_il_microfono(app):
+    """Ogni avvio apre un contesto audio nuovo e chiude il vecchio; il pulsante resta giusto anche se la lezione viene ridisegnata."""
+    app.js("""()=>{window.__ac=[];const A=window.AudioContext;window.AudioContext=class extends A{constructor(){super();window.__ac.push(this)}}}""")
+    app.go('pianoforte'); app.js("__t.S.les={k:'piano',id:'p2'};__t.draw()")
+    b = '[data-g=met] >> nth=0'
+    for n in (1, 2, 3):
+        app.click(b, 200); assert 'Stop' in app.text(b)
+        assert app.js("__ac.length") == n and app.js("__ac.filter(c=>c.state!=='closed').length") == 1
+        app.click(b, 100); assert 'Metronomo' in app.text(b)
+    app.click(b, 100); app.click('[data-g=exdone] >> nth=0', 1300)
+    assert 'Stop' in app.text(b)
+    app.click(b, 100); assert 'Metronomo' in app.text(b)
+
+
+def test_vero_ascolto_ripetuto(browser):
+    """Ear con il microfono finto di Chromium: tre avvii di fila, ogni volta arrivano fotogrammi e il contesto precedente è chiuso."""
+    from conftest import ROOT
+    b = browser.browser_type.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
+    pg = b.new_page(); pg.route('https://app.test/**', lambda r: r.fulfill(body='<html></html>', content_type='text/html')); pg.goto('https://app.test/')
+    pg.add_script_tag(path=ROOT + '/listen.js')
+    r = pg.evaluate("""async()=>{const out=[],ctx=[];for(let i=0;i<3;i++){let n=0,t=0;await Ear.start(f=>{n++;t=f.t});ctx.push(Ear.ctx);await new Promise(r=>setTimeout(r,400));Ear.stop();await new Promise(r=>setTimeout(r,60));out.push([n>3,t>0,ctx[i].state])}
+      const p=Ear.start(()=>{});Ear.stop();return {out,fermato:await p}}""")
+    assert r == {'out': [[True, True, 'closed']] * 3, 'fermato': None}
+    b.close()
+
+
+@pytest.mark.parametrize('width', [320, 390])
+def test_segnare_fatto_non_risale(browser, width):
+    """Una spunta non sposta la pagina. Safari non corregge da solo lo scorrimento come Chromium: qui la correzione è spenta."""
+    app = open_app(browser, width=width, height=700); app.pg.add_style_tag(content='*{overflow-anchor:none!important}')
+    app.go('pianoforte'); app.js("__t.S.les={k:'piano',id:'p2'};__t.draw()")
+    for i in range(app.pg.locator('[data-g=exdone]').count()):
+        r = app.js("""async i=>{const q=()=>document.querySelectorAll('[data-g=exdone]')[i],w=ms=>new Promise(r=>setTimeout(r,ms));q().scrollIntoView({block:'center'});await w(250);
+          const t=q().getBoundingClientRect().top;q().click();const a=q().getBoundingClientRect().top-t;await w(700);return [a,q().getBoundingClientRect().top-t]}""", i)
+        assert all(abs(x) <= 2 for x in r), (i, r)
+    app.click('[data-g=lesclose]', 300); assert app.js('scrollY') == 0
+    app.ctx.close()

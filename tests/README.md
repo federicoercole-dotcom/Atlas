@@ -45,7 +45,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_scorciatoie.py` | «Un tocco e registri»: conto visibile, scelta prima del tocco, conto cancellato, impaginazione |
 | `test_conti.py` | saldo, allineamento con movimenti in attesa, verifica conto |
-| `test_corsi.py` | contenuti dei corsi validi (risposte, battute, dita), modulo nuovo e ripasso dei precedenti, ascolto in 3/4, impaginazione di ogni lezione e verifica |
+| `test_corsi.py` | contenuti dei corsi validi (risposte, battute, dita), modulo nuovo e ripasso dei precedenti, ascolto in 3/4, due ascolti di fila, microfono che tace, metronomo dopo il microfono, spunta che non sposta la pagina, impaginazione di ogni lezione e verifica |
 | `test_inglese.py` | tre livelli diversi, nessuna frase ripetuta nella tappa |
 | `test_microfono.py` | il microfono della barra in Home non resta mai acceso: si ferma da solo, al secondo tocco, uscendo dalla Home, anche nell'app installata su iPhone |
 | `test_teoria.py` | scale e accordi giusti, ogni generatore valido su 300 domande, sessione completa e sblocco |
