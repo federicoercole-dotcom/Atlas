@@ -35,16 +35,22 @@ window.Ear = (() => {
     onFrame && onFrame({ t, rms: p.rms, f0: p.f0, midi, name: midi != null ? nameOf(midi) : null, pc: midi != null ? pcOf(midi) : null, cents: midi != null ? Math.round((midi - Math.round(midi)) * 100) : 0, chroma: chroma(fbuf, ctx.sampleRate, an.fftSize), onset });
     raf = requestAnimationFrame(loop);
   }
+  /* contesto audio nuovo a ogni ascolto: su iPhone quello già usato può restare muto o fermo dopo che il microfono si spegne.
+     Va creato subito, dentro il tocco. resume() a volte non risponde mai: si aspetta al massimo un secondo. */
+  let turn = 0;
+  const wait = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
   async function start(cb) {
-    stop(); onFrame = cb;
+    stop(); const mine = ++turn; onFrame = cb;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Il microfono non è disponibile su questo dispositivo');
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') await ctx.resume();
+    const c = ctx = new (window.AudioContext || window.webkitAudioContext)(); wait(c.resume(), 0);
+    let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }) } catch (e) { if (mine === turn) stop(); throw e }
+    if (mine !== turn) { s.getTracks().forEach(tr => tr.stop()); return null } // fermato mentre il telefono chiedeva il permesso
+    stream = s; if (c.state !== 'running') await wait(c.resume(), 1000); if (mine !== turn) return null;
     src = ctx.createMediaStreamSource(stream); an = ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0.2; src.connect(an);
     buf = new Float32Array(2048); fbuf = new Float32Array(an.frequencyBinCount); prevRms = 0; lastOnset = -1; loop();
     return ctx;
   }
-  function stop() { cancelAnimationFrame(raf); raf = 0; onFrame = null; try { src && src.disconnect() } catch (e) {} if (stream) stream.getTracks().forEach(tr => tr.stop()); stream = null; src = null }
+  function stop() { turn++; cancelAnimationFrame(raf); raf = 0; onFrame = null; try { src && src.disconnect() } catch (e) {} if (stream) stream.getTracks().forEach(tr => tr.stop()); stream = null; src = null; if (ctx) { try { ctx.close().catch(() => {}) } catch (e) {} ctx = null } }
   /* accordi: somiglianza tra il cromagramma e l'impronta di una triade */
   const TRIAD = { maj: [0, 4, 7], min: [0, 3, 7] };
   function chordScore(ch, rootPc, kind) { const tpl = new Float32Array(12); TRIAD[kind].forEach((iv, i) => tpl[(rootPc + iv) % 12] = i === 0 ? 1.2 : 1); const n = Math.hypot(...tpl); let s = 0; for (let i = 0; i < 12; i++) s += ch[i] * tpl[i] / n; return s }
