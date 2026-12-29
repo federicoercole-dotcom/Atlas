@@ -94,6 +94,8 @@ class App:
         return self.pg.inner_text('#tmsg')
 
     def text(self, sel='main'):
+        # i riquadri hanno content-visibility: subito dopo draw() il testo visibile è vuoto finché la pagina non disegna un fotogramma
+        self.pg.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))')
         return self.pg.inner_text(sel)
 
     def overflow(self):
