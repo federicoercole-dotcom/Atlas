@@ -40,7 +40,7 @@ function findSay(t){const words=t.split(' ').filter(w=>w.length>=3&&!STOP.has(w)
 function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(String(q).replace(/[?!.,;]+/g,' '));
   const R=(text,chips)=>({text,chips:chips||[]});
   if(!t)return null;
-  if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. So anche spostare, chiudere e togliere, sempre chiedendoti conferma: «sposta il dentista a venerdì», «segna fatta la spesa», «annulla la cena di domani». Prova:',HELP_CHIPS);
   if(/\b(aspetto|aspettando|in attesa|attese|d occhio)\b/.test(t))return R(waitSay());
   if(/\b(crescita|giornata di crescita|come sto crescendo)/.test(t))return R(creBrief());
   if(/\b(mangi|calori|protein|alimentazion|dieta|cibo|abitudin)/.test(t)){const p=fitP(),T=p?nutTargets(p):null;if(!T)return R('Completa l\'anamnesi del coach per avere i numeri guida dell\'alimentazione.');const N=nutState(p);
@@ -76,6 +76,7 @@ function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html
 /* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
 const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
 function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+  if(cmdReply(q,voice)||cmdSay(q,voice))return;
   if(!Q&&parseWait(q)){routeText(q);return}
   if(!Q&&r&&r.amount){routeText(q);return}
   if(!Q&&(w.date||w.time)){routeText(q);return}

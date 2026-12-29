@@ -71,7 +71,7 @@ async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getE
 /* blocco e uscita: via i dati in chiaro dalla memoria e dalla pagina, compreso ciò che si mostra una volta sola.
    Al blocco restano le cose a metà (allenamento, esercizio, pagamenti ancora da registrare); all'uscita (all) spariscono anche quelle */
 function wipePlain(all){closeSheet();const T=document.getElementById('toast'),B=document.getElementById('tact');T.classList.remove('open');document.getElementById('tmsg').textContent='';B.hidden=true;B.onclick=null;
-  clearTimeout(snapT);Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.memo={};S.rowMap=null;S.newCode=null;S.liveSig=null;S.held=0;S.pushSig='';if(S.push)S.push={on:S.push.on};
+  clearTimeout(snapT);Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.memo={};S.rowMap=null;S.newCode=null;S.liveSig=null;S.held=0;S.pushSig='';S.cmd=null;if(S.ans?.cmd)S.ans=null;if(S.push)S.push={on:S.push.on};
   if(all)for(const k of ['ans','payQ','wk','duo','duoEnd','ana','les','teo','chk','mf','drill','prac','enroll','push'])S[k]=null}
 function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;wipePlain();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
