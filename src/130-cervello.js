@@ -16,8 +16,11 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   for(const k of ot.filter(x=>x.due&&x.due<t).sort((a,b)=>(b.prio||0)-(a.prio||0)||a.due.localeCompare(b.due)).slice(0,3)){const nd=freeDay(t,1),late=-daysTo(k.due);
     out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
       acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
+  /* 16. cose attese dagli altri e non arrivate in tempo */
+  for(const w of waitsOpen().filter(w=>w.due<t).slice(0,3))out.push({key:'wait:'+w.id+':'+w.due,area:'ag',ic:'eye',tone:'warn',p:1,t:`Aspetti ancora «${w.title}»`,s:`${w.who?w.who+', ':''}${waitDays(w)}. Doveva arrivare entro ${shortDate(w.due)}.`,
+    acts:[['Arrivato',{do:'wdone',id:w.id}],['Sollecita oggi',{do:'wnudge',id:w.id}],['Altri 7 giorni',{do:'wmore',id:w.id,days:7}]]});
   /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(ot.some(x=>x.mref===m.id))continue;const sat=nextSat(addDays(t,-1));
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(maintTask(m.id))continue;const sat=nextSat(addDays(t,-1));
     out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
       acts:[['Metti per '+dayName(sat),{do:'maintask',id:m.id,date:sat}],['Già fatta',{do:'mdone',id:m.id}],['Ignora',{do:'mute',days:14}]]})}
   /* 4. domani è pieno: alleggerisco */
@@ -28,6 +31,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 5. stasera libera: chiudo un'attività senza data */
   if(H>=12&&H<20){const eve=dayEvents(t).some(e=>e.time&&e.time>='18:00');const nd=ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)||(a.created||0)-(b.created||0))[0];
     if(!eve&&nd)out.push({key:'eve:'+t+':'+nd.id,area:'ag',ic:'check',tone:'info',p:4,t:'Stasera sei libero',s:`Chiudiamo «${nd.title}»? La metto per oggi.`,acts:[['Mettila per oggi',{do:'due',id:nd.id,date:t}],['Non stasera',{do:'mute',days:1}]]})}
+  /* 15. sera: ciò che oggi è rimasto aperto passa a domani (o al primo giorno leggero, se domani è pieno) */
+  if(dayPhase()==='sera'){const tm=addDays(t,1),nd=dayLoad(tm)<=4?tm:freeDay(tm,1);for(const k of ot.filter(x=>x.due===t).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,3))
+    out.push({key:'eod:'+k.id+':'+t,area:'ag',ic:'check',tone:'info',p:1,t:`«${k.title}» è ancora aperta`,s:`La passo a ${dayName(nd)}?`,acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Lascia',{do:'mute',days:0}]]})}
   /* 6. attività senza data ferme da 3 settimane */
   for(const k of ot.filter(x=>!x.due&&x.created&&Date.now()-x.created>21*864e5).slice(0,2)){const sat=nextSat(t);
     out.push({key:'old:'+k.id,area:'ag',ic:'check',tone:'info',p:5,t:`«${k.title}» aspetta da ${Math.floor((Date.now()-k.created)/864e5/7)} settimane`,s:'Le do una data o la chiudiamo?',acts:[['Entro '+dayName(sat),{do:'due',id:k.id,date:sat}],['Chiudila',{do:'tdone',id:k.id}],['Più avanti',{do:'mute',days:14}]]})}
@@ -62,11 +68,14 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='mov'){openMov(a);return}
   if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
   if(a.do==='due'){const k=getItem(a.id);if(k&&await saveItems([{...k,due:a.date}]))calOffer('task-'+k.id,'Spostata a '+dayName(a.date));return}
-  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems([{...k,done:true,doneAt:todayStr()}]);toast('Fatta');return}
+  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems(taskClose(k));toast('Fatta');return}
   if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
+  if(a.do==='wdone'){await waitToggle(a.id);return}
+  if(a.do==='wnudge'){await waitNudge(a.id);return}
+  if(a.do==='wmore'){await waitMore(a.id,a.days);return}
   if(a.do==='openev'){openForm('ev',a.id);return}
-  if(a.do==='agday'){S.agDay=a.date;go('agenda');return}
+  if(a.do==='agday'){go('agenda',{day:a.date});return}
   if(a.do==='go'){go(a.view);return}
   if(a.do==='backup'){await backupExport();return}
   if(a.do==='growth'){await growthAct(a.g,a.v);return}}

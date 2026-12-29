@@ -1,4 +1,4 @@
-"""Squadra di agenti: testi onesti sulla cadenza e sul feedback. Proposta inventata."""
+"""Squadra di agenti: testi onesti sulla cadenza e sul feedback, gettone che si annulla. Proposta inventata."""
 import pytest
 from conftest import open_app
 
@@ -33,3 +33,22 @@ def test_grafica_foglio_scarto(browser, w):
     a.click('.prop summary'); a.click('[data-act=propno]')
     assert not a.overflow() and not a.overlap()
     a.ctx.close()
+
+
+def test_gettone_si_annulla_e_si_ricrea(app):
+    righe = "()=>(window.__db.agent_tokens||[]).length"
+    app.go('opportunita'); app.click('[data-act=sqsetup]', 900)
+    assert app.js(righe) == 1
+    app.click('#sheet [data-e=close]'); app.click('[data-fold=sqset] summary'); app.click('[data-act=sqrev]', 900)
+    assert app.js(righe) == 0 and 'annullato' in app.toast()
+    assert 'ferma' in app.text('.squad h2').lower() and app.pg.locator('[data-act=sqrev]').count() == 0
+    if not app.pg.locator('[data-act=sqtok]').is_visible():
+        app.click('[data-fold=sqset] summary')
+    app.click('[data-act=sqtok]', 900); app.click('#sheet [data-e=close]')
+    assert app.js(righe) == 1 and 'attiva' in app.text('.squad h2').lower()
+
+
+def test_senza_rete_il_gettone_resta(app):
+    app.go('opportunita'); app.click('[data-act=sqsetup]', 900); app.click('#sheet [data-e=close]')
+    app.js('()=>{__t.S.offline=true}'); app.click('[data-fold=sqset] summary'); app.click('[data-act=sqrev]')
+    assert app.js('()=>window.__db.agent_tokens.length') == 1 and 'connessione' in app.toast()

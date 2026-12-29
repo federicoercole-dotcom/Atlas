@@ -1,12 +1,12 @@
 /* ---------- Movimenti (V13): una lista unica con filtri ----------
    Ogni segnalazione di Atlas apre questa scheda già filtrata con openMov({...}); il filtro resta visibile con «Togli».
-   In cima, solo senza filtri: Da controllare, tetti, confronto col mese scorso, uscite in arrivo. */
+   In cima, solo senza filtri: Da controllare. Tetti, confronti e uscite in arrivo stanno in Piano, Consulente e Riepilogo. */
 const MF0=()=>({per:'month',from:null,to:null,cat:null,acc:null,type:'all',q:'',avoid:false,review:false,label:''});
 const MPER=[['month','Mese'],['d7','7 giorni'],['d30','30 giorni'],['d90','90 giorni'],['year','Anno']];
 const MTYPE=[['all','Tutto'],['exp','Uscite'],['inc','Entrate'],['giro','Giroconti'],['730','730']];
 const mf=()=>S.mf||(S.mf=MF0());
 /* attributi di collegamento: x.mov apre Movimenti filtrati, x.go una scheda */
-const lnkA=x=>x&&x.mov?` data-act="movlink" data-v="${esc(JSON.stringify(x.mov))}" role="link" tabindex="0"`:x&&x.go?` data-go="${x.go}" role="link" tabindex="0"`:'';
+const lnkA=x=>x&&x.mov?` data-act="movlink" data-v="${esc(JSON.stringify(x.mov))}" role="link" tabindex="0"`:x&&x.go?` data-go="${x.go}"${x.sec?` data-sec="${x.sec}"`:''} role="link" tabindex="0"`:'';
 function openMov(f){const k=['per','from','to','cat','acc','type','q','avoid','review','label'],o=MF0();for(const x of k)if(f&&f[x]!==undefined)o[x]=f[x];
   if(f&&f.ym){S.ym=f.ym;o.per='month'}else if(o.per==='month')S.ym=curYm();S.mf=o;S.mday=null;S.mpick=null;S.mvcat=null;if(S.view==='movimenti'){draw();window.scrollTo(0,0)}else go('movimenti')}
 function mRange(){const f=mf(),t=todayStr();
@@ -23,21 +23,21 @@ function mList(){const f=mf(),[a,b]=mRange(),q=f.q.trim().toLowerCase(),dset=new
 /* da controllare (ultimi 60 giorni): in «Altro», possibili doppioni, importi insoliti, conto inesistente. Spariscono quando li verifichi. */
 function reviewMap(){const t0=addDays(todayStr(),-59),L=[...S.tx.values()].filter(t=>t.date>=t0&&!t.chk&&!isGiro(t)),M=new Map(),why=(t,w)=>{if(!M.has(t.id))M.set(t.id,w)};
   for(const t of L)if(!accById(t.acc))why(t,'conto inesistente');
-  for(const t of L)if(t.type==='exp'&&t.cat==='altro')why(t,'in «Altro»: scegli la categoria');
+  for(const t of L)if(t.type==='exp'&&t.cat==='altro')why(t,'«Altro»: categoria?');
   for(const x of L)for(const y of L)if(x.id<y.id&&x.acc===y.acc&&x.type===y.type&&x.amount===y.amount&&Math.abs((Date.parse(x.date)-Date.parse(y.date))/864e5)<=3){why(x,'possibile doppione');why(y,'possibile doppione')}
   const by={},h0=addDays(todayStr(),-179);for(const t of S.tx.values())if(t.type==='exp'&&!isGiro(t)&&t.date>=h0)(by[t.cat]=by[t.cat]||[]).push(t.amount);
   for(const t of L){if(t.type!=='exp')continue;const v=(by[t.cat]||[]).slice().sort((a,b)=>a-b);if(v.length<6)continue;const med=v[Math.floor(v.length/2)];if(t.amount>=Math.max(2000,med*3))why(t,'importo insolito per '+catById(t.cat).name)}
   return M}
 
 function mvRow(t,why,ctx){const c=catById(t.cat),inc=t.type==='inc',G=isGiro(t),key=(ctx||'l')+':'+t.id,op=S.mvcat===key;
-  const sub=G?(()=>{const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');return o&&i?esc(accName(o.acc))+' → '+esc(accName(i.acc)):esc(accName(t.acc))})():esc(c.name)+' · '+esc(accName(t.acc));
+  const sub=G?(()=>{const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');return o&&i?esc(accName(o.acc))+' → '+esc(accName(i.acc)):esc(accName(t.acc))})():(why?'':esc(c.name)+' · ')+esc(accName(t.acc));
   return `<div class="mvr${t.chk?' ok':''}${op?' open':''}"><button class="mvc" ${G?'disabled':`data-act="mvcat" data-v="${esc(key)}" aria-expanded="${op}"`} aria-label="${G?'Giroconto':'Categoria '+esc(c.name)+': tocca per cambiarla'}" style="background:${c.color}">${G?'⇄':initials(c.name)}</button>
    <button class="mvm" data-act="edit" data-id="${esc(t.id)}"><span class="t1">${esc(t.note||(G?'Giroconto':c.name))}${t.rec?' <i class="tag">auto</i>':''}</span><span class="t2">${why?`<em class="why">${esc(why)}</em> · `:''}${sub}</span><span class="am num ${inc&&!G?'inc':''}">${G?'⇄ ':inc?'+':'−'}${eur(t.amount)}</span></button>
    <button class="mvk" data-act="mvchk" data-v="${esc(t.id)}" aria-pressed="${!!t.chk}" aria-label="${t.chk?'Verificato con la banca il '+esc(shortDate(t.chk))+': tocca per togliere':'Segna come verificato con la banca'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
    ${op?`<div class="mvpick chips">${S.settings.cats.filter(x=>x.type===t.type&&x.id!==GIRO).map(x=>`<button class="chip ${x.id===t.cat?'on':''}" data-act="mvsetcat" data-v="${esc(t.id)}|${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</button>`).join('')}</div>`:''}`}
 
 function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catById(f.cat),a=f.acc&&accById(f.acc);
-  const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?mLabel(S.ym):MPER.find(x=>x[0]===f.per)[1];
+  const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?'Periodo':MPER.find(x=>x[0]===f.per)[1];
   const chip=(k,l,on)=>`<button class="chip ${on?'on':''} ${p===k?'open':''}" data-act="mpick" data-v="${k}" aria-expanded="${p===k}">${esc(l)} ▾</button>`;
   let pick='';
   if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<div class="mrange"><label class="field">Dal<input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}" max="${todayStr()}"></label><label class="field">Al<input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label></div>`;
@@ -49,23 +49,13 @@ function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catB
    ${p&&p!=='q'?`<div class="chips mpicker">${pick}</div>`:''}
    ${p==='q'||f.q?`<div class="search"><input id="q" type="search" placeholder="Cerca negozio, nota, importo" value="${esc(f.q)}" autocomplete="off" aria-label="Cerca nei movimenti"></div>`:''}`}
 
-function mTopHtml(){if(mFiltered())return '';const cur=S.ym===curYm(),R=reviewMap(),rl=[...R.keys()].map(id=>S.tx.get(id)).filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date));let h='';
-  h+=rl.length?`<section class="panel mtop warn"><h2>Da controllare <span class="cnt">${rl.length}</span></h2><p class="note" style="margin:0 0 6px">Sistema la categoria o tocca ✓ quando l'hai verificato con la banca: sparisce da qui.</p>${rl.slice(0,3).map(t=>mvRow(t,R.get(t.id),'top')).join('')}${rl.length>3?`<button class="lnk" data-act="mset" data-v="review|1">Vedi tutti (${rl.length})</button>`:''}</section>`
-    :`<section class="panel mtop okk"><p class="note" style="margin:0">✓ Niente da controllare negli ultimi 60 giorni.</p></section>`;
-  if(cur){const st=stats(S.ym),day=Number(todayStr().slice(8));
-    const tet=budCats().filter(c=>c.budget&&(st.byCat[c.id]||0)>=c.budget*.8).map(c=>({c,sp:st.byCat[c.id]||0})).sort((a,b)=>b.sp/b.c.budget-a.sp/a.c.budget);
-    if(tet.length)h+=`<details class="panel mtop fold" open><summary><h2>Tetti al limite <span class="cnt">${tet.length}</span></h2></summary><div class="fb">${tet.map(({c,sp})=>`<button class="mbud" data-act="mset" data-v="cat|${c.id}"><span class="nm"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><span class="num">${eur0(sp)} / ${eur0(c.budget)}</span><span class="bar"><span class="${barCls(sp,c.budget)}" style="width:${Math.min(100,sp/c.budget*100).toFixed(1)}%"></span></span></button>`).join('')}</div></details>`;
-    const pv=addM(S.ym,-1),pd=Math.min(day,dim(pv)),lim=pv+'-'+pad(pd),prev={};let pt=0,ct=st.exp;
-    for(const t of S.byM[pv]||[])if(t.type==='exp'&&!isGiro(t)&&t.date<=lim){prev[t.cat]=(prev[t.cat]||0)+t.amount;pt+=t.amount}
-    if(pt){const ks=new Set([...Object.keys(prev),...Object.keys(st.byCat)]),dl=[...ks].map(k=>({c:catById(k),d:(st.byCat[k]||0)-(prev[k]||0)})).filter(x=>Math.abs(x.d)>=500).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,4),dd=ct-pt;
-      h+=`<details class="panel mtop fold"><summary><h2>Rispetto a ${MONTHS[Number(pv.slice(5))-1].toLowerCase()} <span class="num ${dd>0?'neg':'pos'}">${dd>0?'+':'−'}${eur0(Math.abs(dd))}</span></h2></summary><div class="fb"><p class="note" style="margin:0 0 6px">Uscite fino al giorno ${day}: ${eur0(ct)} contro ${eur0(pt)} nello stesso periodo del mese scorso.</p>${dl.map(x=>`<button class="mcmp" data-act="mset" data-v="cat|${x.c.id}"><span class="nm"><span class="dot" style="background:${x.c.color}"></span>${esc(x.c.name)}</span><b class="num ${x.d>0?'neg':'pos'}">${x.d>0?'+':'−'}${eur0(Math.abs(x.d))}</b></button>`).join('')}</div></details>`}}
-  const up=mUpcoming(10);if(up.length)h+=`<details class="panel mtop fold"><summary><h2>In arrivo · 10 giorni <span class="num">−${eur0(up.reduce((s,x)=>s+x.amount,0))}</span></h2></summary><div class="fb">${up.map(x=>`<button class="mcmp"${lnkA(x)}><span class="nm"><span class="dd">${esc(shortDate(x.d))}</span>${esc(x.t)}</span><b class="num">−${eur(x.amount)}</b></button>`).join('')}</div></details>`;
-  return h}
+function mTopHtml(){if(mFiltered())return '';const R=reviewMap(),rl=[...R.keys()].map(id=>S.tx.get(id)).filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date));
+  return rl.length?`<section class="panel mtop warn"><h2>Da controllare <span class="cnt">${rl.length}</span></h2><p class="note" style="margin:0 0 6px">Scegli la categoria, oppure tocca ✓ se combacia con la banca.</p>${rl.slice(0,2).map(t=>mvRow(t,R.get(t.id),'top')).join('')}${rl.length>2?`<button class="lnk" data-act="mset" data-v="review|1">Vedi tutti (${rl.length})</button>`:''}</section>`:''}
 /* uscite previste: ricorrenti non ancora registrate, bollette aperte, scadenze con importo */
 function mUpcoming(days){const t=todayStr(),end=addDays(t,days),out=[];
   for(const r of S.settings.recurring||[]){if(r.type==='inc')continue;for(const ym of [curYm(),addM(curYm(),1)]){if((r.start||'0000-00')>ym)continue;const d=ym+'-'+pad(Math.min(r.day,dim(ym)));if(d<t||d>end)continue;if((S.byM[ym]||[]).some(x=>x.rec===r.id))continue;out.push({d,t:r.desc,amount:r.amount,go:'xric'})}}
   for(const b of itemsOf('bill'))if(!b.paid&&b.due<=end)out.push({d:b.due,t:'Bolletta '+billName(b),amount:b.amount,go:'cute'});
-  for(const x of S.settings.deadlines||[])if(x.amount&&x.date<=end&&x.date>=addDays(t,-30))out.push({d:x.date,t:x.name,amount:x.amount,go:x.area==='casa'?'casa':'piano'});
+  for(const x of S.settings.deadlines||[])if(x.amount&&x.date<=end)out.push({d:x.date,t:x.name,amount:x.amount,...(x.area==='casa'?{go:'casa'}:{go:'piano',sec:'pscad2'})});
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
 
 function mListHtml(){const l=mList();if(!l.length)return `<p class="empty">${mFiltered()?'Nessun movimento con questi filtri.':'Nessun movimento in '+mLabel(S.ym).toLowerCase()+'.'}</p>`;
@@ -80,7 +70,7 @@ function movView(){const f=mf(),l=mList(),inc=l.filter(t=>t.type==='inc'&&!isGir
    +(fil?`<div class="mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
    +`<section class="msum"><div><span>Uscite</span><b class="num">${eur0(exp)}</b></div><div><span>Entrate</span><b class="num">${eur0(inc)}</b></div><div><span>Saldo</span><b class="num ${inc-exp>=0?'pos':''}">${eurS(Math.round((inc-exp)/100)*100).replace(',00','')}</b></div></section>`
    +mTopHtml()
-   +(!fil&&f.per==='month'?`<details class="panel fold mcal"><summary><h2>Calendario del mese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')
+   +(!fil&&f.per==='month'?`<details class="panel fold mcal"${S.mday?' open':''}><summary><h2>Calendario delle spese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')
    +`<div id="list">${mListHtml()}</div>`}
 V.movimenti=movView;
 

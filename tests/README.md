@@ -28,12 +28,19 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | File | Cosa protegge |
 |---|---|
 | `test_core.py` | tutte le schermate si aprono; la barra capisce date e ore; **sul server arriva solo testo cifrato**; i dati tornano identici dopo blocco e sblocco; il backup è cifrato e ripristina; la carta di credito non duplica i movimenti |
+| `test_sicurezza.py` | pagina e memoria pulite dopo blocco e uscita, coda offline che non perde né sovrascrive modifiche, frasi deboli rifiutate, indirizzi strani |
 | `test_faceid.py` | sblocco con Face ID (autenticatore virtuale), import da Apple Pay tramite appunti |
 | `test_intents.py` | ogni domanda alla barra ha una risposta; le proposte del cervello sono valide e non duplicate |
-| `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo |
+| `test_avvisi.py` | cifratura degli avvisi identica all'esempio dello standard, firma valida, nessun testo in chiaro verso il server, errori spiegati, il service worker mostra sempre l'avviso; quali avvisi veri partono e a che ora, coda rifatta a ogni modifica e svuotata quando si disattiva |
+| `test_casa.py` | costi delle utenze, **pagare una bolletta non cambia il "disponibile vero"**, promemoria nel brief e nel calendario, lettura di una bolletta incollata, manutenzione con costo, ogni pagamento una volta sola, attività senza data non urgenti |
+| `test_altro.py` | Altro: menu con lo stato, sicurezza e backup raggiungibili, prova di Apple Pay, promemoria, opportunità |
 | `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
 | `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
-| `test_home.py` | la Home non ripete la stessa cosa, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |
+| `test_home.py` | la Home non ripete la stessa cosa, il bollino di ogni area conta le sue cose da decidere, nessun controllo risulta a posto se è rimandato o senza dati, la sera chiude la giornata e mostra domani, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |
+| `test_finanze.py` | «Pagata» registra la spesa e chiude la scadenza, i consigli aprono la parte giusta del Piano, «indietro» torna in Finanze, niente consigli ripetuti, confronto fra mesi a parità di giorni, scadenze scadute tolte dal disponibile |
+| `test_agenda.py` | ogni voce una volta sola, pagamenti dalla Giornata, scadute che restano su oggi, manutenzione chiusa dalla sua attività, «Salta solo», ritorno a oggi, file .ics con eccezioni e fine ripetizione |
+| `test_attese.py` | «Tengo d'occhio»: frasi riconosciute nella barra, silenzio fino alla data, una sola volta in Home, sollecito chiuso insieme all'attesa, avviso del mattino, impaginazione |
+| `test_comandi.py` | comandi della barra: frasi riconosciute e no, niente cambia prima del sì, risposte a voce, impegni ripetuti, sovrapposizioni, voci simili, pagamenti, voce cambiata nel frattempo, blocco, impaginazione |
 | `test_layout.py` | a 390 pt e, per margine, a 320 pt, in ogni schermata, filtro e foglio: niente fuori schermo, testo tagliato, sovrapposizioni, etichette che escono dal pulsante |
 | `test_movimenti.py` | collegamenti specifici, filtri, «Da controllare», categoria e verifica al volo |
 | `test_scorciatoie.py` | «Un tocco e registri»: conto visibile, scelta prima del tocco, conto cancellato, impaginazione |
@@ -43,7 +50,7 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_microfono.py` | il microfono della barra in Home non resta mai acceso: si ferma da solo, al secondo tocco, uscendo dalla Home, anche nell'app installata su iPhone |
 | `test_teoria.py` | scale e accordi giusti, ogni generatore valido su 300 domande, sessione completa e sblocco |
 | `test_accantonamenti.py` | dopo il pagamento la quota riparte da zero |
-| `test_squadra.py` | la scheda Opportunità non promette ricerche periodiche e dice dove va il motivo di uno scarto |
+| `test_squadra.py` | la scheda Opportunità non promette ricerche periodiche e dice dove va il motivo di uno scarto; il gettone degli agenti si annulla davvero e si ricrea |
 
 ## Come funziona l'aggancio
 

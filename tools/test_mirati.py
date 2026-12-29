@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEMPRE = {'build', 'core'}
 # solo i moduli "foglia", usati da poche altre parti (controllato con `npm run deps`). Tutto il resto → suite completa
 REGOLE = {
-    r'src/(170|180)-.*': 'casa panoramiche layout',
+    r'src/(170|180)-.*': 'agenda casa home panoramiche layout',
     r'src/(212|215|240)-.*': 'movimenti conti panoramiche layout intents',
     r'src/(310|320|330)-.*|growth\.js': 'crescita intents panoramiche layout',
     r'src/(350|365)-.*|courses\.js': 'corsi inglese teoria crescita intents layout',

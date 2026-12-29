@@ -10,7 +10,7 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
-  let html=V[S.view]();const say=!html.includes('data-hub=')&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
+  let html=V[S.view]();const say=!html.includes('data-hub=')&&areaOf(S.view)!=='cre'&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
   document.getElementById('nav').innerHTML=navHtml();
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
@@ -35,7 +35,7 @@ function balancesBody(){const B=balances();const isCur=S.ym===curYm();
 function ccLine(a){const c=ccInfo(a);if(!c)return kindOf(a)==='credito'&&!a.payFrom?' · <b>collega il conto di addebito</b>':'';
   return (c.closed?` · <b>${eur(c.closed.amount)}</b> il ${esc(shortDate(c.closed.debit))}`:'')+(c.running?` · in corso ${eur(c.running)} (addebito ${esc(shortDate(c.runDebit))})`:'')}
 function ccBar(a){const c=ccInfo(a);if(!c||!c.limit)return '';const p=Math.min(100,Math.round(c.used/c.limit*100));return `<div class="ccbar ${p>=90?'over':p>=75?'warn':''}" aria-label="Plafond usato ${p}%"><i style="width:${p}%"></i><span>Plafond ${eur0(c.used)} di ${eur0(c.limit)}</span></div>`}
-const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:'';
+const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:S.held?`<div class="alert"><span><b>${S.held===1?'1 modifica non è':S.held+' modifiche non sono'} ancora sul server</b>: ${S.held===1?'è salvata':'sono salvate'} su questo telefono. Atlas riprova da solo a ogni apertura.</span></div>`:'';
 function barCls(sp,b){const p=b?sp/b:0;return b&&p>=1?'over':b&&p>=.8?'warn':''}
 function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   if(!parts.length)return '<p class="empty">Nessuna uscita in questo mese.</p>';
@@ -47,5 +47,6 @@ function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).fil
 const fold=(key,title,body,def)=>{const open=(ls.get('fold.'+key)??(def?'1':'0'))==='1';return `<details class="panel fold" data-fold="${key}" ${open?'open':''}><summary><h2>${title}</h2></summary><div class="fb">${body}</div></details>`};
 const linkUses=id=>{if(!id)return 0;let n=S.settings.emergencyAcc===id?1:0;for(const g of S.settings.goals)if(g.acc===id)n++;return n};
 const dupNote=id=>linkUses(id)>1?` <b style="color:var(--warn)">· conto usato anche altrove: i soldi sono contati due volte</b>`:'';
+const finBackNav=title=>backNav(S.finBack?AREAS[areaOf(S.finBack)].name:'Altro',title,S.finBack||'altro');
 const backNav=(kick,title,to='altro')=>`<header class="top"><button class="ib" data-go="${to}" aria-label="${to==='altro'?'Torna ad Altro':'Indietro'}">‹</button><h1><span class="kick">${kick}</span>${title}</h1><span style="width:44px"></span></header>`;
 

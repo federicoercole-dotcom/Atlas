@@ -15,7 +15,10 @@ function portal(el,area,swap){const r=el.getBoundingClientRect(),cx=r.left+r.wid
 
 /* inserimento universale dalla Home */
 const WD=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
-function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lunedì').replace(/martedi\b/g,'martedì').replace(/mercoledi\b/g,'mercoledì').replace(/giovedi\b/g,'giovedì').replace(/venerdi\b/g,'venerdì')+' ';let date=null,time=null;const used=[];
+/* «15 gennaio» e «alle 18 e mezza» diventano 15/1 e 18:30 prima di cercare giorno e ora */
+const WM='gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ');
+function parseWhen(text){text=text.replace(new RegExp('\\b(\\d{1,2})[°º]?\\s+(?:di )?('+WM.join('|')+')(?:\\s+(\\d{4}))?\\b','i'),(m,d,mo,y)=>d+'/'+(WM.indexOf(mo.toLowerCase())+1)+(y?'/'+y:'')).replace(/\b(alle|ore|le)\s+(\d{1,2}) e (mezz[ao]|un quarto|\d{2})\b/i,(m,a,h,x)=>a+' '+h+':'+(/^m/i.test(x)?'30':/^u/i.test(x)?'15':x));
+  let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lunedì').replace(/martedi\b/g,'martedì').replace(/mercoledi\b/g,'mercoledì').replace(/giovedi\b/g,'giovedì').replace(/venerdi\b/g,'venerdì')+' ';let date=null,time=null;const used=[];
   const tm=low.match(/\b(?:alle|ore|per le|dalle)\s+(\d{1,2})(?:[:.](\d{2}))?\b|\b(\d{1,2})[:.](\d{2})\b/);if(tm){const h=Number(tm[1]||tm[3]),m=Number(tm[2]||tm[4]||0);if(h<24&&m<60){time=pad(h)+':'+pad(m);used.push(tm[0])}}
   if(/\bdopodomani\b/.test(low)){date=addDays(todayStr(),2);used.push('dopodomani')}else if(/\bdomani\b/.test(low)){date=addDays(todayStr(),1);used.push('domani')}else if(/\boggi\b|\bstasera\b|\bstamattina\b/.test(low)){date=todayStr();used.push((low.match(/\boggi\b|\bstasera\b|\bstamattina\b/))[0])}
   if(!date){for(let i=0;i<7;i++){const re=new RegExp('\\b(?:(?:il|di|questo|prossimo)\\s+)?'+WD[i]+'(?:\\s+prossimo)?(?=\\s)');const mm=low.match(re);if(mm){let n=(i-new Date(todayStr()+'T12:00:00').getDay()+7)%7;if(n===0)n=7;date=addDays(todayStr(),n);used.push(mm[0]);break}}}
@@ -25,7 +28,8 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
 function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}handleSay(raw)}
-function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
+function routeText(raw){const wt=parseWait(raw);if(wt){openForm('wait',null,wt);return}
+  const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
   openForm('task',null,{title:cap(raw)})}
@@ -41,7 +45,7 @@ function parseAtlasClip(txt){const out=[];for(const line of String(txt||'').spli
 function cardAcc(card){const c=String(card||'').toLowerCase().trim(),A=S.settings.accounts;if(c){const n=a=>a.name.toLowerCase().trim();
     const a=A.find(a=>n(a)===c)||A.filter(a=>n(a)&&c.includes(n(a))).sort((x,y)=>n(y).length-n(x).length)[0]||A.filter(a=>n(a).includes(c)).sort((x,y)=>n(x).length-n(y).length)[0];if(a)return a.id}
   return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
-function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
+function openPay(x){if(!x)return;if(x.say){if(!cmdSay(x.say))routeText(x.say);return}
   const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));
   const lc=learnedCat(x.merchant);openEntry(null,{type:'exp',buf:toIn(x.amount).replace(/,00$/,''),cat:lc||g&&g.cat||null,acc:cardAcc(x.card),date:todayStr(),note:x.merchant?cap(x.merchant.toLowerCase()).slice(0,60):'',more:!(lc||g&&g.cat)});
   setTimeout(()=>toast(lc||g&&g.cat?'Da Apple Pay: controlla e registra':'Da Apple Pay: scegli la categoria'+(S.payQ&&S.payQ.length?' · altre '+S.payQ.length+' in coda':'')),80)}

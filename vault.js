@@ -32,7 +32,10 @@ const Vault=(()=>{
   const api={
     ready:()=>!!K,
     lock(){K=null;idCache.clear()},
-    passOk:p=>normPass(p).length>=14,
+    /* lunga, varia, non solo cifre, non una parola ripetuta, non una fila di tasti o di lettere (abcdef, qwerty) */
+    passOk(p){const s=normPass(p).toLowerCase(),fila='abcdefghijklmnopqrstuvwxyz 01234567890 qwertyuiop asdfghjkl zxcvbnm',giu=[...fila].reverse().join('');let n=0;
+      for(let i=0;i+3<=s.length;i++){const t=s.slice(i,i+3);if(fila.includes(t)||giu.includes(t))n++}
+      return s.length>=14&&new Set(s).size>=8&&!/^[\d\W_]+$/.test(s)&&!/^(.+?)\1+$/.test(s)&&n*2<s.length},
     /* prima configurazione: restituisce il record pubblico da salvare e il codice di recupero da mostrare una volta */
     async create(pass){const m=rnd(32),code=genCode();
       const p=await wrap(m,normPass(pass),ITER),r=await wrap(m,normCode(code),RITER);

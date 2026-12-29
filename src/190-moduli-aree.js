@@ -6,11 +6,11 @@ const AF={
    +`<div class="grid2">${fld('f2','Data',`type="date" value="${x.date||todayStr()}"`)}<label class="field">Categoria${sel('f8',Object.entries(EVCAT).map(([k,v])=>[k,v[0]]),x.cat||'personale')}</label></div>`
    +`<div class="grid2">${fld('f3','Inizio',`type="time" value="${x.time||''}"`)}${fld('f4','Fine',`type="time" value="${x.end||''}"`)}</div><p class="note" style="margin:-4px 0 10px">Senza ora di inizio l'impegno dura tutto il giorno.</p>`
    +fld('f5','Luogo',`value="${esc(x.place||'')}" maxlength="80"`)
-   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','Nessuno'],['10','10 min prima'],['30','30 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert||'')}</label></div>`
-   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&S.agDay?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${S.agDay}">Salta solo il ${esc(shortDate(S.agDay))}</button>`:''}</div>`:''),
+   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso${sel('f7',[['','30 min prima'],['no','Nessuno'],['10','10 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert==='30'?'':x.alert||'')}</label></div>`
+   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&F.pre&&F.pre.date&&occursOn(x,F.pre.date)?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${F.pre.date}">Salta solo ${esc(dayName(F.pre.date))}</button>`:''}</div>`:''),
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
-     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim()};
+     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim(),upd:Date.now()};
      closeSheet();if(await saveItems([o]))calOffer('ev-'+o.id,(F.id?'Impegno aggiornato':'Impegno aggiunto · '+shortDate(date)+(o.time?' alle '+o.time:'')))}},
  task:{title:x=>x.id?'Modifica attività':'Nuova attività',html:x=>fld('f1','Cosa fare',`value="${esc(x.title||'')}" maxlength="100"`)
    +`<div class="grid2">${fld('f2','Entro il (facoltativo)',`type="date" value="${x.due||''}"`)}<label class="field">Priorità${sel('f3',[['0','Normale'],['1','Alta']],x.prio||0)}</label></div>`
@@ -19,6 +19,13 @@ const AF={
    async save(F){const title=v('f1').trim();if(!title){toast('Scrivi cosa fare');return}
      const o={...(getItem(F.id)||{_k:'task',id:nid(),done:false,created:Date.now()}),title,due:v('f2'),prio:Number(v('f3'))||0,area:v('f4'),note:v('f5').trim()};
      closeSheet();if(await saveItems([o])){if(o.due)calOffer('task-'+o.id,F.id?'Attività aggiornata':'Attività aggiunta · entro '+shortDate(o.due));else toast(F.id?'Attività aggiornata':'Attività aggiunta')}}},
+ wait:{title:x=>x.id?'Cosa che aspetti':'Tengo d\'occhio',html:x=>fld('f1','Cosa aspetti',`value="${esc(x.title||'')}" maxlength="80" placeholder="es. Rimborso del biglietto"`)
+   +`<div class="grid2">${fld('f2','Da chi (facoltativo)',`value="${esc(x.who||'')}" maxlength="40"`)}${fld('f3','Entro il',`type="date" value="${x.due||addDays(todayStr(),7)}"`)}</div>`
+   +'<p class="note" style="margin:-4px 0 10px">Se quel giorno passa e non è arrivato, te ne riparlo la mattina dopo.</p>'+fld('f4','Note',`value="${esc(x.note||'')}" maxlength="200"`),
+   pre:p=>({title:p.title||'',due:p.due||''}),
+   async save(F){const title=v('f1').trim(),due=v('f3');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(due)){toast('Servono cosa aspetti e una data');return}
+     const o={...(getItem(F.id)||{_k:'wait',id:nid(),since:todayStr(),done:false,created:Date.now()}),title,who:v('f2').trim(),due,note:v('f4').trim()};
+     closeSheet();if(await saveItems([o]))toast(o.done?'Salvata':'Lo tengo d\'occhio fino a '+dayName(due))}},
  maint:{title:x=>x.id?'Manutenzione':'Nuova manutenzione',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="60"`)
    +`<div class="grid2">${fld('f2','Ogni quanti mesi',`inputmode="numeric" value="${x.every||12}"`)}${fld('f3','Ultima volta',`type="date" value="${x.last||''}" max="${todayStr()}"`)}</div>`
    +fld('f4','Note (ditta, telefono, costo indicativo…)',`value="${esc(x.note||'')}" maxlength="200"`)+(x.tip?`<p class="note">${esc(x.tip)}</p>`:'')
@@ -91,23 +98,27 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${def.title(x)}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${def.html(x)}
    <div class="btns" style="justify-content:space-between">${id&&!def.noDel?'<button class="btn del" data-e="fdel">Elimina</button>':'<span></span>'}<button class="btn pri" data-e="fsave">${k==='readings'?'Chiudi':'Salva'}</button></div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open');setTimeout(()=>{const f=document.getElementById('f1');if(f&&!id&&f.tagName==='INPUT'&&!f.value)f.focus()},80)}
-async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
+async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
-function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
+const AREA_ACTS=new Set(['cmdgo','cmdno','cmdpick','cmdto','cmdopen','wdone','waitall','vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqrev','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
+function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const cm=parseCmd(raw);if(cm&&cmdFind(cm).list.length){el.value='';el.blur();cmdSay(raw);return}if(parseWait(raw)){el.value='';el.blur();routeText(raw);return}const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
-  if(act==='agday'){S.agDay=val;draw();return true}
-  if(act==='agpick'){S.agDay=val;draw();return true}
-  if(act==='agym'){S.agYm=val;S.agDay=null;draw();return true}
+  /* agDay nullo = oggi: così a mezzanotte la giornata avanza da sola */
+  if(act==='agday'){S.agDay=val===todayStr()?null:val;S.agYm=null;draw();return true}
+  if(act==='agpick'){S.agDay=val===todayStr()?null:val;draw();return true}
+  if(act==='agym'){S.agYm=val;S.agDay=val===curYm()?null:val+'-01';draw();return true}
   if(act==='agdone'){S.agDone=!!val;draw();return true}
-  if(act==='tdone'){const t=getItem(val);if(!t)return true;const o={...t,done:!t.done,doneAt:t.done?'':todayStr()};el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems([o]).then(ok=>{if(ok&&o.done)toast('Fatta: '+t.title,()=>saveItems([t]))}),o.done?260:0);return true}
+  if(act==='tdone'){const t=getItem(val);if(!t)return true;const l=taskClose(t),old=[t,...l.slice(1).map(x=>getItem(x.id))];el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems(l).then(ok=>{if(ok&&l[0].done)toast('Fatta: '+t.title+(l[1]?' · prossima '+shortDate(maintNext(l[1])):''),()=>saveItems(old))}),l[0].done?260:0);return true}
+  if(/^cmd/.test(act)){cmdAct(act,val);return true}
+  if(act==='wdone'){await waitToggle(val);return true}
+  if(act==='waitall'){S.waitOpen=!S.waitOpen;draw();return true}
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
-  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
-  if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
+  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if((g==='wkstart'||g==='rtopen')&&S.view!=='coach')go('coach');if(/^duo(start|rev)$/.test(g)&&S.duo&&S.view!=='inglese'){S.engTab='duo';go('inglese')}if(g==='hkpaste'&&S.hkManual&&S.view!=='salute')go('salute');return true}
+  if(act==='crego'){const [v1,tab,sec]=val.split('|');if(tab)S.coachTab=tab;go(v1,sec?{sec}:null);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
   if(act==='accver'){S.verAcc=val;go('xver');return true}
   if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}
@@ -129,19 +140,27 @@ async function areaAct(act,val,el){
   if(act==='casadl'){const [n,rp]=val.split('|');openForm('dl',null,{name:n,repeat:rp,area:'casa',date:n==='IMU'?(todayStr()<=todayStr().slice(0,4)+'-06-16'?todayStr().slice(0,4)+'-06-16':todayStr()<=todayStr().slice(0,4)+'-12-16'?todayStr().slice(0,4)+'-12-16':(Number(todayStr().slice(0,4))+1)+'-06-16'):addDays(todayStr(),30)});return true}
   if(act==='evics'){calAdd(['ev-'+val],true);return true}
   if(act==='evicsall'){calAdd(null,true);return true}
-  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
+  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato '+dayName(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
   if(act==='clip'){clipImport();return true}
+  if(act==='cliptest'){ls.set('atlas.clip','');navigator.clipboard.writeText(CLIP_TEST).then(()=>toast('Copiata: ora tocca Incolla'),()=>toast('Tieni premuto sulla riga e scegli Copia'));return true}
   if(act==='sqsetup'||act==='sqtok'){squadSetup();return true}
+  if(act==='sqrev'){await squadRevoke();return true}
   if(act==='sqpull'){const n=await squadPull();if(!n)toast('Nessuna proposta nuova');return true}
   if(act==='sqfb'){const k=agentKeys();if(k){await saveItems([{...k,feedback:k.feedback===false}]);toast(k.feedback===false?'Feedback attivo':'Feedback disattivato: gli agenti non vedranno le tue decisioni')}return true}
   if(act==='propok'){propDecide(val,'ok');return true}
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='pushon'){pushOn();return true}
+  if(act==='pushoff'){pushOff();return true}
+  if(act==='pushtest'){pushTest();return true}
+  if(act==='arealook'){areaSheet(val);return true}
+  if(act==='areago'){closeSheet();go(val);return true}
+  if(act==='agopen'){go('agenda',{day:val});return true}
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
-  if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
+  if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
   if(act==='askq'){handleSay(val);return true}
@@ -153,6 +172,7 @@ async function areaAct(act,val,el){
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
   else{lines.push('DTSTART;VALUE=DATE:'+dd,'DTEND;VALUE=DATE:'+icsDate(addDays(e.date,1)))}
-  if(e.rep&&e.rep!=='none')lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]);
+  if(e.rep&&e.rep!=='none'){lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]+(e.until?';UNTIL='+icsDate(e.until)+(e.time?'T235959':''):''));
+    for(const d of e.skip||[])lines.push(e.time?'EXDATE:'+icsDate(d)+'T'+e.time.replace(':','')+'00':'EXDATE;VALUE=DATE:'+icsDate(d))}
   if(e.place)lines.push('LOCATION:'+icsEsc(e.place));
-  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
+  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.alert==='no'?[]:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}

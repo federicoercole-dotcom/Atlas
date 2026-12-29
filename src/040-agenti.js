@@ -36,9 +36,17 @@ async function squadSetup(){const btn=document.querySelector('[data-act=sqsetup]
     const tok=Vault.b64(Vault.rnd(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),hash=hexOf(await crypto.subtle.digest('SHA-256',te8(tok)));
     let r=await sb.from('agent_pub').upsert({user_id:S.uid,enc_pub:k.encPub,sign_pub:JSON.stringify(k.sigPub),updated_at:new Date().toISOString()},{onConflict:'user_id'});if(r.error)throw r.error;
     r=await sb.from('agent_tokens').upsert({user_id:S.uid,token_hash:hash},{onConflict:'user_id'});if(r.error)throw r.error;
+    if(k.tok===false)await saveItems([{...k,tok:true}]);
     logEvent('squadra',old?'nuovo gettone':'chiavi e gettone creati');S.newToken=tok;showToken()}
   catch(e){console.warn(e);toast(missingTable(e)?'Prima esegui lo script supabase/03-agents.sql su Supabase':'Non riuscito: '+(e.message||'errore'))}
   finally{draw()}}
+/* annulla il gettone: da quel momento chi lo ha non deposita né legge più nulla; chiavi e proposte restano */
+async function squadRevoke(){const k=agentKeys();if(!k)return;if(S.offline){toast('Serve la connessione per annullare il gettone');return}
+  if(!confirm('Annullare il gettone? Gli agenti non potranno più consegnare proposte finché non ne crei uno nuovo e lo incolli su GitHub.'))return;
+  try{let r=await sb.from('agent_tokens').delete().eq('user_id',S.uid);if(r.error)throw r.error;
+    r=await sb.from('agent_tokens').select('user_id').eq('user_id',S.uid);if(r.error)throw r.error;if(r.data&&r.data.length)throw new Error('il gettone è ancora attivo');
+    await saveItems([{...k,tok:false}]);logEvent('squadra','gettone annullato');toast('Gettone annullato')}
+  catch(e){console.warn(e);toast('Non riuscito: '+(e.message||'errore'))}finally{draw()}}
 function showToken(){const t=S.newToken;if(!t)return;F={k:'sqtoken',id:null,pre:{}};E=null;
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Gettone della squadra</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    <p style="margin:0 0 10px;font-size:15px">Copialo e incollalo su GitHub, nel repository <b>atlas-lab</b>: <b>Settings → Secrets and variables → Actions → New repository secret</b>, nome <code>AGENT_TOKEN</code>.</p>
@@ -71,10 +79,11 @@ function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='
   const reps=itemsOf('prop').filter(p=>p.kind==='report').sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,3);
   if(!k)return `<section class="panel squad"><h2>Squadra AI</h2><p style="margin:0 0 12px;font-size:15px">Quando lo chiedi, Scout e Analista cercano prodotti digitali che <b>gli agenti</b> possono creare, li valutano e te li propongono qui. Non possono leggere niente di Atlas: le proposte arrivano cifrate e solo questo telefono le apre.</p>
     <ol class="steps"><li>Esegui <code>supabase/03-agents.sql</code> su Supabase.</li><li>Tocca il pulsante qui sotto: genero le chiavi e il gettone.</li><li>Incolla il gettone su GitHub in atlas-lab.</li></ol><button class="btn pri" data-act="sqsetup">Attiva la squadra</button></section>`;
-  return `<section class="panel squad"><h2>Squadra AI <span class="tag good">attiva</span></h2>
-   ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Una ricerca parte solo quando la chiedi.</p>'}
+  return `<section class="panel squad"><h2>Squadra AI ${k.tok===false?'<span class="tag">ferma</span>':'<span class="tag good">attiva</span>'}</h2>
+   ${nuove.length?nuove.map(propCard).join(''):`<p class="empty-s">${k.tok===false?'Gettone annullato: per riprendere creane uno nuovo.':'Nessuna proposta nuova. Una ricerca parte solo quando la chiedi.'}</p>`}
    ${reps.map(r=>`<details class="prop report"><summary><span class="ptx"><b>${esc(r.title)}</b><span>Rapporto · ${esc(shortDate(r.at.slice(0,10)))}</span></span></summary><div class="pbody"><p>${esc(r.summary)}</p></div></details>`).join('')}
    ${old.length?`<details class="fold sub"><summary>Già decise (${old.length})</summary>${old.slice(0,20).map(propCard).join('')}</details>`:''}
-   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
-   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></section>`}
+   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button></div>
+   <details class="fold sub" data-fold="sqset"${ls.get('fold.sqset')==='1'?' open':''}><summary>Impostazioni della squadra</summary><div class="btns"><button class="btn sm" data-act="sqtok">Nuovo gettone</button>${k.tok===false?'':'<button class="btn sm del" data-act="sqrev">Annulla gettone</button>'}<button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
+   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate. Un nuovo gettone annulla il precedente e va incollato su GitHub.</p></details></section>`}
 

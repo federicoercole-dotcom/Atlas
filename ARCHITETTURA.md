@@ -35,6 +35,11 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 | `listen.js` | ascolto dal microfono: altezza note (autocorrelazione), cromagramma, accordi |
 | `style.css` | grafica |
 | `sw.js` | service worker: offline e aggiornamenti |
+| `supabase/04-avvisi.sql` | coda degli avvisi (buste chiuse e orario) e orologio che ogni minuto sveglia la funzione `avvisi` (lo esegue il proprietario) |
+| `supabase/functions/avvisi/` | funzione che consegna ad Apple gli avvisi già cifrati e firmati dal telefono (la incolla il proprietario) |
+| `supabase/05-sicurezza.sql` | permessi stretti sulla coda degli avvisi; versioni precedenti di dati e chiavi, cifrate, conservate 30 giorni (lo esegue il proprietario, dopo 04) |
+| `supabase/06-ripristino.sql` | solo in emergenza: riporta dati e chiavi a un momento degli ultimi 30 giorni |
+| `supabase/verifica.sql` | controllo in sola lettura: ogni riga deve dire OK |
 | `supabase/*.sql` | tabelle `vault`, `vault_keys`, regole RLS + obbligo 2FA (aal2) |
 | `tools/release.py` | rilascio |
 | `tools/test_mirati.py` | mentre si lavora: lancia solo i test delle parti toccate (nel dubbio, tutti) |
@@ -46,6 +51,8 @@ I dati personali sono **cifrati sul telefono** prima di partire: Supabase conser
 - Tipi principali: `ev` impegno, `task` attività, `tx` movimento, `util` utenza, `bill` bolletta, `maint` manutenzione, `daylog` salute del giorno, `coach` anamnesi, record dei corsi.
 - `S.settings` (cifrato): conti, categorie, ricorrenze, scadenze, preferenze.
 - Copia locale cifrata per l'uso offline; sincronizzazione incrementale (`syncDelta`).
+- Coda delle modifiche offline (`flushQueue`): un'operazione esce dalla coda solo quando il server l'ha accettata. Finché resta, la voce si vede (`overlayQ`) e un avviso lo dice (`S.held`). Una scrittura più recente toglie dalla coda le versioni vecchie della stessa voce (`dropQ`).
+- Blocco e uscita passano da `wipePlain()`: niente dati in chiaro in memoria o nella pagina. Un nuovo campo di `S` con dati personali va aggiunto lì. `closeSheet()` svuota il foglio: leggere i campi prima di chiuderlo.
 
 ## Come è fatto il codice
 
@@ -58,9 +65,23 @@ Meccanica: stato globale `S`, una funzione `draw()` ridisegna la vista corrente,
 `data-act` (azioni), `data-g` (crescita) e `data-go` (navigazione). I moduli usano `openForm(tipo,id)`; il salvataggio
 passa da `saveItems`, `saveRows`, `mutateSettings`.
 
-Collegamenti: ogni segnalazione (cervello, briefing, Consulente, Piano) porta al punto esatto. `openMov({cat, acc, per, type, avoid, label})` apre Movimenti già filtrati; `lnkA(x)` genera il collegamento da `x.mov` o `x.go`. Una segnalazione nuova deve avere il suo.
+Collegamenti: ogni segnalazione (cervello, briefing, Consulente, Piano) porta al punto esatto. `openMov({cat, acc, per, type, avoid, label})` apre Movimenti già filtrati; `lnkA(x)` genera il collegamento da `x.mov` o `x.go`; con `x.sec` (la chiave di un `fold`) apre anche il riquadro giusto della scheda. Una segnalazione nuova deve avere il suo.
 
-Home: una frase, la barra con il microfono, due numeri, la lista «Da decidere» e la giornata. `homeTodo()` unisce proposte del cervello (`brainList`), segnali (`homeBrief`) e voci da mettere nel calendario, senza doppioni: una segnalazione nuova va aggiunta a una di queste fonti, non come nuovo riquadro. Le urgenze (`p<=1`) restano sempre in vista, fino a tre.
+Cosa conta adesso (`src/125-cosa-conta.js`): solo dati, senza grafica, perché lo stesso giudizio serva alla Home e a chi verrà dopo. `dayPhase()` dice mattina, giorno o sera (dalle 20); `areaNums()` dà numero e destinazione delle quattro aree; `areaChecks(area, todoList())` dà l'esito dei controlli: da decidere, rimandato da te, a posto, dati mancanti. Ogni segnale porta il nome del suo controllo (`c`; per il cervello la tabella `BRAIN_C`): un controllo risulta a posto solo se nessun segnale lo riguarda. Una regola nuova va collegata a un controllo.
+
+Home: una frase, la barra con il microfono, le quattro aree (il bollino conta le cose da decidere, il tocco apre il foglio dei controlli), la lista «Da decidere» e la giornata. La sera propone di spostare ciò che è rimasto aperto e mostra domani. `todoList(area)` (senza area: Home; `'fin'`: Riepilogo di Finanze) unisce proposte del cervello (`brainList`), segnali (`homeBrief`) e voci da mettere nel calendario, senza doppioni: una segnalazione nuova va aggiunta a una di queste fonti, non come nuovo riquadro. Le urgenze (`p<=1`) restano sempre in vista, fino a tre.
+
+Finanze: ogni informazione ha una sola scheda. Riepilogo = oggi e prossimi 10 giorni; Movimenti = elenco e cose da controllare; Piano = tetti, quote, scadenze, debiti; Consulente = consigli e confronti. I riquadri chiusi mostrano la cifra nel titolo.
+
+Agenda: `dayPlan(d)` è l'unica fonte di ciò che riguarda un giorno (impegni, attività, manutenzioni, scadenze, bollette) per Home, Giornata e Calendario; `planRow` è l'unica riga: toccarla apre la voce, il cerchio la chiude. `S.agDay` nullo significa oggi e si azzera entrando o uscendo dall'area (`agReset`). `taskClose` chiude anche la manutenzione da cui nasce un'attività (`mref`).
+
+Tengo d'occhio (`src/132-attese.js`): record cifrato `wait` (`title`, `who`, `since`, `due`, `done`) per ciò che si aspetta dagli altri. Fino a `due` sta in silenzio nella riga chiusa della Home e in Agenda, Attività; dal giorno dopo la regola `wait:` del cervello lo porta in «Da decidere» (Arrivato, Sollecita oggi, Altri 7 giorni) e `pushList()` lo conta nell'avviso del mattino, una volta sola. Il sollecito è un'attività con `wref`: `waitToggle` la chiude insieme all'attesa. `parseWait(testo)` riconosce «aspetto…» e «tieni d'occhio…» prima di spese e date; con un orario resta un impegno.
+
+Comandi (`src/145-comandi.js`): «sposta…», «segna fatta…», «annulla…» su voci esistenti, dalla barra in Home, da Agenda, Attività e da Siri. `parseCmd` capisce la frase (`sure:false` = vale come comando solo se trova la voce), `cmdFind` trova le voci, `cmdAsk` mostra la conferma; scrive solo `cmdRun`, dopo il sì e solo se la voce non è cambiata nel frattempo. Di un impegno ripetuto cambia sempre e solo la volta indicata. Scadenze, bollette e manutenzioni si chiudono da qui, ma si spostano dalla loro scheda. La conferma aperta sta in `S.cmd` e si cancella al blocco.
+
+Casa: Stato = cosa fare nei prossimi 14 giorni (`casaAgenda`, `casaRow`: toccare apre, il pulsante chiude); Interventi = tutte le manutenzioni; Utenze = pagamenti aperti, poi un riquadro chiuso per utenza con il costo nel titolo. Una bolletta aperta compare solo in «Da pagare».
+
+Avvisi ad app chiusa (`src/045-avvisi.js`): il telefono cifra l'avviso per la propria iscrizione (RFC 8291) e firma il permesso di spedirlo con una chiave VAPID che sta nella cassaforte (`pushkeys`). La funzione `avvisi` su Supabase non ha chiavi: riceve busta chiusa, firma e indirizzo di Apple, e consegna. Il server vede quando e a quale dispositivo, mai il testo. I testi restano comunque generici, perché compaiono sullo schermo bloccato. `pushList()` decide quali: prima di ogni impegno con un'ora, la mattina e la sera solo se c'è qualcosa; mai importi, e i nomi solo se il proprietario lo sceglie. `pushPlan()` li prepara per 14 giorni e sostituisce la coda sul server (`avvisi_programma`) a ogni sblocco, ritorno nell'app e modifica: finché Atlas resta chiuso i dati non cambiano, quindi gli avvisi restano giusti. L'iscrizione del telefono sta nella cassaforte (`pushkeys.sub`), così anche Atlas aperto sul computer prepara avvisi per il telefono. Sul server `pg_cron` sveglia la funzione con un biglietto usa e getta (`giro`): niente chiavi segrete; tre tentativi se Apple non risponde. La funzione va tenuta con «Verify JWT» spento, perché i controlli li fa da sé.
 
 ## Piano di riorganizzazione (in corso)
 

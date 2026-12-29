@@ -50,7 +50,8 @@ function quickHtml(){const q=E.ql=quickList(E.accSel?E.acc:null),A=S.settings.ac
   return `<div class="quick"><span class="note" style="margin:0">Un tocco e registri${A.length>1?', pagando con:':':'}</span>${A.length>1?`<div class="chips scroll" id="qaccs">${acc('','Abituale')}${A.map(a=>acc(a.id,a.name)).join('')}</div>`:''}
    ${q.map((x,i)=>`<button class="qk" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(x.t.cat).color}"></span><span class="qt"><span>${esc(quickName(x.t))}</span><small>${esc(accName(x.acc))}</small></span><b class="num">${eur(x.t.amount)}</b></button>`).join('')}</div>`}
 function quickSave(x){if(!x)return;const q=x.t,t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:x.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+quickName(t)+' · '+accName(t.acc),()=>saveRows([],[t]))})}
-function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
+/* un foglio chiuso non resta nella pagina: può contenere importi, frasi o codici */
+function closeSheet(){sheet.innerHTML='';S.bioPending=null;S.newToken=null;sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};
@@ -71,12 +72,12 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   const t={id:prev?prev.id:nid(),date:E.date,amount,type:E.type,cat:E.cat,acc:E.acc,note:E.note.trim(),avoid:E.type==='exp'&&E.avoid,rec:E.rec||null,ts:mode==='edit'?(E.ts||Date.now()):Date.now()};
   if(prev&&prev.chk&&prev.amount===t.amount&&prev.date===t.date&&prev.acc===t.acc)t.chk=prev.chk; // la verifica resta solo se il movimento non cambia
   if(t.type==='exp'&&t.note&&!t.rec)learnCat(t.note,t.cat);
-  const E_detr=E.detr;ls.set('lastAcc',E.acc);closeSheet();
+  const E_detr=E.detr,E_dl=E.type==='exp'&&mode!=='edit'?E.dl:null;ls.set('lastAcc',E.acc);closeSheet();
   const c=catById(t.cat),ym=t.date.slice(0,7);let msg=(mode==='edit'?'Modificata: ':'Registrata: ')+eur(amount)+' · '+c.name;
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
   {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts,t.id))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
-  saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
+  saveRows([t],prevRows).then(ok=>{if(!ok)return;if(E_dl){const nx=dlClose(E_dl);msg+=nx?' · prossima scadenza '+shortDate(nx):' · scadenza chiusa'}toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
   const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts,t.id)}).map(t=>accName(t.acc));
   saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}

@@ -108,12 +108,12 @@ function coachNotes(){const p=fitP();if(!p||!anaOf(p))return [];const out=[],t=t
   else if(wd>=3&&done+plan<tg)out.push(['warn','Sei indietro con gli allenamenti',`${done} su ${tg} e mancano ${7-wd} ${plur(7-wd,'giorno','giorni')}: pianificane ${tg-done-plan} qui sotto.`]);
   const rd=readiness();if(rd&&rd.lvl!=='ok')out.push([rd.lvl==='low'?'warn':'info',rd.label,`${cap(rd.why.join(', '))}. ${rd.tip}`]);
   const w=weightTrend();if(w){const lim=-0.01*w.last;
-    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Alimentazione puoi aggiornare la stima delle calorie.`]);
+    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Nutrizione puoi aggiornare la stima delle calorie.`]);
     else if(w.per<lim)out.push(['info','Stai scendendo molto in fretta',`${fmt1(w.per)} kg a settimana, oltre l'1% del peso: rischi di perdere muscolo. Mangia le proteine indicate e non saltare i pasti.`]);
     else if(g==='grasso'&&w.per<=-0.15)out.push(['ok','Peso in discesa al ritmo giusto',`${fmt1(w.per)} kg a settimana: è il ritmo sostenibile.`])}
-  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`]);
-  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`]);
-  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.']);
+  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`,'salute']);
+  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`,'salute']);
+  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.','check']);
   return out}
 /* ---------- briefing e risposte ---------- */
 Object.assign(AREA_SAY,{

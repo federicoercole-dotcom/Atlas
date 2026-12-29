@@ -85,3 +85,54 @@ def test_inglese_sessione_duolingo(app):
     app.go('inglese', 600)
     app.pg.locator('[data-g=duosk][data-v="0"]').dispatch_event('click'); app.pg.wait_for_timeout(200); app.click('[data-g=duostart]', 300)
     assert app.js("!!__t.S.duo&&__t.S.duo.ex.length>=8")
+
+
+def test_oggi_essenziale(app):
+    app.go('crescita', 500)
+    assert 'Anamnesi' in app.js("__t.creData().day[0].t")                # senza anamnesi il primo passo è lì
+    app.seed([ana()]); app.go('crescita', 500)
+    pg = app.pg
+    assert pg.locator('.ccard').count() == 0 and pg.locator('#asay').count() == 0 and pg.locator('.cresay').count() == 0
+    assert pg.locator('[data-hub=cre] .cnode').count() == 5
+    app.click('.cday [data-v^="crego"], .cday [data-v="coach|prog|cocheck"]', 500)
+    assert app.js("__t.S.view+'|'+__t.S.coachTab") == 'coach|prog' and pg.locator('#gw').is_visible()
+    app.go('crescita', 500); app.click('.cnx[data-go=chitarra]', 500)     # apre il punto dove si mette in agenda
+    assert pg.locator('details[data-fold=esched_chitarra][open]').count() == 1
+
+
+def test_oggi_apre_subito_la_sessione(app):
+    app.seed([ana()]); app.go('crescita', 500)
+    app.click('.cday [data-v^="duostart"]', 600)
+    assert app.js("__t.S.view==='inglese'&&__t.S.duo.ex.length>=8") and app.pg.locator('.duo-run').count() == 1
+
+
+def test_apple_watch_importa_al_ritorno(app):
+    """Il comando si apre fuori da Atlas: al ritorno la voce di Oggi diventa «Importa», anche se l'app è ripartita."""
+    app.seed([ana()]); app.js("localStorage.setItem('hkWait',String(Date.now()))"); app.go('crescita', 500)
+    assert 'Importa' in app.pg.locator('.cday', has_text='Apple Watch').inner_text()
+    app.go('salute', 400); assert app.pg.locator('.hkbtns .pri').get_attribute('data-g') == 'hkpaste'
+    app.js("localStorage.setItem('hkWait','0')"); app.go('crescita', 400); app.go('salute', 400)
+    assert app.pg.locator('.hkbtns .pri').get_attribute('data-g') == 'hkrun'
+
+
+def test_misura_sbagliata_si_toglie(app):
+    app.seed([ana(), {'_k': 'bp', 'id': 'p1', 'date': iso(-1), 'time': '08:00', 'sys': 200, 'dia': 60, 'hr': None}, {'_k': 'body', 'id': 'k1', 'date': iso(-1), 'weight': 40, 'waist': None}])
+    app.go('salute', 400); app.click('[data-fold=hkbpl]>summary', 200); app.click('[data-g=logdel][data-v=p1]', 500)
+    assert app.js("__t.S.items.has('p1')") is False
+    app.js("__t.S.coachTab='prog'"); app.go('coach', 400); app.click('[data-fold=cobody]>summary', 200); app.click('[data-g=logdel][data-v=k1]', 500)
+    assert app.js("__t.S.items.has('k1')") is False
+
+
+def test_segnali_una_volta_sola(app):
+    """Sonno e passi stanno in Salute, non anche nei messaggi del coach."""
+    app.seed([ana()] + [{'_k': 'daylog', 'id': f'd{i}', 'date': iso(-i), 'steps': 4100, 'sleep': 6.5, 'src': 'watch'} for i in range(0, 8)])
+    app.go('salute', 400); txt = app.pg.locator('main').inner_text(); assert 'Dormi poco' in txt and 'Passi sotto' in txt
+    app.js("__t.S.coachTab='train'"); app.go('coach', 400); txt = app.pg.locator('main').inner_text(); assert 'Dormi poco' not in txt and 'Passi sotto' not in txt
+
+
+def test_numeri_nutrizione_nel_riquadro(browser):
+    from conftest import open_app
+    for w in (390, 320):
+        a = open_app(browser, w); a.seed([ana()]); a.js("__t.S.coachTab='food'"); a.go('coach', 400)
+        assert not a.overflow() and not a.overlap(), w
+        a.ctx.close()

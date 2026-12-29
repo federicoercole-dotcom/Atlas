@@ -125,6 +125,7 @@ async function loadOnline(){
   if(!st){S.settings=normSettings(clone(DEF));const row=await sealRow(S.settings,'s');const {error}=await sb.from('vault').upsert(row,{onConflict:'user_id,id',ignoreDuplicates:true});if(error)throw error;
     const {data:again}=await sb.from('vault').select('iv,ct,updated_at').eq('user_id',S.uid).eq('id',sid).maybeSingle();if(again){S.settings=normSettings(await Vault.open(sid,again.iv,again.ct));S.settingsAt=again.updated_at}}
   else{S.settings=normSettings(st.data);S.settingsAt=st.updated_at}
+  await overlayQ();
   let first=curYm();for(const t of S.tx.values())if(t.date.slice(0,7)<first)first=t.date.slice(0,7);S.firstYm=first;S.loadedFrom=first;reindex();
   await runRecurring();await runCards();snapshotNetWorth()}
 async function ensureMonth(){}
@@ -138,7 +139,7 @@ async function syncDelta(){if(!S.rowMap||!Vault.ready())return loadOnline();
     for(const r of data){try{const o=await Vault.open(r.id,r.iv,r.ct);if(r.k==='s'){S.settings=normSettings(o);S.settingsAt=r.updated_at}else{const old=S.rowMap.get(r.id);if(old&&old.lid!==o.id){if(old.k==='tx')S.tx.delete(old.lid);else S.items.delete(old.lid)}putRec(o);S.rowMap.set(r.id,{at:r.updated_at,lid:o.id,k:o._k})}changed=true}catch(e){}}}
   if(changed){reindex();await runRecurring();await runCards()}return changed}
 function normSettings(d){d=d||{};const s={...clone(DEF),...d};s.accounts=d.accounts||clone(DEF.accounts);s.cats=(d.cats||clone(DEF.cats)).map(c=>c.type==='exp'&&c.need===undefined?{...c,need:NEEDS.includes(c.id)}:c);s.recurring=d.recurring||[];s.goals=d.goals||[];s.emergency=d.emergency||0;s.opps=d.opps||[];s.oppRate=d.oppRate||2000;
-  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{gh2fa:true,sb2fa:true,branch:true};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
+  s.funds=d.funds||[];s.debts=d.debts||[];s.detr=d.detr||[];s.dismiss=d.dismiss||{};s.nw=d.nw||{};s.secChecks=d.secChecks||{};s.emergencyAcc=d.emergencyAcc||null;s.deadlines=d.deadlines||[];s.zeroDays=d.zeroDays||[];
   s.home=d.home||{};s.lockMin=d.lockMin===undefined?5:d.lockMin;
   if(!s.cats.some(c=>c.extra))s.cats.push({id:'mensilita',name:'Tredicesima / 14ª',type:'inc',budget:0,color:'#b9895f',extra:true});
   return s}
@@ -166,6 +167,7 @@ async function writeRecs(up,delIds){const rows=await Promise.all(up.map(r=>sealR
   if(S.offline||navigator.onLine===false){enqueue({up:rows,del});return 'queued'}
   if(rows.length){const {error}=await sb.from('vault').upsert(rows,{onConflict:'user_id,id'});if(error){if(isNetErr(error)){enqueue({up:rows,del});return 'queued'}throw error}}
   if(del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del);if(error){if(isNetErr(error)){enqueue({up:[],del});return 'queued'}throw error}}
+  dropQ([...rows.map(r=>r.id),...del]);
   if(S.rowMap){rows.forEach((r,i)=>S.rowMap.set(r.id,{at:r.updated_at,lid:up[i].id,k:up[i]._k}));del.forEach(id=>S.rowMap.delete(id))}
   return 'ok'}
 /* oggetti generici (agenda, casa): aggiornamento ottimistico + annulla in caso di errore */
@@ -190,25 +192,40 @@ async function runRecurring(){if(S.offline||navigator.onLine===false)return;cons
 /* ================= offline: copia locale cifrata ================= */
 const SNAP='atlas.snap.v2',QK='atlas.queue.v2',KEYS='atlas.keys.v1';let snapT=0;
 try{localStorage.removeItem('budget.snap.v1')}catch(e){} /* vecchia copia in chiaro */
-function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800)}
+function snapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,800);pushSoon()}
 async function saveSnap(){if(!S.uid||!S.settings||!Vault.ready()||S.phase!=='app'&&S.phase!=='loading')return;
   try{const body={settings:S.settings,settingsAt:S.settingsAt,tx:[...S.tx.values()].map(recOf),items:[...S.items.values()],firstYm:S.firstYm,rowMap:S.rowMap?[...S.rowMap]:null,at:Date.now()};
     const {iv,ct}=await Vault.seal('local-snapshot',body);localStorage.setItem(SNAP,JSON.stringify({uid:S.uid,iv,ct}))}catch(e){console.warn('snap',e)}}
 async function loadSnap(){try{const j=JSON.parse(localStorage.getItem(SNAP)||'null');if(!j||j.uid!==S.uid||!Vault.ready())return null;return await Vault.open('local-snapshot',j.iv,j.ct)}catch(e){return null}}
-async function applySnapQ(j){applySnap(j);for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}}reindex()}
+async function applySnapQ(j){applySnap(j);await overlayQ();reindex()}
+/* le modifiche in attesa si vedono anche se il server non le ha ancora */
+async function overlayQ(){for(const op of getQ()){for(const r of op.up||[]){try{putRec(await Vault.open(r.id,r.iv,r.ct))}catch(e){}}
+  for(const id of op.del||[]){const m=S.rowMap&&S.rowMap.get(id);if(m){if(m.k==='tx')S.tx.delete(m.lid);else S.items.delete(m.lid)}}}}
 function applySnap(j){S.settings=normSettings(j.settings);S.settingsAt=j.settingsAt;S.tx=new Map();S.items=new Map();for(const r of j.tx||[])putRec(r);for(const i of j.items||[])S.items.set(i.id,i);S.firstYm=j.firstYm;S.loadedFrom=j.firstYm;S.snapAt=j.at;S.rowMap=j.rowMap?new Map(j.rowMap):null;reindex()}
 function clearSnap(){try{localStorage.removeItem(SNAP)}catch(e){}}
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QK)||'[]').filter(o=>o.uid===S.uid)}catch(e){return []}};
-const setQ=q=>{try{localStorage.setItem(QK,JSON.stringify(q))}catch(e){}};
-function enqueue(op){const q=getQ();q.push({...op,uid:S.uid,at:Date.now()});setQ(q);saveSnap()}
+const setQ=q=>{let o=[];try{o=JSON.parse(localStorage.getItem(QK)||'[]').filter(x=>x.uid!==S.uid)}catch(e){}localStorage.setItem(QK,JSON.stringify([...o,...q]))}; /* le modifiche di un altro account non si toccano */
+/* se la memoria del telefono è piena l'errore arriva a chi salva: mai dire «salvato» quando non lo è */
+function enqueue(op){setQ([...getQ(),{...op,n:nid(),uid:S.uid,at:Date.now()}]);saveSnap()}
+/* ciò che il server ha appena accettato supera le modifiche più vecchie della stessa voce ancora in coda (tutta, o solo prima dell'operazione n) */
+function dropQ(ids,n){const q=getQ(),has=new Set(ids),end=n?q.findIndex(o=>o.n===n):q.length;if(!q.length||!ids.length)return;
+  setQ(q.map((o,i)=>i>=end?o:{...o,up:(o.up||[]).filter(r=>!has.has(r.id)),del:(o.del||[]).filter(x=>!has.has(x))}).filter(o=>o.n===n&&n||o.up?.length||o.del?.length))}
+const authFail=e=>!!e&&(['42501','PGRST301','PGRST303'].includes(e.code)||/JWT/i.test(e.message||''));
 let flushing=false;
-async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false)return;const q=getQ();if(!q.length)return;flushing=true;let sent=0;
-  try{while(q.length){const op=q[0];
-      if(op.up&&op.up.length){const {error}=await sb.from('vault').upsert(op.up,{onConflict:'user_id,id'});if(error){if(isNetErr(error))break;console.warn(error);toast('Un dato salvato offline è stato rifiutato dal server')}}
-      if(op.del&&op.del.length){const {error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',op.del);if(error&&isNetErr(error))break}
-      q.shift();setQ(q);sent++}}
+/* si toglie dalla coda solo ciò che il server ha accettato. Accesso scaduto o errore del server: ci si ferma, resta tutto e si riprova.
+   Un dato che il database non accetta (codici 22 e 23) resta in coda, ma non blocca gli altri */
+async function flushQueue(){if(flushing||!S.uid||navigator.onLine===false||!getQ().length)return;flushing=true;let sent=0,fail=null;const skip=new Set();
+  try{setQ(getQ().map(o=>o.n?o:{...o,n:nid()}));
+    for(let op;(op=getQ().find(o=>!skip.has(o.n)));){let error=null;const up=op.up||[],del=op.del||[];
+      if(up.length)({error}=await sb.from('vault').upsert(up,{onConflict:'user_id,id'}));
+      if(!error&&del.length)({error}=await sb.from('vault').delete().eq('user_id',S.uid).in('id',del));
+      if(error){if(isNetErr(error)){break}fail=error;console.warn('coda',error);if(/^2[23]/.test(error.code||'')){skip.add(op.n);continue}break}
+      dropQ([...up.map(r=>r.id),...del],op.n);setQ(getQ().filter(o=>o.n!==op.n));sent++}}
+  catch(e){if(!isNetErr(e))throw e}
   finally{flushing=false}
-  if(sent){S.offline=false;toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline');draw()}}
+  const left=getQ().length;S.held=fail?left:0;if(sent)S.offline=false;if(S.phase!=='app')return;if(sent||fail)draw();
+  if(fail){toast(left===1?'1 modifica non inviata: resta sul telefono':left+' modifiche non inviate: restano sul telefono');if(authFail(fail))route()}
+  else if(sent)toast(sent===1?'Inviata 1 modifica fatta offline':'Inviate '+sent+' modifiche fatte offline')}
 window.addEventListener('pagehide',()=>document.body.classList.add('cloak'));window.addEventListener('pageshow',()=>document.body.classList.remove('cloak'));
 window.addEventListener('online',async()=>{if(S.phase!=='app')return;await flushQueue();if(S.offline){try{await loadOnline();S.offline=false;saveSnap();draw()}catch(e){}}});
 
@@ -250,9 +267,17 @@ async function squadSetup(){const btn=document.querySelector('[data-act=sqsetup]
     const tok=Vault.b64(Vault.rnd(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),hash=hexOf(await crypto.subtle.digest('SHA-256',te8(tok)));
     let r=await sb.from('agent_pub').upsert({user_id:S.uid,enc_pub:k.encPub,sign_pub:JSON.stringify(k.sigPub),updated_at:new Date().toISOString()},{onConflict:'user_id'});if(r.error)throw r.error;
     r=await sb.from('agent_tokens').upsert({user_id:S.uid,token_hash:hash},{onConflict:'user_id'});if(r.error)throw r.error;
+    if(k.tok===false)await saveItems([{...k,tok:true}]);
     logEvent('squadra',old?'nuovo gettone':'chiavi e gettone creati');S.newToken=tok;showToken()}
   catch(e){console.warn(e);toast(missingTable(e)?'Prima esegui lo script supabase/03-agents.sql su Supabase':'Non riuscito: '+(e.message||'errore'))}
   finally{draw()}}
+/* annulla il gettone: da quel momento chi lo ha non deposita né legge più nulla; chiavi e proposte restano */
+async function squadRevoke(){const k=agentKeys();if(!k)return;if(S.offline){toast('Serve la connessione per annullare il gettone');return}
+  if(!confirm('Annullare il gettone? Gli agenti non potranno più consegnare proposte finché non ne crei uno nuovo e lo incolli su GitHub.'))return;
+  try{let r=await sb.from('agent_tokens').delete().eq('user_id',S.uid);if(r.error)throw r.error;
+    r=await sb.from('agent_tokens').select('user_id').eq('user_id',S.uid);if(r.error)throw r.error;if(r.data&&r.data.length)throw new Error('il gettone è ancora attivo');
+    await saveItems([{...k,tok:false}]);logEvent('squadra','gettone annullato');toast('Gettone annullato')}
+  catch(e){console.warn(e);toast('Non riuscito: '+(e.message||'errore'))}finally{draw()}}
 function showToken(){const t=S.newToken;if(!t)return;F={k:'sqtoken',id:null,pre:{}};E=null;
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Gettone della squadra</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    <p style="margin:0 0 10px;font-size:15px">Copialo e incollalo su GitHub, nel repository <b>atlas-lab</b>: <b>Settings → Secrets and variables → Actions → New repository secret</b>, nome <code>AGENT_TOKEN</code>.</p>
@@ -285,13 +310,167 @@ function squadHtml(){const k=agentKeys(),ps=itemsOf('prop').filter(p=>p.kind==='
   const reps=itemsOf('prop').filter(p=>p.kind==='report').sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,3);
   if(!k)return `<section class="panel squad"><h2>Squadra AI</h2><p style="margin:0 0 12px;font-size:15px">Quando lo chiedi, Scout e Analista cercano prodotti digitali che <b>gli agenti</b> possono creare, li valutano e te li propongono qui. Non possono leggere niente di Atlas: le proposte arrivano cifrate e solo questo telefono le apre.</p>
     <ol class="steps"><li>Esegui <code>supabase/03-agents.sql</code> su Supabase.</li><li>Tocca il pulsante qui sotto: genero le chiavi e il gettone.</li><li>Incolla il gettone su GitHub in atlas-lab.</li></ol><button class="btn pri" data-act="sqsetup">Attiva la squadra</button></section>`;
-  return `<section class="panel squad"><h2>Squadra AI <span class="tag good">attiva</span></h2>
-   ${nuove.length?nuove.map(propCard).join(''):'<p class="empty-s">Nessuna proposta nuova. Una ricerca parte solo quando la chiedi.</p>'}
+  return `<section class="panel squad"><h2>Squadra AI ${k.tok===false?'<span class="tag">ferma</span>':'<span class="tag good">attiva</span>'}</h2>
+   ${nuove.length?nuove.map(propCard).join(''):`<p class="empty-s">${k.tok===false?'Gettone annullato: per riprendere creane uno nuovo.':'Nessuna proposta nuova. Una ricerca parte solo quando la chiedi.'}</p>`}
    ${reps.map(r=>`<details class="prop report"><summary><span class="ptx"><b>${esc(r.title)}</b><span>Rapporto · ${esc(shortDate(r.at.slice(0,10)))}</span></span></summary><div class="pbody"><p>${esc(r.summary)}</p></div></details>`).join('')}
    ${old.length?`<details class="fold sub"><summary>Già decise (${old.length})</summary>${old.slice(0,20).map(propCard).join('')}</details>`:''}
-   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button><button class="btn sm" data-act="sqtok">Nuovo gettone</button><button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
-   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate.</p></section>`}
+   <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="sqpull">Controlla ora</button></div>
+   <details class="fold sub" data-fold="sqset"${ls.get('fold.sqset')==='1'?' open':''}><summary>Impostazioni della squadra</summary><div class="btns"><button class="btn sm" data-act="sqtok">Nuovo gettone</button>${k.tok===false?'':'<button class="btn sm del" data-act="sqrev">Annulla gettone</button>'}<button class="btn sm" data-act="sqfb">${k.feedback!==false?'Feedback agli agenti: sì':'Feedback agli agenti: no'}</button></div>
+   <p class="note">Il feedback condivide con gli agenti solo titolo, esito e motivo delle tue decisioni, per non riproporti idee scartate. Un nuovo gettone annulla il precedente e va incollato su GitHub.</p></details></section>`}
 
+/* ===================== AVVISI AD APP CHIUSA =====================
+   Il telefono scrive l'avviso, lo cifra per se stesso (RFC 8291) e firma il permesso di spedirlo (VAPID).
+   Gli avvisi dei prossimi giorni aspettano su Supabase in buste chiuse (04-avvisi.sql); all'ora giusta la funzione «avvisi»
+   li consegna ad Apple e basta: non ha chiavi, non può leggerli né scriverne altri.
+   La firma si può preparare in anticipo: Apple guarda solo che scada entro un giorno dal momento della spedizione. */
+const b64u=u=>Vault.b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');return Vault.unb64(s+'==='.slice((s.length+3)%4))};
+const joinU8=(...l)=>{const o=new Uint8Array(l.reduce((n,x)=>n+x.length,0));let i=0;for(const x of l){o.set(x,i);i+=x.length}return o};
+async function hkdf(ikm,salt,info,n){const k=await crypto.subtle.importKey('raw',ikm,'HKDF',false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info},k,n*8))}
+/* ua, auth: chiave e segreto dell'iscrizione. Il testo è allungato a `size` byte, così la lunghezza non dice nulla. fix serve solo ai test */
+async function pushSeal(text,ua,auth,size=512,fix){const pt=te8(text),EC={name:'ECDH',namedCurve:'P-256'};if(pt.length>3000)throw new Error('avviso troppo lungo');
+  const kp=fix?fix.kp:await crypto.subtle.generateKey(EC,true,['deriveBits']),salt=fix?fix.salt:crypto.getRandomValues(new Uint8Array(16)),as=new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey));
+  const secret=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',ua,EC,false,[])},kp.privateKey,256));
+  const ikm=await hkdf(secret,auth,joinU8(te8('WebPush: info\0'),ua,as),32),cek=await hkdf(ikm,salt,te8('Content-Encoding: aes128gcm\0'),16),iv=await hkdf(ikm,salt,te8('Content-Encoding: nonce\0'),12);
+  const key=await crypto.subtle.importKey('raw',cek,'AES-GCM',false,['encrypt']),pad=new Uint8Array(Math.max(0,size-pt.length));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,joinU8(pt,new Uint8Array([2]),pad)));
+  return joinU8(salt,new Uint8Array([0,0,16,0,as.length]),as,ct)}
+/* firma valida per spedire intorno a `at` (millisecondi) */
+async function pushAuth(endpoint,at,k){const priv=await crypto.subtle.importKey('jwk',k.priv,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+  const part=o=>b64u(te8(JSON.stringify(o))),txt=part({typ:'JWT',alg:'ES256'})+'.'+part({aud:new URL(endpoint).origin,exp:Math.floor(at/1000)+12*3600,sub:location.origin+location.pathname});
+  return `vapid t=${txt}.${b64u(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},priv,te8(txt)))}, k=${k.pub}`}
+const pushMsg=(title,body)=>JSON.stringify({web_push:8030,notification:{title,body,lang:'it',navigate:location.origin+location.pathname+'#home'}});
+const pushKeys=()=>itemsOf('pushkeys')[0]||null;
+const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+async function pushSub(){const r=pushOk()&&await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
+/* un'iscrizione vale solo con la chiave con cui è nata */
+const pushMine=(s,k)=>!!(s&&k&&s.options&&s.options.applicationServerKey&&b64u(s.options.applicationServerKey)===k.pub);
+/* un solo dispositivo riceve gli avvisi (k.sub), ma li prepara qualunque Atlas aperto: un impegno scritto sul computer avvisa il telefono.
+   k.sub: undefined = mai scelto, null = spento */
+const pushDev=()=>{let d=ls.get('pushdev');if(!d)ls.set('pushdev',d=nid());return d};
+const pushTarget=s=>{const j=s.toJSON();return {endpoint:s.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,dev:pushDev(),name:devName().split(' ')[0]}};
+const pushSaveK=o=>saveItems([{...pushKeys(),...o}]);
+async function pushCheck(){let on=false;const k=pushKeys();
+  try{const s=await pushSub(),mine=pushMine(s,k);if(k&&mine&&(k.sub===undefined||k.sub&&k.sub.dev===pushDev()&&k.sub.endpoint!==s.endpoint))await pushSaveK({sub:pushTarget(s)});
+    on=mine&&pushKeys()?.sub?.endpoint===s.endpoint}catch(e){console.warn('avvisi',e)}
+  if(!S.push||S.push.on!==on){S.push={...S.push,on};if(S.view==='xprom')draw()}}
+const pushSay=(msg,bad)=>{S.push={...S.push,msg,bad:!!bad,busy:false};if(S.view==='xprom')draw()};
+async function pushOn(){if(!pushOk()||S.push?.busy)return;
+  try{if(await Notification.requestPermission()!=='granted'){draw();return} /* la richiesta deve partire subito dal tocco */
+    S.push={...S.push,busy:true,msg:''};draw();let k=pushKeys();
+    if(!k){const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']);
+      k={_k:'pushkeys',id:'pushkeys',priv:await crypto.subtle.exportKey('jwk',kp.privateKey),pub:b64u(await crypto.subtle.exportKey('raw',kp.publicKey))};
+      if(!(await saveItems([k]))){pushSay('Non sono riuscito a salvare la chiave: riprova.',true);return}}
+    const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(new Error('chiudi e riapri Atlas, poi riprova')),8000))]);
+    let s=await reg.pushManager.getSubscription();if(s&&!pushMine(s,k)){await s.unsubscribe();s=null}
+    if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64u(k.pub)});
+    if(!/^https:\/\/[a-z0-9.-]+\.push\.apple\.com\//.test(s.endpoint)){await s.unsubscribe();pushSay('Gli avvisi funzionano solo sui dispositivi Apple, con Safari o con Atlas nella schermata Home.',true);return}
+    if(!(await pushSaveK({sub:pushTarget(s)}))){pushSay('Non sono riuscito a salvare: riprova.',true);return}
+    S.push={on:true};pushSay('Attivi su questo dispositivo. Ora manda la prova.');pushPlan(true)}
+  catch(e){console.warn('avvisi',e);pushSay('Attivazione non riuscita: '+(e.message||'errore')+'.',true)}}
+async function pushClear(){const {error}=await sb.rpc('avvisi_programma',{p:[]});if(error&&!pushNoSql(error))throw error}
+async function pushOff(){try{if(S.offline||navigator.onLine===false){pushSay('Serve la connessione per disattivarli.',true);return}
+  await pushClear();if(!(await pushSaveK({sub:null}))){pushSay('Non riuscito: riprova.',true);return}const s=await pushSub();if(s)await s.unsubscribe();S.push={on:false};pushSay('Avvisi disattivati.')}catch(e){pushSay('Non riuscito: '+(e.message||'errore')+'.',true)}}
+/* uscita voluta dall'account sul dispositivo che riceve: gli avvisi preparati si cancellano. L'uscita automatica per inattività non li tocca */
+async function pushQuit(){if(S.push?.on)try{await Promise.race([pushClear(),new Promise(ok=>setTimeout(ok,3000))])}catch(e){console.warn('avvisi',e)}}
+
+/* ---------- avvisi veri: quali e quando ----------
+   Si preparano 14 giorni alla volta e si rifanno a ogni modifica: finché Atlas resta chiuso, i dati non cambiano e gli avvisi restano giusti. */
+const PUSH_DAYS=14,PUSH_MAX=60;
+const pushPref=()=>({ev:true,am:'08:00',pm:'20:30',names:false,...(pushKeys()?.pref||{})});
+const atMs=(d,hm)=>new Date(d+'T'+hm+':00').getTime();
+/* ciò che scade: solo il nome, mai l'importo */
+function pushDues(){const out=[];for(const x of S.settings.deadlines||[])out.push({d:x.date,n:x.name});for(const b of billsOpen())out.push({d:b.due,n:billName(b)});
+  for(const m of itemsOf('maint'))if(m.last&&!maintTask(m.id))out.push({d:maintNext(m),n:m.name});return out}
+/* il server tiene solo gli avvisi ancora futuri per il suo orologio: quelli dell'ultimo minuto si rimandano, così rifare la coda all'ultimo istante non ne perde */
+function pushList(now=Date.now()){const P=pushPref(),t=todayStr(),out=[],dues=pushDues(),ot=openTasks(),sm=calRec().m||{};
+  /* un impegno già passato al calendario dell'iPhone suona da lì: niente doppione */
+  const inCal=new Set(calEntries().filter(e=>e.kind==='ev'&&sm[e.uid]===e.sig).map(e=>e.uid));
+  const names=l=>P.names&&l.length?': '+l.slice(0,3).map(x=>cut(x,40)).join(', ')+(l.length>3?'…':''):'';
+  const add=(at,ttl,title,body)=>{if(at>now-6e4)out.push({at,ttl,t:cut(title,70),b:cut(body,230)})};
+  for(let i=0;i<=PUSH_DAYS+1;i++){const d=addDays(t,i),ev=dayEvents(d);
+    if(P.ev)for(const e of ev){if(!e.time||e.alert==='no'||inCal.has('ev-'+e.id))continue;const t0=atMs(d,e.time),born=e.upd||e.created||0;let lead=Number(e.alert)||30;
+      /* scritto quando il suo avviso era già passato: si ripiega sul primo momento utile, invece di tacere */
+      if(born>=t0-lead*6e4)lead=[30,10,0].find(m=>m<lead&&t0-m*6e4>born+6e4)??lead;
+      const at=t0-lead*6e4;if(at>=now+PUSH_DAYS*864e5)continue;
+      const w=lead>=1440?'Domani':lead===60?'Tra un\'ora':lead?`Tra ${lead} minuti`:'Adesso';
+      add(at,Math.max(10,Math.min(lead,60))*60,P.names?e.title:w+' hai un impegno',P.names?`${w}, alle ${e.time}${e.place?' · '+e.place:''}`:`Alle ${e.time}. Apri Atlas per vedere quale.`)}
+    if(i>=PUSH_DAYS)continue;
+    if(P.am){const tk=ot.filter(x=>x.due===d),late=ot.filter(x=>x.due&&x.due<d),td=dues.filter(x=>x.d===d),so=dues.filter(x=>x.d===addDays(d,3)),l=[];
+      if(ev.length)l.push(plur(ev.length,'1 impegno',ev.length+' impegni')+names(ev.map(e=>(e.time?e.time+' ':'')+e.title)));
+      if(tk.length)l.push(plur(tk.length,'1 attività',tk.length+' attività')+names(tk.map(x=>x.title)));
+      if(td.length)l.push(plur(td.length,'1 scadenza oggi',td.length+' scadenze oggi')+names(td.map(x=>x.n)));
+      if(so.length)l.push(plur(so.length,'1 scadenza tra 3 giorni',so.length+' scadenze tra 3 giorni')+names(so.map(x=>x.n)));
+      /* un'attività in ritardo si ricorda il giorno dopo, poi solo insieme ad altro: non ogni mattina */
+      if(late.length&&(l.length||late.some(x=>x.due===addDays(d,-1))))l.push(plur(late.length,'1 attività in ritardo',late.length+' attività in ritardo'));
+      const wt=waitsOpen().filter(x=>x.due===addDays(d,-1));if(wt.length)l.push(plur(wt.length,'1 cosa che aspetti non è arrivata',wt.length+' cose che aspetti non sono arrivate')+names(wt.map(x=>x.title)));
+      if(l.length)add(atMs(d,P.am),14400,'La tua giornata',l.join(P.names?'\n':', ')+(P.names?'':'.'))}
+    if(P.pm){const tm=addDays(d,1),e2=dayEvents(tm),td=dues.filter(x=>x.d===tm),op=ot.filter(x=>x.due===d),f=e2.find(e=>e.time),l=[];
+      if(e2.length)l.push(`Domani ${plur(e2.length,'1 impegno',e2.length+' impegni')}${f?(e2.length>1?', il primo':'')+' alle '+f.time:''}${names(e2.map(e=>e.title))}.`);
+      if(td.length)l.push(`${plur(td.length,'1 scadenza','Ci sono '+td.length+' scadenze')} domani${names(td.map(x=>x.n))}.`);
+      if(op.length)l.push(plur(op.length,'1 attività di oggi è ancora aperta',op.length+' attività di oggi sono ancora aperte')+names(op.map(x=>x.title))+'.');
+      if(l.length)add(atMs(d,P.pm),10800,'Prepara domani',l.join(P.names?'\n':' '))}}
+  out.sort((a,b)=>a.at-b.at);const cutOff=out.length>PUSH_MAX,l=out.slice(0,PUSH_MAX);
+  /* l'ultimo avviso dice che sono finiti: meglio saperlo che credere di essere coperti */
+  if(P.ev||P.am||P.pm)l.push({at:cutOff?l[l.length-1].at+6e4:atMs(addDays(t,PUSH_DAYS),P.am||P.pm||'09:00'),ttl:14400,t:'Apri Atlas',b:'Gli avvisi preparati finiscono qui: aprilo e preparo i prossimi.',end:true});
+  return l}
+const pushNoSql=e=>e&&(e.code==='PGRST202'||e.code==='42883'||e.code==='PGRST205'||e.code==='42P01');
+/* dopo lo sblocco e al ritorno nell'app: chi riceve, che cosa manca, com'è andata */
+function pushWake(){S.pushSig='';if(S.push)S.push.last=undefined;if(pushKeys())pushCheck().then(pushSoon)}
+let pushT=0,pushRun=null,pushAgain=false;
+function pushSoon(){if(!pushKeys()?.sub)return;clearTimeout(pushT);pushT=setTimeout(()=>pushPlan(),1500)}
+/* prepara, cifra e manda al server gli avvisi futuri, al posto di quelli di prima. Uno alla volta; se intanto cambia qualcosa, si rifà */
+function pushPlan(force){clearTimeout(pushT);pushT=0;if(force)S.pushSig='';if(pushRun){pushAgain=true;return pushRun}
+  pushRun=pushPlan_().catch(e=>{console.warn('avvisi',e);pushState({err:isNetErr(e)?'Senza connessione: li aggiorno appena torna.':'Non sono riuscito ad aggiornarli: '+(e.message||'errore')+'.'})}).finally(()=>{pushRun=null;if(pushAgain){pushAgain=false;pushSoon()}});return pushRun}
+const pushState=o=>{S.push={...S.push,...o};if(S.view==='xprom'&&!main.contains(document.activeElement))draw()};
+async function pushPlan_(){const k=pushKeys(),T=k&&k.sub;if(!T||S.phase!=='app'||S.syncing||S.offline||navigator.onLine===false)return;
+  const L=pushList(),sig=JSON.stringify([T.endpoint,L]);if(sig===S.pushSig)return;
+  const ua=unb64u(T.p256dh),au=unb64u(T.auth),p=[];
+  for(const x of L)p.push({at:new Date(x.at).toISOString(),ttl:x.ttl,endpoint:T.endpoint,auth:await pushAuth(T.endpoint,x.at,k),body:Vault.b64(await pushSeal(pushMsg(x.t,x.b),ua,au,1100))});
+  const {error}=await sb.rpc('avvisi_programma',{p});
+  if(error){if(!pushNoSql(error))throw error;pushState({err:'Su Supabase manca ancora lo script 04-avvisi.sql.'});return}
+  S.pushSig=sig;pushState({err:'',list:L.filter(x=>!x.end)})}
+/* com'è andato l'ultimo avviso: Apple l'ha preso, l'ha rifiutato o non è mai partito */
+async function pushLast(){S.push={...S.push,last:S.push?.last||null,lastAt:Date.now()};try{const {data,error}=await sb.from('avvisi_coda').select('at,stato,motivo').lt('at',new Date(Date.now()-18e4).toISOString()).order('at',{ascending:false}).limit(1);
+  if(!error&&data&&data[0])pushState({last:data[0]})}catch(e){console.warn('avvisi',e)}}
+const pushWhen=ms=>{const d=new Date(ms),n=daysTo(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()));return (n===0?'oggi':n===1?'domani':n===-1?'ieri':d.toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))+' alle '+pad(d.getHours())+':'+pad(d.getMinutes())};
+/* due avvisi: uno subito, che dice se la catena funziona, e uno dopo 30 secondi, da ricevere con Atlas chiuso */
+async function pushTest(){if(S.push?.busy)return;S.push={...S.push,busy:true,msg:''};draw();
+  try{const k=pushKeys(),s=await pushSub();if(!pushMine(s,k)){S.push={on:false};pushSay('L\'iscrizione è scaduta: attiva di nuovo gli avvisi.',true);return}
+    const j=s.toJSON(),ua=unb64u(j.keys.p256dh),au=unb64u(j.keys.auth),auth=await pushAuth(s.endpoint,Date.now(),k);
+    const mk=async(after,t,b)=>({after,auth,body:Vault.b64(await pushSeal(pushMsg(t,b),ua,au))});
+    const items=[await mk(0,'Primo avviso arrivato','Ora chiudi Atlas: il secondo arriva tra 30 secondi.'),await mk(30,'Avviso ad app chiusa','Funziona: Atlas può avvisarti anche quando è chiuso.')];
+    const {data:{session}}=await sb.auth.getSession();if(!session){pushSay('Accesso scaduto: blocca e riapri Atlas.',true);return}
+    let r;try{r=await fetch(window.BUDGET_CONFIG.url+'/functions/v1/avvisi',{method:'POST',headers:{'Content-Type':'application/json',apikey:window.BUDGET_CONFIG.key,Authorization:'Bearer '+session.access_token},body:JSON.stringify({endpoint:s.endpoint,items})})}
+    catch(e){pushSay(navigator.onLine===false?'Sei senza connessione.':'Non raggiungo la funzione «avvisi»: controlla che su Supabase esista con questo nome.',true);return}
+    const d=await r.json().catch(()=>({}));
+    if(r.status===404)pushSay('Su Supabase manca ancora la funzione «avvisi».',true);
+    else if(!r.ok)pushSay(`La funzione ha risposto ${r.status}${d.errore?': '+d.errore:''}.`,true);
+    else if(d.stato!==201)pushSay(`Apple ha rifiutato l'avviso: ${d.stato}${d.motivo?' '+d.motivo:''}.`,true);
+    else pushSay('Apple ha accettato il primo avviso. Chiudi Atlas adesso: il secondo arriva tra 30 secondi.')}
+  catch(e){console.warn('avvisi',e);pushSay('Prova non riuscita: '+(e.message||'errore')+'.',true)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&pushT)pushPlan()});
+window.addEventListener('online',()=>pushSoon());
+async function pushSet(k,v){const p={...pushPref(),[k]:v};if(JSON.stringify(p)===JSON.stringify(pushPref()))return;await pushSaveK({pref:p})}
+function pushPanel(){const P=S.push||{},ok=pushOk(),perm=ok?Notification.permission:'',k=pushKeys(),T=k&&k.sub;if(P.on===undefined&&ok)pushCheck();if(T&&(P.last===undefined||Date.now()-(P.lastAt||0)>6e4))pushLast();
+  const on=!!T&&P.on&&perm==='granted',away=!!T&&!P.on&&T.dev!==pushDev(),msg=P.msg?`<p class="note pmsg pout${P.bad?' bad':''}" role="status">${esc(P.msg)}</p>`:'';
+  const b=(act,l,c)=>`<button class="btn${c||''}" data-act="${act}"${P.busy?' disabled':''}>${l}</button>`,head=s=>`<section class="panel"><h2>Avvisi di Atlas <small>${s}</small></h2>`;
+  if(!on&&!away)return head('spenti')+(
+   !ok?'<p class="note" style="margin:0">Qui non sono disponibili. Apri Atlas dall\'icona nella schermata Home dell\'iPhone, non da Safari.</p>'
+   :perm==='denied'?'<p class="note" style="margin:0">Sono bloccati dall\'iPhone. Apri <b>Impostazioni, Notifiche, Atlas</b> e attiva «Consenti notifiche», poi riapri Atlas.</p>'
+   :`<p class="note" style="margin:0 0 12px">Arrivano anche ad app chiusa. Il testo parte già cifrato dal telefono: il server lo spedisce senza poterlo leggere.</p><div class="btns">${b('pushon',P.busy?'Attivo…':'Attiva gli avvisi',' pri')}</div>`)+msg+'</section>';
+  const R=pushPref(),l=(P.list||[]).filter(x=>x.at>Date.now()),chk=(n,v,t,s)=>`<label class="check"><input type="checkbox" data-push="${n}"${v?' checked':''}><span>${t}<small>${s}</small></span></label>`;
+  const day=(n,v,d,t,s)=>chk(n,v,t,s)+(v?`<input type="time" class="ptime" data-push="${n}" value="${esc(v)}" aria-label="Orario: ${t}">`:'');
+  const L=P.last,bad=P.err||(L&&L.stato!==201?(L.stato?`L'ultimo avviso è stato rifiutato da Apple (${L.stato}${L.motivo?' '+L.motivo:''}).${L.stato===410||L.stato===404?' Disattiva e riattiva gli avvisi.':''}`:`L'avviso di ${pushWhen(Date.parse(L.at))} non è partito: controlla la funzione «avvisi» su Supabase.`):'');
+  return head(away?'attivi su '+esc(T.name||'un altro dispositivo'):'attivi')+`<div class="pset">
+   <div class="pr">${chk('ev',R.ev,'Prima di ogni impegno','30 minuti prima, o quanto hai scelto nell\'impegno')}</div>
+   <div class="pr">${day('am',R.am,'08:00','La mattina','Impegni, attività e scadenze del giorno')}</div>
+   <div class="pr">${day('pm',R.pm,'20:30','La sera','Domani, e ciò che oggi è rimasto aperto')}</div>
+   <div class="pr">${chk('names',R.names,'Mostra i nomi','Spento, l\'avviso dice solo quanti e a che ora')}</div></div>
+   ${bad?`<p class="note pmsg pnext bad" role="status">${esc(bad)}</p>`:P.list?`<p class="note pmsg pnext">${l.length?`Prossimo: <b>${esc(pushWhen(l[0].at))}</b>. ${l.length} ${plur(l.length,'preparato','preparati')} per ${PUSH_DAYS} giorni.`:`Niente da ricordarti nei prossimi ${PUSH_DAYS} giorni.`}</p>`:''}
+   <div class="btns" style="margin-top:12px">${on?b('pushtest',P.busy?'Invio…':'Manda la prova'):ok&&perm!=='denied'?b('pushon','Ricevili qui'):''}${b('pushoff','Disattiva')}</div>${msg}
+   <p class="note" style="margin-bottom:0">Un impegno già aggiunto al calendario dell'iPhone suona da lì, non due volte.</p></section>`}
 /* ================= backup cifrato ================= */
 async function backupExport(){if(!Vault.ready()||S.offline){toast('Serve la connessione');return}toast('Preparo il backup…');
   try{const rows=(await fetchVault()).map(r=>({id:r.id,k:r.k,iv:r.iv,ct:r.ct}));const keys=pickKeys(S.keys);
@@ -373,7 +552,7 @@ function trueAvailable(){const B=balances();if(!B.any)return null;const ym=curYm
   const outside=Math.max(0,fundsReserved()-sav);
   const pend=S.settings.recurring.filter(r=>(r.start||'0000-00')<=ym&&Math.min(r.day,D)>day);
   const nextInc=pend.filter(r=>r.type==='inc').sort((a,b)=>a.day-b.day)[0],until=nextInc?Math.min(nextInc.day,D)-1:D;
-  const lim=ym+'-'+pad(Math.max(day,until)),billPend=billsOpen().filter(b=>b.due<=lim).reduce((s,b)=>s+b.amount,0)+(S.settings.deadlines||[]).filter(x=>x.amount&&x.date>=todayStr()&&x.date<=lim).reduce((s,x)=>s+x.amount,0);
+  const lim=ym+'-'+pad(Math.max(day,until)),billPend=billsOpen().filter(b=>b.due<=lim).reduce((s,b)=>s+b.amount,0)+(S.settings.deadlines||[]).filter(x=>x.amount&&x.date<=lim).reduce((s,x)=>s+x.amount,0);
   const pendExp=pend.filter(r=>r.type!=='inc'&&Math.min(r.day,D)<=until).reduce((s,r)=>s+r.amount,0)+billPend;
   let goalPend=0;for(const g of S.settings.goals){if(!g.acc)continue;const q=goalQuota(g);if(!q)continue;const inM=(S.byM[ym]||[]).filter(t=>t.acc===g.acc&&t.type==='inc'&&isGiro(t)).reduce((s,t)=>s+t.amount,0);goalPend+=Math.max(0,q-inM)}
   const value=spend-outside-pendExp-goalPend,days=Math.max(1,until-day+1);
@@ -426,11 +605,11 @@ async function afterUnlock(){S.phase='loading';S.auth.msg='Decifro i tuoi dati�
     (async()=>{try{if(navigator.onLine===false)throw new TypeError('Failed to fetch');if(!ls.get('atlas.migrated')){await migratePlain();ls.set('atlas.migrated','1')}
         await syncDelta();S.offline=false;saveSnap();flushQueue();snapshotNetWorth();squadPull().catch(()=>{})}
       catch(e){if(isNetErr(e))S.offline=true;else console.warn(e)}
-      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app')logEvent('sblocco',method)}})();return}
+      finally{S.syncing=false;if(S.phase==='app')draw();if(S.phase==='app'){logEvent('sblocco',method);pushWake()}}})();return}
   try{
     if(navigator.onLine!==false&&!ls.get('atlas.migrated')){let n=0;try{S.auth.msg='Controllo i dati da proteggere…';draw();n=await migratePlain();ls.set('atlas.migrated','1')}catch(e){if(isNetErr(e))throw e;S.phase='error';S.auth.err='Migrazione non completata: '+(e.message||e)+' I tuoi dati non sono stati toccati: riprova.';S.auth.retry=true;draw();return}
       if(n)setTimeout(()=>toast('Dati cifrati: da ora sul server ci sono solo dati illeggibili'),400)}
-    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method)}
+    await loadAll();S.phase='app';lastHidden=0;if(!S.offline)logEvent('sblocco',method);pushWake()}
   catch(e){console.warn(e);S.phase='error';S.auth.err=isNetErr(e)?'Nessuna connessione e nessun dato salvato su questo dispositivo.':'Impossibile caricare i dati: '+(e.message||'errore');S.auth.retry=true}
   draw()}
 /* ---------- registro di sicurezza (cifrato come il resto) ---------- */
@@ -458,7 +637,12 @@ async function bioFinish(id,salt,pass,prf){const w=await Vault.bioWrap(S.keys,pa
 async function bioUnlock(){const b=bioGet();if(!b)return;const btn=document.getElementById('bioBtn');if(btn)btn.disabled=true;S.auth.err='';
   try{const prf=await bioAssert(Vault.unb64(b.id),Vault.unb64(b.salt));if(!prf)throw new Error('nessun segreto');await Vault.unlockWithPrf(b.w,prf);S.unlockMethod='faceid';await afterUnlock()}
   catch(e){console.warn(e);S.auth.err=e&&e.name==='NotAllowedError'?'Face ID annullato: riprova o usa la frase.':'Face ID non riuscito: usa la frase.';if(btn)btn.disabled=false;draw()}}
-function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;document.getElementById('toast')?.classList.remove('open');Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};closeSheet();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
+/* blocco e uscita: via i dati in chiaro dalla memoria e dalla pagina, compreso ciò che si mostra una volta sola.
+   Al blocco restano le cose a metà (allenamento, esercizio, pagamenti ancora da registrare); all'uscita (all) spariscono anche quelle */
+function wipePlain(all){closeSheet();const T=document.getElementById('toast'),B=document.getElementById('tact');T.classList.remove('open');document.getElementById('tmsg').textContent='';B.hidden=true;B.onclick=null;
+  clearTimeout(snapT);Vault.lock();S.tx=new Map();S.items=new Map();S.settings=null;S.byM={};S.memo={};S.rowMap=null;S.newCode=null;S.liveSig=null;S.held=0;S.pushSig='';S.cmd=null;if(S.ans?.cmd)S.ans=null;if(S.push)S.push={on:S.push.on};
+  if(all)for(const k of ['ans','payQ','wk','duo','duoEnd','ana','les','teo','chk','mf','drill','prac','enroll','push'])S[k]=null}
+function lockNow(msg){if(!Vault.ready()&&S.phase!=='app')return;wipePlain();S.phase='unlock';S.auth.err=msg||'';S.auth.mode='pass';draw();setTimeout(()=>document.getElementById('vpass')?.focus(),60)}
 let lastHidden=0;
 const lockMin=()=>{const v=Number(ls.get('lockMin'));return [0,1,5,15].includes(v)?v:5};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){lastHidden=Date.now();document.body.classList.add('cloak');if(S.phase==='app')saveSnap()}
@@ -493,7 +677,7 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
       try{await Vault.unlock(S.keys,p)}catch(e){S.fails=(S.fails||0)+1;if(S.fails>=5){await logout('local','Troppi tentativi: accedi di nuovo.');return}throw new Error('Frase non corretta.')}
       await afterUnlock();return}
     if(id==='fSetup'||id==='fRec'){const p=document.getElementById('vpass').value,p2=document.getElementById('vpass2').value;
-      if(!Vault.passOk(p))throw new Error('Almeno 14 caratteri (meglio 4-5 parole).');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
+      if(!Vault.passOk(p))throw new Error('Troppo debole: almeno 14 caratteri vari, meglio 4-5 parole a caso.');if(p.trim()!==p2.trim())throw new Error('Le due frasi non coincidono.');
       if(id==='fSetup'){const {keys,code}=await Vault.create(p);const {error}=await sb.from('vault_keys').insert({user_id:S.uid,...keys});
         if(error){Vault.lock();if(error.code==='23505'){S.keys=await fetchKeys();S.phase='unlock';throw new Error('La cassaforte esiste già (creata da un altro dispositivo): usa quella frase.')}throw error}
         S.keys=keys;storeKeys(keys);S.newCode=code;S.phase='vaultcode';draw();return}
@@ -565,7 +749,7 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
-  let html=V[S.view]();const say=!html.includes('data-hub=')&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
+  let html=V[S.view]();const say=!html.includes('data-hub=')&&areaOf(S.view)!=='cre'&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
   document.getElementById('nav').innerHTML=navHtml();
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
@@ -590,7 +774,7 @@ function balancesBody(){const B=balances();const isCur=S.ym===curYm();
 function ccLine(a){const c=ccInfo(a);if(!c)return kindOf(a)==='credito'&&!a.payFrom?' · <b>collega il conto di addebito</b>':'';
   return (c.closed?` · <b>${eur(c.closed.amount)}</b> il ${esc(shortDate(c.closed.debit))}`:'')+(c.running?` · in corso ${eur(c.running)} (addebito ${esc(shortDate(c.runDebit))})`:'')}
 function ccBar(a){const c=ccInfo(a);if(!c||!c.limit)return '';const p=Math.min(100,Math.round(c.used/c.limit*100));return `<div class="ccbar ${p>=90?'over':p>=75?'warn':''}" aria-label="Plafond usato ${p}%"><i style="width:${p}%"></i><span>Plafond ${eur0(c.used)} di ${eur0(c.limit)}</span></div>`}
-const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:'';
+const offlineBanner=()=>S.offline?`<div class="alert info"><span><b>Offline</b>: stai vedendo i dati salvati sul telefono${S.snapAt?' ('+new Date(S.snapAt).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}. Le spese che registri partono appena torna la connessione${getQ().length?' · in attesa: '+getQ().length:''}.</span></div>`:S.held?`<div class="alert"><span><b>${S.held===1?'1 modifica non è':S.held+' modifiche non sono'} ancora sul server</b>: ${S.held===1?'è salvata':'sono salvate'} su questo telefono. Atlas riprova da solo a ogni apertura.</span></div>`:'';
 function barCls(sp,b){const p=b?sp/b:0;return b&&p>=1?'over':b&&p>=.8?'warn':''}
 function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   if(!parts.length)return '<p class="empty">Nessuna uscita in questo mese.</p>';
@@ -602,6 +786,7 @@ function donut(st){const parts=cats('exp').map(c=>({c,v:st.byCat[c.id]||0})).fil
 const fold=(key,title,body,def)=>{const open=(ls.get('fold.'+key)??(def?'1':'0'))==='1';return `<details class="panel fold" data-fold="${key}" ${open?'open':''}><summary><h2>${title}</h2></summary><div class="fb">${body}</div></details>`};
 const linkUses=id=>{if(!id)return 0;let n=S.settings.emergencyAcc===id?1:0;for(const g of S.settings.goals)if(g.acc===id)n++;return n};
 const dupNote=id=>linkUses(id)>1?` <b style="color:var(--warn)">· conto usato anche altrove: i soldi sono contati due volte</b>`:'';
+const finBackNav=title=>backNav(S.finBack?AREAS[areaOf(S.finBack)].name:'Altro',title,S.finBack||'altro');
 const backNav=(kick,title,to='altro')=>`<header class="top"><button class="ib" data-go="${to}" aria-label="${to==='altro'?'Torna ad Altro':'Indietro'}">‹</button><h1><span class="kick">${kick}</span>${title}</h1><span style="width:44px"></span></header>`;
 
 /* ================= V4.1 · Atlas: macroaree ================= */
@@ -610,7 +795,7 @@ const AREAS={
   ag:{name:'Agenda',tabs:[['agenda','Giornata','sun'],['agcal','Calendario','cal'],['agtodo','Attività','check']]},
   casa:{name:'Casa',tabs:[['casa','Stato','house'],['cman','Interventi','wrench'],['cute','Utenze','bolt'],['cdom','Domotica','spark']]},
   cre:{name:'Crescita',tabs:[['crescita','Oggi','orbit'],['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music'],['chitarra','Chitarra','music'],['inglese','Inglese','book']]}};
-const NI={heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',fit:'<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',book:'<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20v-3"/>',vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
+const NI={eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',fit:'<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',book:'<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20v-3"/>',vol:'<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M15 9.2A3.6 3.6 0 0 0 9 12a3.6 3.6 0 0 0 6 2.8M7.5 11h5M7.5 13.2h5"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   check:'<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',house:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.2-.6-.6-2.2z"/>',bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
@@ -629,7 +814,7 @@ const SET_VIEWS=['altro','xauto','opportunita','xconti','xver','xric','xcat','xd
 function navHtml(){const ar=areaOf(S.view),cur=SET_VIEWS.includes(S.view)?'set':S.view==='home'?'home':ar;S.lastTab=S.lastTab||{};if(AREAS[ar]&&S.view!=='home')S.lastTab[ar]=S.view;
   const it=[['home','home','Home','orbit'],['fin',S.lastTab.fin||'oggi','Finanze','coin'],['ag',S.lastTab.ag||'agenda','Agenda','cal'],null,['casa',S.lastTab.casa||'casa','Casa','house'],['cre',S.lastTab.cre||'crescita','Crescita','fit'],['set','altro','Altro','dots']];
   return it.map(x=>x?`<button data-go="${x[1]}" class="${x[0]===cur?'on':''}"${x[0]===cur?' aria-current="page"':''}>${ico(x[3])}${x[2]}</button>`:`<button class="navplus" id="fab" data-plus="1" aria-label="${plusLabel()}"><span>+</span></button>`).join('')}
-function plusLabel(){const ar=areaOf(S.view);if(ar==='cre')return S.view==='coach'||S.view==='crescita'?'Inizia allenamento':S.view==='salute'?'Aggiorna da Apple Watch':'Apri la prossima lezione';return ar==='ag'?(S.view==='agtodo'?'Nuova attività':'Nuovo impegno'):ar==='casa'?'Aggiungi alla casa':ar==='fin'?'Nuovo movimento':'Aggiungi'}
+function plusLabel(){const ar=areaOf(S.view);if(ar==='cre')return S.view==='coach'||S.view==='crescita'?'Inizia allenamento':S.view==='salute'?'Aggiorna da Apple Watch':'Apri la prossima lezione';return ar==='ag'?(S.view==='agtodo'?'Nuova attività':'Nuovo impegno'):ar==='casa'?(S.view==='cdom'?'Nuovo dispositivo':S.view==='cinv'?'Nuovo oggetto':S.view==='cute'&&itemsOf('util').length?'Nuova bolletta':S.view==='cute'?'Nuova utenza':'Nuova manutenzione'):ar==='fin'?'Nuovo movimento':'Aggiungi'}
 /* linguette dell'area, in alto */
 function subtabsHtml(){const ar=areaOf(S.view);if(!AREAS[ar]||S.view==='cinv')return '';const nm=userName();return `<div class="subtabs" role="navigation" aria-label="${AREAS[ar].name}"><span class="st-in${AREAS[ar].tabs.length>5?' many':''}">${AREAS[ar].tabs.map(([v,l])=>`<button data-go="${v}" class="${v===S.view?'on':''}"${v===S.view?' aria-current="page"':''}>${l}</button>`).join('')}</span><button class="st-av" data-go="altro" aria-label="Altro e impostazioni">${esc((nm||'A')[0].toUpperCase())}</button></div>`}
 const daysTo=d=>Math.round((new Date(d+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
@@ -644,41 +829,36 @@ const longDay=d=>cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday
    il brief dell'area (toccando l'altoparlante lo legge). Ogni arco è «più pieno = meglio». */
 const HUB_R=[98,86,74,62,50];
 function hubHtml(o){const nodes=o.nodes.filter(Boolean);
-  return `<section class="crehero hub rise" style="--i:0" data-hub="${o.area}"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
+  return `<section class="crehero hub${o.mini?' mini-hub':''} rise" style="--i:0" data-hub="${o.area}"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="108"/>${nodes.map((n,i)=>creArc(HUB_R[i],n.frac,n.col,150+i*140)).join('')}</svg>
     <div class="crec${String(o.big).length>5?' long':''}"><b class="num">${o.big}${o.small?`<small>${o.small}</small>`:''}</b><span>${esc(o.label)}</span></div></div>
-   <div class="crenodes">${nodes.map((n,i)=>`<button class="cnode" data-go="${n.go}" style="--cc:${n.col};--d:${400+i*90}ms" aria-label="${esc(n.label+': '+n.val+(n.aria?', '+n.aria:''))}"><i>${ico(n.ic)}</i><span>${esc(n.label)}</span><em class="num">${esc(n.val)}</em></button>`).join('')}</div>
+   <div class="crenodes">${nodes.map((n,i)=>`<button class="cnode" data-go="${n.go}"${n.sec?` data-sec="${n.sec}"`:''} style="--cc:${n.col};--d:${400+i*90}ms" aria-label="${esc(n.label+': '+n.val+(n.aria?', '+n.aria:''))}"><i>${ico(n.ic)}</i><span>${esc(n.label)}</span><em class="num">${esc(n.val)}</em></button>`).join('')}</div>
    ${o.say?`<div class="hubsay"><p class="cresay">${esc(o.say)}</p><button class="ib sm" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button></div>`:''}</section>`}
 const clamp01=x=>Math.max(0,Math.min(1,Number.isFinite(x)?x:0));
 
 /* Finanze: quanto puoi spendere oggi al centro */
 function finHub(st,tb,TAok,day,D){const left=tb-st.budExp,A=analyze(),em=A.emMonths,sp=spendToday();
-  return hubHtml({area:'fin',big:sp!==null?eur0(sp):'—',label:sp!==null?'puoi spendere oggi':'da configurare',say:AREA_SAY.oggi(),nodes:[
+  return hubHtml({area:'fin',mini:true,big:sp!==null?eur0(sp):'—',label:sp!==null?'puoi spendere oggi':'da configurare',nodes:[
     tb?{go:'piano',label:'Budget',ic:'gauge',col:'#7FCF9F',frac:clamp01(left/tb),val:Math.round(clamp01(left/tb)*100)+'%',aria:'del budget ancora libero'}:{go:'piano',label:'Budget',ic:'gauge',col:'#7FCF9F',frac:0,val:'imposta'},
-    {go:'movimenti',label:'Mese',ic:'list',col:'#A7DDB9',frac:clamp01(1-day/D),val:(D-day)+' gg',aria:'giorni rimasti nel mese'},
-    {go:'xconti',label:'Fondo',ic:'coin',col:'#D9B77C',frac:clamp01((em||0)/6),val:em==null?'—':fmt1(Math.min(em,99))+' mesi',aria:'mesi di spese essenziali coperti, obiettivo 6'},
-    {go:'consulente',label:'Salute conti',ic:'bars',col:'#8FC7B5',frac:clamp01(A.score/100),val:A.score+'/100'}]})}
+    {go:'piano',sec:'pemer',label:'Fondo',ic:'coin',col:'#D9B77C',frac:clamp01((em||0)/6),val:em==null?'—':fmt1(Math.min(em,99))+' mesi',aria:'mesi di spese essenziali coperti, obiettivo 6'},
+    {go:'consulente',label:'Salute',ic:'bars',col:'#8FC7B5',frac:clamp01(A.score/100),val:A.score+'/100'}]})}
 
 /* Agenda di oggi: quello che resta della giornata al centro */
-function agHub(d){const t=todayStr(),plan=dayPlan(d),evs=dayEvents(d),timed=evs.filter(e=>e.time),past=plan.filter(x=>x.k==='ev'&&x.past).length,
-    left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
+function agHub(d){const t=todayStr(),plan=dayPlan(d),left=plan.filter(x=>!x.past).length,tdone=itemsOf('task').filter(x=>x.done&&x.doneAt===t).length,tdue=openTasks().filter(x=>x.due&&x.due<=t).length,
     cal=calEntries().length,pend=calPending().length;
-  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&e.time>='18:00'))free++;
-  return hubHtml({area:'ag',big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',say:AREA_SAY.agenda(),nodes:[
-    {go:'agcal',label:'Impegni',ic:'cal',col:'#8FADDE',frac:timed.length?past/timed.length:1,val:timed.length?past+'/'+timed.length:'nessuno',aria:'impegni di oggi già passati'},
-    {go:'agtodo',label:'Attività',ic:'check',col:'#B4C8EC',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
+  let free=0;for(let i=1;i<=7;i++)if(!dayEvents(addDays(t,i)).some(e=>e.time&&evEnd(e)>'18:00'))free++;
+  return hubHtml({area:'ag',mini:true,big:String(left),small:plan.length?'/'+plan.length:'',label:left?'ancora oggi':plan.length?'giornata chiusa':'giornata libera',nodes:[
+    {go:'agtodo',label:'Attività',ic:'check',col:'#8FADDE',frac:tdone+tdue?tdone/(tdone+tdue):1,val:tdone+tdue?tdone+'/'+(tdone+tdue):'ok',aria:'attività di oggi completate'},
     {go:'agcal',label:'Sere libere',ic:'sun',col:'#E8A065',frac:free/7,val:free+'/7',aria:'sere senza impegni nei prossimi 7 giorni'},
-    cal?{go:'agcal',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:1-pend/cal,val:pend?pend+' da agg.':'in pari',aria:'voci sincronizzate con il calendario del telefono'}:null]})}
+    {go:'agenda',sec:'agics',label:'iPhone',ic:'spark',col:'#9FD0E0',frac:cal?1-pend/cal:1,val:pend?'+'+pend:'in pari',aria:pend?'voci da aggiungere al calendario del telefono':'calendario del telefono aggiornato'}]})}
 
 /* Casa: le cose che richiedono attenzione al centro */
-function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>daysTo(b.due)<0).length,
-    ut=itemsOf('util'),rd=ut.filter(u=>{const r=(u.readings||[]).map(x=>x.d).sort().pop();return r&&-daysTo(r)<=utilCycle(u)*31}).length,
-    inv=itemsOf('inv').filter(i=>warrantyEnd(i)),wok=inv.filter(i=>daysTo(warrantyEnd(i))>=0).length;
-  return hubHtml({area:'casa',big:String(n),label:lbl,say:AREA_SAY.casa(),nodes:[
+function casaHub(n,lbl){const cm=itemsOf('maint').filter(m=>m.last),mok=cm.filter(m=>maintState(m).n>=0).length,open=billsOpen(),late=open.filter(b=>b.pay!=='rid'&&daysTo(b.due)<0).length,
+    ut=itemsOf('util'),rd=ut.filter(u=>{const r=(u.readings||[]).map(x=>x.d).sort().pop();return r&&-daysTo(r)<=utilCycle(u)*31}).length;
+  return hubHtml({area:'casa',mini:true,big:String(n),label:lbl,nodes:[
     {go:'cman',label:'Interventi',ic:'wrench',col:'#E8A065',frac:cm.length?mok/cm.length:1,val:cm.length?mok+'/'+cm.length:'—',aria:'manutenzioni in regola'},
     {go:'cute',label:'Bollette',ic:'coin',col:'#E58A9A',frac:open.length?1-late/open.length:1,val:open.length?(late?late+' scad.':open.length+' aperte'):'pagate',aria:'bollette aperte non scadute'},
-    ut.length?{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:rd/ut.length,val:rd+'/'+ut.length,aria:'contatori letti nel ciclo in corso'}:{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:0,val:'aggiungi',aria:'nessuna utenza: aggiungine una'},
-    inv.length?{go:'cinv',label:'Garanzie',ic:'check',col:'#7FBF95',frac:wok/inv.length,val:wok+'/'+inv.length,aria:'elettrodomestici ancora in garanzia'}:null]})}
+    ut.length?{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:rd/ut.length,val:rd+'/'+ut.length,aria:'contatori letti nel ciclo in corso'}:{go:'cute',label:'Letture',ic:'bolt',col:'#D9B77C',frac:0,val:'aggiungi',aria:'nessuna utenza: aggiungine una'}]})}
 /* ---------- Agenda ---------- */
 const EVCAT={personale:['Personale','var(--a-ag)'],lavoro:['Lavoro','#7A6A9A'],famiglia:['Famiglia','var(--a-casa)'],salute:['Salute','#3F8A7A'],crescita:['Crescita','#B58BD6'],altro:['Altro','var(--muted)']};
 function occursOn(e,d){if(d<e.date)return false;if(e.until&&d>e.until)return false;if((e.skip||[]).includes(d))return false;if(d===e.date)return true;const r=e.rep||'none';
@@ -687,13 +867,16 @@ function occursOn(e,d){if(d<e.date)return false;if(e.until&&d>e.until)return fal
   if(r==='yearly')return d.slice(5)===e.date.slice(5)||(e.date.slice(5)==='02-29'&&d.slice(5)==='02-28'&&dim(d.slice(0,7))===28);return false}
 const dayEvents=d=>itemsOf('ev').filter(e=>occursOn(e,d)).sort((a,b)=>(a.time||'00:00').localeCompare(b.time||'00:00'));
 const openTasks=()=>itemsOf('task').filter(t=>!t.done);
+/* un'attività nata da una manutenzione («Metti per sabato») la chiude quando la spunti: restituisce le voci da salvare */
+function taskClose(t){const m=!t.done&&t.mref&&getItem(t.mref),d=todayStr();
+  return [{...t,done:!t.done,doneAt:t.done?'':d},...(m?[{...m,last:d,hist:[...(m.hist||[]).filter(h=>h.d!==d),{d}].slice(-30)}]:[])]}
+const maintTask=id=>openTasks().some(x=>x.mref===id);
 const taskRank=t=>(t.due?(t.due<todayStr()?0:t.due===todayStr()?1:2):3)*10-(t.prio||0);
 const nowHM=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())};
-function evRow(e,d){const c=EVCAT[e.cat||'personale']||EVCAT.altro,past=d===todayStr()&&e.time&&(e.end||e.time)<nowHM();
-  return `<button class="evrow${past?' past':''}" data-act="form" data-k="ev" data-id="${e.id}"><span class="evt">${e.time?`<b>${e.time}</b>${e.end?`<i>${e.end}</i>`:''}`:'<b>Tutto</b><i>il giorno</i>'}</span><span class="evbar" style="background:${c[1]}"></span><span class="evx"><b>${esc(e.title)}</b><span>${[e.place?esc(e.place):'',e.rep&&e.rep!=='none'?{daily:'ogni giorno',weekly:'ogni settimana',monthly:'ogni mese',yearly:'ogni anno'}[e.rep]:''].filter(Boolean).join(' · ')||c[0]}</span></span></button>`}
-function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done;
+function taskRow(t){const od=t.due&&t.due<todayStr()&&!t.done,
+    sub=[t.done?(t.doneAt?'Fatta '+shortDate(t.doneAt):''):od?'Scaduta '+shortDate(t.due):t.due&&t.due>todayStr()?'Entro '+shortDate(t.due):'',t.area==='casa'?'Casa':t.area==='fin'?'Finanze':''].filter(Boolean).join(' · ');
   return `<div class="task${t.done?' done':''}${od?' late':''}"><button class="tchk" data-act="tdone" data-v="${t.id}" aria-label="${t.done?'Segna da fare':'Segna fatta'}" aria-pressed="${!!t.done}">${ico('check')}</button>
-   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${t.due||t.area&&t.area!=='ag'?`<span>${t.due?(od?'Scaduta '+shortDate(t.due):'Entro '+shortDate(t.due)):''}${t.area==='casa'?(t.due?' · ':'')+'Casa':t.area==='fin'?(t.due?' · ':'')+'Finanze':''}</span>`:''}</button></div>`}
+   <button class="ttx" data-act="form" data-k="task" data-id="${t.id}"><b>${t.prio?'<span class="prio">!</span> ':''}${esc(t.title)}</b>${sub?`<span>${sub}</span>`:''}</button></div>`}
 function agDayNav(d){return `<header class="top"><button class="ib" data-act="agday" data-v="${addDays(d,-1)}" aria-label="Giorno precedente">‹</button><h1><span class="kick">Agenda</span>${d===todayStr()?'Oggi':d===addDays(todayStr(),1)?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric'}))}</h1><button class="ib" data-act="agday" data-v="${addDays(d,1)}" aria-label="Giorno successivo">›</button></header>`}
 function upcomingDue(days){const out=[];
   for(const x of S.settings.deadlines||[]){const n=daysTo(x.date);if(n<=days)out.push({d:x.date,t:x.name+(x.amount?' · '+eur0(x.amount):''),a:x.area==='casa'?'casa':'fin',go:x.area==='casa'?'casa':'piano'})}
@@ -763,9 +946,9 @@ function casaCosts(){const t=todayStr(),out=[];
 function casaAgenda(days){const t=todayStr(),lim=addDays(t,days),out=[];
   for(const b of billsOpen()){if(b.due>lim)continue;const n=daysTo(b.due);out.push({d:b.due,n,k:'bill',tone:n<0?'bad':n<=3?'warn':'info',t:`${billName(b)}: ${eur(b.amount)}`,s:b.pay==='rid'?(n<=0?'Addebito previsto: confermi?':'Addebito automatico '+inDays(n)):(n<0?'Da pagare: scaduta '+inDays(n):'Da pagare '+inDays(n)),btn:[b.pay==='rid'&&n>0?'':'billpay',b.id,b.pay==='rid'?'Addebitata':'Pagata']})}
   for(const x of casaDl()){if(x.date>lim)continue;const n=daysTo(x.date);out.push({d:x.date,n,k:'dl',tone:n<0?'bad':n<=3?'warn':'info',t:x.name+(x.amount?': '+eur(x.amount):''),s:(n<0?'Scaduta ':'Scade ')+inDays(n),btn:[x.amount?'dlpaid':'dldone',x.id,x.amount?'Pagata':'Fatto']})}
-  for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>lim)continue;const n=daysTo(nd);out.push({d:nd,n,k:'maint',tone:n<0?'bad':n<=7?'warn':'info',t:m.name,s:n<0?'In ritardo di '+(-n)+' '+plur(-n,'giorno','giorni'):'Da fare '+inDays(n),btn:['mfatto',m.id,'Fatto']})}
-  for(const u of itemsOf('util')){if(!u.unit||u.kind==='internet')continue;const st=utilStats(u),l=st.last;const nd=l?addDays(l.d,30):t;if(nd>lim)continue;const n=Math.max(0,daysTo(nd));out.push({d:l?nd:t,n,k:'read',tone:'info',t:`Lettura ${u.name.toLowerCase()}`,s:l?`Ultima ${shortDate(l.d)}: una al mese tiene precisi consumi e stime`:'Prima lettura: con due letture calcolo i consumi',btn:['reading',u.id,'+ Lettura']})}
-  for(const k of openTasks().filter(x=>x.area==='casa')){if(k.due&&k.due>lim)continue;const n=k.due?daysTo(k.due):null;out.push({d:k.due||t,n:n??0,k:'task',tone:n!=null&&n<0?'bad':'info',t:k.title,s:k.due?(n<0?'In ritardo '+inDays(n):'Entro '+shortDate(k.due)):'Senza data',btn:['tdone',k.id,'Fatta']})}
+  for(const m of itemsOf('maint')){if(!m.last||maintTask(m.id))continue;const nd=maintNext(m);if(nd>lim)continue;const n=daysTo(nd);out.push({d:nd,n,k:'maint',tone:n<0?'bad':n<=7?'warn':'info',t:m.name,s:n<0?'In ritardo di '+(-n)+' '+plur(-n,'giorno','giorni'):'Da fare '+inDays(n),btn:['mfatto',m.id,'Fatto']})}
+  for(const u of itemsOf('util')){if(!u.unit||u.kind==='internet')continue;const st=utilStats(u),l=st.last;const nd=l?addDays(l.d,30):t;if(nd>lim)continue;const n=Math.max(0,daysTo(nd));out.push({d:l?nd:t,n,k:'read',tone:'info',t:`Lettura ${u.name.toLowerCase()}`,s:l?`Ultima: ${shortDate(l.d)}`:'Con due letture calcolo i consumi',btn:['reading',u.id,'+ Lettura']})}
+  for(const k of openTasks().filter(x=>x.area==='casa')){if(k.due&&k.due>lim)continue;const n=k.due?daysTo(k.due):null;out.push({d:k.due||'9999',n:n??99,k:'task',tone:n!=null&&n<0?'bad':'info',t:k.title,s:k.due?(n<0?'In ritardo '+inDays(n):'Entro '+shortDate(k.due)):'Senza data',btn:['tdone',k.id,'Fatta']})}
   for(const d of itemsOf('dev')){const b=devBatNext(d);if(!b||b>lim)continue;const n=daysTo(b);out.push({d:b,n,k:'bat',tone:n<0?'bad':'warn',t:'Batterie: '+d.name,s:n<0?'Da cambiare da '+(-n)+' '+plur(-n,'giorno','giorni'):'Da cambiare '+inDays(n),btn:['batdone',d.id,'Cambiate']})}
   for(const i of itemsOf('inv')){const w=warrantyEnd(i);if(!w||w>lim||w<t)continue;const n=daysTo(w);out.push({d:w,n,k:'war',tone:'info',t:'Garanzia: '+i.name,s:'Finisce '+inDays(n)+': se qualcosa non va, fallo controllare ora',btn:['',i.id,'']})}
   return out.sort((a,b)=>a.d.localeCompare(b.d)||(a.tone==='bad'?-1:1))}
@@ -797,12 +980,14 @@ function casaDupRec(){const out=[];for(const u of itemsOf('util')){if(!billsOf(u
   for(const r of S.settings.recurring||[])if(r.type!=='inc'&&re.test(r.desc||'')&&!out.some(x=>x.r.id===r.id))out.push({u,r})}return out}
 const eur3=c=>(c/100).toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:3})+'\u00a0€';
 function pagParts(){const t=todayStr(),open=billsOpen(),dl=casaDl().filter(x=>x.amount),items=[...open.map(b=>({d:b.due,b})),...dl.map(x=>({d:x.date,x}))].sort((a,b)=>a.d.localeCompare(b.d));
-  const grp=[['Scaduti',items.filter(i=>i.d<t)],['Entro 7 giorni',items.filter(i=>i.d>=t&&i.d<=addDays(t,7))],['Più avanti',items.filter(i=>i.d>addDays(t,7))]];
   const paid=itemsOf('bill').filter(b=>b.paid&&b.paid>=addDays(t,-365)).sort((a,b)=>b.paid.localeCompare(a.paid)),byM={};for(const b of paid)(byM[b.paid.slice(0,7)]=byM[b.paid.slice(0,7)]||[]).push(b);
-  const tot=paid.reduce((s,b)=>s+b.amount,0),toPay=open.reduce((s,b)=>s+b.amount,0)+dl.filter(x=>daysTo(x.date)<=30).reduce((s,x)=>s+x.amount,0);
-  return {top:`<section class="panel rise" style="--i:0"><h2>Pagamenti <button class="btn sm" data-act="form" data-k="bill">+ Bolletta</button></h2><div class="paytop"><div><em>Da pagare</em><b class="num">${eur(toPay)}</b><span>bollette aperte e scadenze entro 30 giorni</span></div><div><em>Pagato in 12 mesi</em><b class="num">${eur0(tot)}</b><span>${paid.length} ${plur(paid.length,'bolletta','bollette')}</span></div></div>
-    <button class="btn pri" data-act="billpaste">Incolla una bolletta</button><p class="note" style="margin:8px 0 0">Copia il testo dell'email o del PDF della bolletta: leggo importo, scadenza, periodo, consumi e se è domiciliata.</p></section>`,open:`${items.length?grp.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i+1}"><h2>${n} <small>${eur(l.reduce((s,x)=>s+(x.b?x.b.amount:x.x.amount),0))}</small></h2>${l.map(x=>x.b?billRow(x.b):dlPayRow(x.x)).join('')}</section>`).join(''):`<section class="panel rise" style="--i:1"><p class="empty-s" style="margin:0">Nessun pagamento in sospeso.</p></section>`}`,paid:`${paid.length?`<section class="panel rise" style="--i:6"><h2>Pagati negli ultimi mesi</h2>${Object.entries(byM).slice(0,6).map(([ym,l])=>`<div class="pm"><span>${cap(mLabel(ym))}</span><b class="num">${eur(l.reduce((s,b)=>s+b.amount,0))}</b></div>${l.map(b=>`<button class="tx" data-act="form" data-k="bill" data-id="${b.id}"><span class="ic a-casa">${ico('check')}</span><span><span class="t1">${esc(billName(b))}</span><span class="t2">pagata ${esc(shortDate(b.paid))}${b.from&&b.to?' · '+esc(shortDate(b.from))+'–'+esc(shortDate(b.to)):''}</span></span><span class="am num">${eur(b.amount)}</span></button>`).join('')}`).join('')}</section>`:''}`}}
-function casaRow(x){const b=x.btn||[];return `<div class="crw ${x.tone}"><span class="crd"><b>${x.n<0?'!':x.n===0?'oggi':x.n===1?'dom':esc(shortDate(x.d).replace(/ \d{4}$/,''))}</b></span><span class="crt"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span>${b[0]?`<button class="btn sm${x.tone==='bad'||x.k==='bill'?' pri':''}" data-act="${b[0]}" data-v="${b[1]}">${b[2]}</button>`:''}</div>`}
+  const toPay=open.reduce((s,b)=>s+b.amount,0)+dl.filter(x=>daysTo(x.date)<=30).reduce((s,x)=>s+x.amount,0);
+  return {open:`<section class="panel rise ag-new" style="--i:0"><h2>Da pagare <small>${toPay?eur(toPay):'niente'}</small></h2>${items.map(x=>x.b?billRow(x.b):dlPayRow(x.x)).join('')}
+    <div class="btns" style="margin-top:12px"><button class="btn sm${items.length?'':' pri'}" data-act="billpaste">Incolla una bolletta</button><button class="btn sm" data-act="form" data-k="bill">+ Bolletta</button></div>${itemsOf('bill').length?'':'<p class="note" style="margin:10px 0 0">Copia il testo dell\'email o del PDF: leggo io importo, scadenza, periodo e consumi.</p>'}</section>`,
+   paid:paid.length?fold('casapag',`Pagate in 12 mesi <small>${eur0(paid.reduce((s,b)=>s+b.amount,0))}</small>`,Object.entries(byM).map(([ym,l])=>`<div class="pm"><span>${cap(mLabel(ym))}</span><b class="num">${eur(l.reduce((s,b)=>s+b.amount,0))}</b></div>${l.map(b=>`<button class="tx" data-act="form" data-k="bill" data-id="${b.id}"><span class="ic a-casa">${ico('check')}</span><span><span class="t1">${esc(billName(b))}</span><span class="t2">pagata ${esc(shortDate(b.paid))}${b.from&&b.to?' · '+esc(shortDate(b.from))+'–'+esc(shortDate(b.to)):''}</span></span><span class="am num">${eur(b.amount)}</span></button>`).join('')}`).join('')):''}}
+/* toccare la riga apre la voce, il pulsante la chiude */
+const CASA_FORM={bill:'bill',dl:'dl',maint:'maint',read:'util',task:'task',bat:'dev',war:'inv'};
+function casaRow(x){const b=x.btn||[];return `<div class="crw ${x.tone}"><span class="crd"><b>${x.n<0?'!':x.n===0?'oggi':x.n===1?'dom':x.d==='9999'?'—':esc(shortDate(x.d).replace(/ \d{4}$/,''))}</b></span><button class="crt" data-act="form" data-k="${CASA_FORM[x.k]}" data-id="${b[1]}"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></button>${b[0]?`<button class="btn sm${x.tone==='bad'||x.k==='bill'?' pri':''}" data-act="${b[0]}" data-v="${b[1]}">${b[2]}</button>`:''}</div>`}
 function billRow(b){const n=daysTo(b.due),tone=b.paid?'ok':n<0?'bad':n<=3?'warn':'info',rid=b.pay==='rid';
   return `<div class="crw ${tone} bill"><button class="crt" data-act="form" data-k="bill" data-id="${b.id}"><b>${esc(billName(b))} · ${eur(b.amount)}</b><em>${rid?(n>0?'Addebito automatico '+inDays(n):'Addebito previsto '+(n===0?'oggi':inDays(n))+': confermi?'):(n<0?'Scaduta '+inDays(n):'Scade '+inDays(n))}${b.from&&b.to?' · '+esc(shortDate(b.from))+'–'+esc(shortDate(b.to)):''}${b.est?' · consumi stimati':''}</em></button>${rid&&n>0?'':`<button class="btn sm pri" data-act="billpay" data-v="${b.id}">${rid?'Addebitata':'Pagata'}</button>`}</div>`}
 function dlPayRow(x){const n=daysTo(x.date),tone=n<0?'bad':n<=3?'warn':'info';
@@ -819,17 +1004,60 @@ function homeBrief_(){const out=[],t=todayStr(),hm=nowHM();
   if(late.length)out.push({area:'ag',p:1,tone:'bad',ic:'check',t:late.length===1?'1 attività in ritardo':late.length+' attività in ritardo',s:late.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   if(due.length)out.push({area:'ag',p:2,tone:'warn',ic:'check',t:due.length===1?'1 attività per oggi':due.length+' attività per oggi',s:due.slice(0,2).map(x=>esc(x.title)).join(' · '),go:'agtodo'});
   {const np=itemsOf('prop').filter(p=>p.kind==='proposal'&&p.status==='nuova').length;if(np)out.push({area:'fin',p:3,tone:'info',ic:'alert',t:np===1?'1 proposta dalla squadra AI':np+' proposte dalla squadra AI',s:'Approva o scarta in Opportunità.',go:'opportunita'})}
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7)continue;
-    out.push({area:'casa',go:'cman',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>7||maintTask(m.id))continue; /* già messa tra le attività: compare lì */
+    out.push({area:'casa',c:'manut',go:'cman',p:st.n<0?2:4,tone:st.n<0?'bad':'warn',ic:'alert',t:`${esc(m.name)}`,s:st.n<0?`Da fare ${inDays(st.n)}.`:`Da fare ${inDays(st.n)}.`,btn:['mdone',m.id,'Fatto']})}
   for(const b of billsOpen()){const n=daysTo(b.due);if(n>5)continue;const rid=b.pay==='rid';
-    out.push({area:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${rid?'Addebito':'Bolletta'} ${esc(billName(b))}: ${eur(b.amount)}`,s:rid?(n>0?`Addebito automatico ${inDays(n)}: tieni i soldi sul conto.`:`Addebito previsto ${n===0?'oggi':inDays(n)}: confermi che è passato?`):(n<0?`Scaduta ${inDays(n)}: pagala per evitare more.`:`Da pagare ${inDays(n)}.`),...(rid&&n>0?{go:'cute'}:{btn:['billpay',b.id,rid?'Addebitata':'Pagata']})})}
-  for(const x of S.settings.deadlines||[]){if(x.area!=='casa'||!x.amount)continue;const n=daysTo(x.date);if(n>5)continue;out.push({area:'casa',go:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${esc(x.name)}: ${eur(x.amount)}`,s:n<0?`Scaduta ${inDays(n)}.`:`Da pagare ${inDays(n)}.`,btn:['dlpaid',x.id,'Pagata']})}
+    out.push({area:'casa',c:'bollette',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${rid?'Addebito':'Bolletta'} ${esc(billName(b))}: ${eur(b.amount)}`,s:rid?(n>0?`Addebito automatico ${inDays(n)}: tieni i soldi sul conto.`:`Addebito previsto ${n===0?'oggi':inDays(n)}: confermi che è passato?`):(n<0?`Scaduta ${inDays(n)}: pagala per evitare more.`:`Da pagare ${inDays(n)}.`),...(rid&&n>0?{go:'cute'}:{btn:['billpay',b.id,rid?'Addebitata':'Pagata']})})}
+  for(const x of S.settings.deadlines||[]){if(x.area!=='casa'||!x.amount)continue;const n=daysTo(x.date);if(n>5)continue;out.push({area:'casa',c:'bollette',go:'casa',p:n<0?1:n<=3?2:4,tone:n<0?'bad':n<=3?'warn':'info',ic:'coin',t:`${esc(x.name)}: ${eur(x.amount)}`,s:n<0?`Scaduta ${inDays(n)}.`:`Da pagare ${inDays(n)}.`,btn:['dlpaid',x.id,'Pagata']})}
   for(const d of itemsOf('dev')){const b=devBatNext(d);if(b&&daysTo(b)<=7)out.push({area:'casa',go:'cdom',p:4,tone:'warn',ic:'alert',t:`Batterie: ${esc(d.name)}`,s:`Da cambiare ${inDays(daysTo(b))}.`,btn:['batdone',d.id,'Cambiate']})}
   for(const i of itemsOf('inv')){const w=warrantyEnd(i);if(!w)continue;const n=daysTo(w);if(n>=0&&n<=30)out.push({area:'casa',p:5,tone:'info',ic:'alert',t:`Garanzia in scadenza: ${esc(i.name)}`,s:`Finisce ${inDays(n)}: se qualcosa non va, fallo controllare ora.`,go:'cinv'})}
-  for(const u of itemsOf('util')){if(!UTIL_KINDS[u.kind]?.[2])continue;const l=(u.readings||[]).slice().sort((a,b)=>b.d.localeCompare(a.d))[0];if(!l||daysTo(l.d)<-35)out.push({area:'casa',go:'cute',p:6,tone:'info',ic:'bolt',t:`Lettura ${esc(u.name)}`,s:l?`L'ultima è del ${shortDate(l.d)}: bastano 10 secondi.`:'Registra la prima lettura del contatore.',btn:['reading',u.id,'Registra']})}
+  for(const u of itemsOf('util')){if(!UTIL_KINDS[u.kind]?.[2])continue;const l=(u.readings||[]).slice().sort((a,b)=>b.d.localeCompare(a.d))[0];if(!l||daysTo(l.d)<-35)out.push({area:'casa',c:'letture',go:'cute',p:6,tone:'info',ic:'bolt',t:`Lettura ${esc(u.name)}`,s:l?`L'ultima è del ${shortDate(l.d)}: bastano 10 secondi.`:'Registra la prima lettura del contatore.',btn:['reading',u.id,'Registra']})}
   return out.sort((a,b)=>a.p-b.p)}
 const AREA_LBL={fin:'Finanze',ag:'Agenda',casa:'Casa',set:'Sicurezza',cre:'Crescita'};
 function briefCards(list){return list.map((x,i)=>`<div class="bcard ${x.tone} rise" style="--i:${i}"${lnkA(x)}><span class="bic a-${x.area}" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]||NI[x.ic]||''}</svg></span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')}
+/* ===================== COSA CONTA ADESSO =====================
+   Solo dati, niente grafica: momento del giorno, numero di ogni area, controlli fatti.
+   Un segnale ha un'area (`area`) e un controllo (`c`): la Home li mostra, chi verrà dopo (avvisi) legge le stesse cose. */
+const EVE_H=20; /* da quest'ora la Home guarda a domani */
+const dayPhase=()=>{const h=new Date().getHours();return h>=EVE_H?'sera':h<13?'mattina':'giorno'};
+/* segnale del cervello → controllo: la prima parte della sua chiave dice da quale regola nasce */
+const BRAIN_C={wait:'attese',ov:'sovrapp',late:'ritardo',eod:'oggi',busy:'domani',spend:'spesa',dlm:'scad',maint:'manut',fit:'allen',rdy:'allen',rt:'allen',duo:'inglese'};
+const brainC=x=>BRAIN_C[x.key.split(':')[0]]||'';
+const spentOn=d=>(S.byM[d.slice(0,7)]||[]).reduce((s,x)=>s+(x.date===d&&x.type==='exp'&&!isGiro(x)?x.amount:0),0);
+/* attività di oggi ancora aperta, se prima del prossimo impegno c'è almeno un'ora */
+function freeNow(){const t=todayStr(),hm=nowHM(),ev=dayEvents(t).filter(e=>e.time);if(ev.some(e=>e.time<=hm&&evEnd(e)>hm))return null;
+  const nx=ev.find(e=>e.time>hm);if(!nx||mm(nx.time)-mm(hm)<60)return null;
+  return openTasks().filter(k=>k.due===t).sort((a,b)=>(b.prio||0)-(a.prio||0)||(a.created||0)-(b.created||0))[0]||null}
+/* le quattro aree: v = numero, s = cosa conta, go = dove porta */
+function areaNums(){const t=todayStr(),eve=dayPhase()==='sera',daily=spendToday(),p=fitP();
+  const evs=dayPlan(eve?addDays(t,1):t).filter(x=>x.k==='ev'),left=evs.filter(x=>!x.past).length,nc=casaAgenda(14).length;
+  return [eve?{k:'fin',go:'oggi',v:eur0(spentOn(t)),s:'spesi oggi'}:daily!==null?{k:'fin',go:'oggi',v:eur0(daily),s:'per oggi'}:{k:'fin',go:'oggi',v:eur0(stats(curYm()).exp),s:'spesi nel mese'},
+   {k:'ag',go:'agenda',v:String(left),s:eve?plur(left,'impegno domani','impegni domani'):left<evs.length?plur(left,'impegno rimasto','impegni rimasti'):plur(left,'impegno oggi','impegni oggi')},
+   {k:'casa',go:'casa',v:String(nc),s:plur(nc,'cosa in 14 giorni','cose in 14 giorni')},
+   p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+fitFreq(p),s:'allenamenti'}:{k:'cre',go:'crescita',v:'–',s:'coach da avviare'}]}
+/* i controlli di ogni area: [chiave, nome, esito quando non c'è nulla da segnalare]. null = mancano i dati per controllare */
+const CHECKS={
+ fin:()=>[['addeb','Addebiti dei prossimi giorni',balances().any?'Nessuno senza copertura.':null,'Imposta i saldi dei conti e controllo la copertura.'],
+  ['scad','Scadenze','Nessuna nei prossimi 7 giorni. Quelle di casa sono in Casa.'],
+  ['tetti','Tetti di spesa',totBudget()?'Tutti sotto l\'80%.':null,'Imposta un tetto nel Piano e ti avviso prima.'],
+  ['spesa','Spese della settimana',S.tx.size?'Nessuna categoria molto sopra il solito.':null,'Servono alcune settimane di movimenti.']],
+ ag:()=>{const t=todayStr(),n=openTasks().filter(x=>x.due===t).length,d=dayEvents(addDays(t,1)).length,nw=waitsOpen().length;
+  return [['sovrapp','Sovrapposizioni','Nessuna nei prossimi 7 giorni.'],['ritardo','Attività in ritardo','Nessuna.'],
+   ['oggi','Attività di oggi',n?`${n} ${plur(n,'ancora aperta','ancora aperte')}.`:'Nessuna aperta.'],
+   ['domani','Domani',d?`${d} ${plur(d,'impegno','impegni')}, giornata gestibile.`:'Nessun impegno.'],
+   ['attese','Cose che aspetti',nw?`${nw}, ancora nei tempi.`:'Nessuna.'],
+   ['calend','Calendario dell\'iPhone','Niente da riportare.']]},
+ casa:()=>[['bollette','Bollette e pagamenti','Niente da pagare entro 5 giorni.'],
+  ['manut','Manutenzioni',itemsOf('maint').some(m=>m.last)?'Nessuna entro 7 giorni.':null,'Segna l\'ultima volta di ogni manutenzione in Casa, Interventi.'],
+  ['letture','Letture dei contatori',itemsOf('util').some(u=>UTIL_KINDS[u.kind]?.[2])?'Aggiornate.':null,'Aggiungi un\'utenza con il contatore in Casa, Utenze.']],
+ cre:()=>{const p=fitP(),A=p&&anaOf(p),pl=A?fitPlannedThisWeek().length:0,st=duoStreak(duoRec());
+  return [['allen','Allenamenti',A?`${fitWeekDone()} su ${fitFreq(p)} questa settimana${pl?', '+pl+' in agenda':''}.`:null,'Rispondi alle domande del coach e seguo la settimana.'],
+   ['inglese','Inglese',st?`Serie di ${st} ${plur(st,'giorno','giorni')}.`:null,'Nessuna serie in corso.']]}};
+/* esito di un'area: prima ciò che è da decidere, poi i controlli a posto. st: 'dec' da decidere, 'mute' rimandato da te, 'na' dati mancanti, 'ok' */
+function areaChecks(k,todo){const dec=todo.filter(x=>x.area===k),has=new Set(dec.map(x=>x.c)),d=brainRec().d||{},t=todayStr(),mute={};
+  for(const x of brainRules())if(x.area===k&&d[x.key]>=t){const c=brainC(x);if(c&&(!mute[c]||d[x.key]<mute[c]))mute[c]=d[x.key]}
+  return [...dec.map(x=>({st:'dec',t:x.t,s:x.s})),
+   ...CHECKS[k]().filter(x=>!has.has(x[0])).map(([c,n,ok,na])=>mute[c]?{st:'mute',t:n,s:`Rimandato da te: ne riparliamo ${dayName(addDays(mute[c],1))}.`}:ok===null?{st:'na',t:n,s:na}:{st:'ok',t:n,s:ok})]}
 /* ===================== CERVELLO A REGOLE =====================
    Tutto sul telefono, nessuna IA esterna. Ogni regola osserva i dati e, se serve, propone UNA azione concreta:
    tu approvi o ignori. Ciò che ignori resta silenzioso per un periodo (record cifrato 'brain'). */
@@ -848,8 +1076,11 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   for(const k of ot.filter(x=>x.due&&x.due<t).sort((a,b)=>(b.prio||0)-(a.prio||0)||a.due.localeCompare(b.due)).slice(0,3)){const nd=freeDay(t,1),late=-daysTo(k.due);
     out.push({key:'late:'+k.id+':'+k.due,area:'ag',ic:'check',tone:'bad',p:1,t:`«${k.title}» è in ritardo di ${late} ${late===1?'giorno':'giorni'}`,s:`${cap(dayName(nd))} hai poco in agenda: la sposto lì?`,
       acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Ignora',{do:'mute',days:3}]]})}
+  /* 16. cose attese dagli altri e non arrivate in tempo */
+  for(const w of waitsOpen().filter(w=>w.due<t).slice(0,3))out.push({key:'wait:'+w.id+':'+w.due,area:'ag',ic:'eye',tone:'warn',p:1,t:`Aspetti ancora «${w.title}»`,s:`${w.who?w.who+', ':''}${waitDays(w)}. Doveva arrivare entro ${shortDate(w.due)}.`,
+    acts:[['Arrivato',{do:'wdone',id:w.id}],['Sollecita oggi',{do:'wnudge',id:w.id}],['Altri 7 giorni',{do:'wmore',id:w.id,days:7}]]});
   /* 3. manutenzioni in ritardo: le metto in agenda per sabato */
-  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(ot.some(x=>x.mref===m.id))continue;const sat=nextSat(addDays(t,-1));
+  for(const m of itemsOf('maint')){if(!m.last)continue;const st=maintState(m);if(st.n>=0)continue;if(maintTask(m.id))continue;const sat=nextSat(addDays(t,-1));
     out.push({key:'maint:'+m.id+':'+maintNext(m),area:'casa',ic:'wrench',tone:'warn',p:2,t:`${m.name}: in ritardo di ${-st.n} ${-st.n===1?'giorno':'giorni'}`,s:`La metto tra le attività per ${dayName(sat)}${dayLoad(sat)<=1?', che sei libero':''}?`,
       acts:[['Metti per '+dayName(sat),{do:'maintask',id:m.id,date:sat}],['Già fatta',{do:'mdone',id:m.id}],['Ignora',{do:'mute',days:14}]]})}
   /* 4. domani è pieno: alleggerisco */
@@ -860,6 +1091,9 @@ function brainRules(){const t=todayStr(),out=[],hm=nowHM(),H=new Date().getHours
   /* 5. stasera libera: chiudo un'attività senza data */
   if(H>=12&&H<20){const eve=dayEvents(t).some(e=>e.time&&e.time>='18:00');const nd=ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)||(a.created||0)-(b.created||0))[0];
     if(!eve&&nd)out.push({key:'eve:'+t+':'+nd.id,area:'ag',ic:'check',tone:'info',p:4,t:'Stasera sei libero',s:`Chiudiamo «${nd.title}»? La metto per oggi.`,acts:[['Mettila per oggi',{do:'due',id:nd.id,date:t}],['Non stasera',{do:'mute',days:1}]]})}
+  /* 15. sera: ciò che oggi è rimasto aperto passa a domani (o al primo giorno leggero, se domani è pieno) */
+  if(dayPhase()==='sera'){const tm=addDays(t,1),nd=dayLoad(tm)<=4?tm:freeDay(tm,1);for(const k of ot.filter(x=>x.due===t).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,3))
+    out.push({key:'eod:'+k.id+':'+t,area:'ag',ic:'check',tone:'info',p:1,t:`«${k.title}» è ancora aperta`,s:`La passo a ${dayName(nd)}?`,acts:[['Sposta a '+dayName(nd),{do:'due',id:k.id,date:nd}],['Fatta',{do:'tdone',id:k.id}],['Lascia',{do:'mute',days:0}]]})}
   /* 6. attività senza data ferme da 3 settimane */
   for(const k of ot.filter(x=>!x.due&&x.created&&Date.now()-x.created>21*864e5).slice(0,2)){const sat=nextSat(t);
     out.push({key:'old:'+k.id,area:'ag',ic:'check',tone:'info',p:5,t:`«${k.title}» aspetta da ${Math.floor((Date.now()-k.created)/864e5/7)} settimane`,s:'Le do una data o la chiudiamo?',acts:[['Entro '+dayName(sat),{do:'due',id:k.id,date:sat}],['Chiudila',{do:'tdone',id:k.id}],['Più avanti',{do:'mute',days:14}]]})}
@@ -894,17 +1128,50 @@ async function brainDo(key,i){const x=brainRules().find(y=>y.key===key);if(!x)re
   if(a.do==='mov'){openMov(a);return}
   if(a.do==='mute'){await mute(a.days);toast('Ok, non te lo ripropongo per un po\'');return}
   if(a.do==='due'){const k=getItem(a.id);if(k&&await saveItems([{...k,due:a.date}]))calOffer('task-'+k.id,'Spostata a '+dayName(a.date));return}
-  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems([{...k,done:true,doneAt:todayStr()}]);toast('Fatta');return}
+  if(a.do==='tdone'){const k=getItem(a.id);if(k)await saveItems(taskClose(k));toast('Fatta');return}
   if(a.do==='mdone'){const m=getItem(a.id);if(m)await saveItems([{...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)}]);toast('Segnata come fatta');return}
   if(a.do==='maintask'){const m=getItem(a.id);if(!m)return;const o={_k:'task',id:nid(),title:m.name,due:a.date,prio:0,area:'casa',mref:m.id,done:false,created:Date.now()};if(await saveItems([o]))calOffer('task-'+o.id,'In agenda per '+dayName(a.date));return}
+  if(a.do==='wdone'){await waitToggle(a.id);return}
+  if(a.do==='wnudge'){await waitNudge(a.id);return}
+  if(a.do==='wmore'){await waitMore(a.id,a.days);return}
   if(a.do==='openev'){openForm('ev',a.id);return}
-  if(a.do==='agday'){S.agDay=a.date;go('agenda');return}
+  if(a.do==='agday'){go('agenda',{day:a.date});return}
   if(a.do==='go'){go(a.view);return}
   if(a.do==='backup'){await backupExport();return}
   if(a.do==='growth'){await growthAct(a.g,a.v);return}}
 function brainCards(list){return list.map((x,i)=>`<div class="bcard br ${x.tone} rise" style="--i:${i}"><span class="bic a-${x.area}" aria-hidden="true">${ico(x.ic)}</span><div class="btx"><em class="ap a-${x.area}">${AREA_LBL[x.area]||''}</em><b>${esc(x.t)}</b><span>${esc(x.s)}</span></div>
   <div class="bbtn">${x.acts.map((a,j)=>`<button class="btn sm${j===0?' pri':''}" data-act="brain" data-v="${esc(x.key)}" data-n="${j}">${esc(a[0])}</button>`).join('')}</div></div>`).join('')}
 
+/* ===================== TENGO D'OCCHIO =====================
+   Ciò che aspetti dagli altri: risposte, rimborsi, consegne. Record cifrato `wait`: title, who, since, due, done.
+   Resta in silenzio fino a `due`; dal giorno dopo diventa una cosa da decidere (regola del cervello) e un avviso del mattino. */
+const waitsOpen=()=>itemsOf('wait').filter(w=>!w.done).sort((a,b)=>a.due.localeCompare(b.due)||a.title.localeCompare(b.title));
+const waitDays=w=>{const n=-daysTo(w.since||todayStr());return n<1?'da oggi':n===1?'da ieri':`da ${n} giorni`};
+const waitTasks=id=>openTasks().filter(k=>k.wref===id);
+/* arrivata (o di nuovo aperta): si chiudono anche i solleciti rimasti tra le attività */
+const waitClose=w=>[{...w,done:!w.done,doneAt:w.done?'':todayStr()},...(w.done?[]:waitTasks(w.id).map(k=>({...k,done:true,doneAt:todayStr()})))];
+async function waitToggle(id){const w=getItem(id);if(!w)return;const l=waitClose(w),old=l.map(x=>getItem(x.id));if(await saveItems(l))toast(l[0].done?'Arrivato: '+w.title:'Lo tengo di nuovo d\'occhio',()=>saveItems(old))}
+/* sollecito: un'attività per oggi, e tre giorni di pazienza in più */
+async function waitNudge(id){const w=getItem(id);if(!w)return;const due=addDays(todayStr(),3),has=waitTasks(id).length;
+  const k={_k:'task',id:nid(),title:cut('Sollecitare: '+w.title,100),due:todayStr(),prio:0,area:'ag',wref:id,note:w.who||'',done:false,created:Date.now()};
+  if(await saveItems([{...w,due},...(has?[]:[k])]))toast(`${has?'Il sollecito è già':'Sollecito messo'} tra le attività. Ne riparliamo dopo ${dayName(due)}`,()=>saveItems([w],has?[]:[k.id]))}
+async function waitMore(id,days){const w=getItem(id);if(!w)return;const due=addDays(todayStr(),days);if(await saveItems([{...w,due}]))toast('Aspetto fino a '+dayName(due),()=>saveItems([w]))}
+/* «aspetto il rimborso entro venerdì», «tieni d'occhio la consegna»: cosa e quando. Con un orario è un impegno, non un'attesa */
+const WAIT_RE=/^\s*(?:(?:sto |stiamo )?(?:aspettando|aspetto|attendo|attendendo)|(?:sono )?in attesa(?=\s+d)|(?:tieni|tienimi|tengo|tenere) d['’ ]\s*occhio)\s+/i;
+function parseWait(raw){const m=String(raw||'').match(WAIT_RE);if(!m)return null;
+  const w=parseWhen(raw.slice(m[0].length).replace(/(\d)\.(\d\d)(?=\s*(?:€|euro))/gi,'$1,$2').replace(/[.!]+\s*$/,''));if(w.time)return null;
+  const title=w.title.replace(/^(?:di |del |della |dell['’]|dello |dei |degli |delle |che (?=arriv))?(?:arrivi(?:no)? )?(?:il |lo |la |l['’]\s*|i |gli |le |un['’]\s*|un |uno |una )?/i,'').trim();
+  return title?{title:cap(title),due:w.date||''}:null}
+function waitRow(w,i){const t=todayStr(),late=!w.done&&w.due<t;
+  return `<div class="pl-row k-wait${late?' late':''}${w.done?' past':''} rise" style="--i:${i}"><span class="pl-t nx">${w.done?`<b>${planDay(w.doneAt||w.due)}</b>`:`<i>entro</i><b>${planDay(w.due)}</b>`}</span><span class="pl-dot">${ico('eye')}</span>
+   <button class="pl-x" data-act="form" data-k="wait" data-id="${w.id}"><b>${esc(w.title)}</b><span>${esc([w.who,w.done?'arrivato':'aspetti '+waitDays(w)].filter(Boolean).join(' · '))}</span></button><button class="pl-chk" data-act="wdone" data-v="${w.id}" aria-label="${w.done?'Riapri':'Segna arrivato'}: ${esc(w.title)}">${ico('check')}</button></div>`}
+/* Home: una riga chiusa con i nomi; ciò che è già in «Da decidere» non si ripete */
+function waitHome(skip){const l=waitsOpen().filter(w=>!skip.has(w.id));if(!l.length)return '';const one=l.length===1,open=one||S.waitOpen;
+  return `<section class="hx-plan hm-plan hm-wait"><div class="bh"><h2>Tengo d'occhio</h2>${one?'':`<span>${l.length}</span>`}</div>${open?`<div class="pl">${l.map(waitRow).join('')}</div>`:''}${one?'':`<button class="hm-more" data-act="waitall">${open?'<b>Chiudi l\'elenco</b>':`<b>${l.length} cose</b><span>${esc(l.map(w=>w.title).join(' · '))}</span>`}</button>`}</section>`}
+/* Agenda, Attività: l'elenco completo e il punto da cui aggiungere */
+function waitPanel(done){const l=done?itemsOf('wait').filter(w=>w.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,20):waitsOpen();if(done&&!l.length)return '';
+  return `<section class="panel rise ag-wait" style="--i:3"><h2>${done?'Arrivate':'Tengo d\'occhio <button class="btn sm" data-act="form" data-k="wait">+ Nuova</button>'}</h2>${l.length?`<div class="pl">${l.map(waitRow).join('')}</div>`:'<p class="note" style="margin:0">Risposte, rimborsi e consegne che aspetti dagli altri. Puoi scriverlo anche nella barra in Home: «aspetto il rimborso entro venerdì».</p>'}</section>`}
+function waitSay(){const l=waitsOpen();return l.length?`Aspetti ${l.length===1?'una cosa':l.length+' cose'}: ${l.slice(0,4).map(w=>`${w.title}${w.who?' ('+w.who+')':''}, ${w.due<todayStr()?'doveva arrivare entro '+shortDate(w.due):'entro '+dayName(w.due)}`).join('; ')}.`:'Non aspetti nulla da nessuno.'}
 /* ===================== VOCE =====================
    Parla: sintesi vocale dell'iPhone (sul telefono). Ascolta: riconoscimento vocale del sistema, se disponibile;
    altrimenti il microfono della tastiera. Le domande hanno risposte calcolate qui, senza IA esterna. */
@@ -940,13 +1207,15 @@ const mm=x=>{const [h,m]=x.split(':').map(Number);return h*60+m};
 function findSay(t){const words=t.split(' ').filter(w=>w.length>=3&&!STOP.has(w)&&!/^(quando|scade|scadenza|appuntamento|impegno|devo|fare)$/.test(w));if(!words.length)return null;const td=todayStr(),hit=x=>words.some(w=>nrm(x).includes(w));
   for(let i=0;i<120;i++){const d=addDays(td,i);const e=dayEvents(d).find(e=>hit(e.title));if(e)return `${e.title}: ${dayName(d)}${e.time?' alle '+e.time:''}${e.place?', '+e.place:''}.`}
   const k=openTasks().find(x=>hit(x.title));if(k)return `«${k.title}» è tra le attività${k.due?(k.due<td?', in ritardo da '+shortDate(k.due):', entro '+dayName(k.due)):', senza data'}.`;
+  const wt=waitsOpen().find(x=>hit(x.title+' '+(x.who||'')));if(wt)return `«${wt.title}» lo aspetti ${waitDays(wt)}, entro ${wt.due<td?shortDate(wt.due):dayName(wt.due)}.`;
   const dl=(S.settings.deadlines||[]).find(x=>hit(x.name));if(dl)return `${dl.name}: scade ${dayName(dl.date)}${dl.amount?', '+eur0(dl.amount):''}.`;
   const m=itemsOf('maint').find(x=>hit(x.name));if(m)return `${m.name}: ${m.last?'prossima '+dayName(maintNext(m)):'non hai ancora segnato l\'ultima volta'}.`;
   return `Non trovo «${words.join(' ')}» in agenda, tra le attività o le scadenze.`}
 function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(String(q).replace(/[?!.,;]+/g,' '));
   const R=(text,chips)=>({text,chips:chips||[]});
   if(!t)return null;
-  if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. Prova:',HELP_CHIPS);
+  if(/\b(aiuto|cosa sai fare|cosa puoi fare|come funzion|help)\b/.test(t))return R('Posso dirti cosa hai in agenda, se sei libero, quando hai un appuntamento, quanto puoi spendere, quanto hai speso e dove, i saldi, le attività e le scadenze. So anche spostare, chiudere e togliere, sempre chiedendoti conferma: «sposta il dentista a venerdì», «segna fatta la spesa», «annulla la cena di domani». Prova:',HELP_CHIPS);
+  if(/\b(aspetto|aspettando|in attesa|attese|d occhio)\b/.test(t))return R(waitSay());
   if(/\b(crescita|giornata di crescita|come sto crescendo)/.test(t))return R(creBrief());
   if(/\b(mangi|calori|protein|alimentazion|dieta|cibo|abitudin)/.test(t)){const p=fitP(),T=p?nutTargets(p):null;if(!T)return R('Completa l\'anamnesi del coach per avere i numeri guida dell\'alimentazione.');const N=nutState(p);
     return R(`Stima indicativa: ${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')} calorie e ${T.prot[0]}–${T.prot[1]} grammi di proteine al giorno. Abitudine di adesso: ${N.cur.t.toLowerCase()}, rispettata ${N.yes} ${plur(N.yes,'giorno','giorni')} su 14.`)}
@@ -981,6 +1250,8 @@ function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html
 /* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
 const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
 function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+  if(cmdReply(q,voice)||cmdSay(q,voice))return;
+  if(!Q&&parseWait(q)){routeText(q);return}
   if(!Q&&r&&r.amount){routeText(q);return}
   if(!Q&&(w.date||w.time)){routeText(q);return}
   if(!Q&&isTaskLike(q)){showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?');return}
@@ -1003,10 +1274,120 @@ function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeec
   rec.onerror=e=>{micStop();if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
   rec.onend=()=>micStop();try{rec.start()}catch(e){micStop()}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')micStop()});
+/* ===================== COMANDI =====================
+   «sposta il dentista a venerdì», «segna fatta la spesa», «annulla la cena di domani»: agiscono su voci che esistono già.
+   Tre passi separati: `parseCmd` capisce la frase, `cmdFind` trova le voci, `cmdAsk` chiede. Si modifica solo in `cmdRun`, dopo il sì. */
+const CMD_SI=/^(?:si|ok|okay|va bene|conferma|confermo|procedi|certo|esatto)\b/,CMD_NO=/^(?:no|lascia stare|lascia perdere|niente|annulla)$/;
+const CMD_GEN=/^(?:impegn[oi]|appuntament[oi]|event[oi]|attivita|compit[oi]|promemoria|scadenza|scadenze|voce)$/;
+const CMD_NUM={un:1,"un'":1,una:1,uno:1,due:2,tre:3,quattro:4,cinque:5,sei:6,sette:7,otto:8,dieci:10,quindici:15,venti:20,trenta:30};
+/* una destinazione è valida solo se, tolti giorno e ora, non resta altro */
+function cmdWhen(x){let s=' '+x.trim()+' ';const sera=/\b(?:sera|stasera|pomeriggio)\b/.test(s);
+  if(/^ (?:la |alla )?(?:prossima settimana|settimana prossima) $/.test(s))return {date:addDays(todayStr(),7),time:null};
+  s=s.replace(/^ al (?=\d)/,' il ').replace(/^ (?:al|a|per|entro) /,' ').replace(/^ le (?=\d)/,' alle ');
+  const w=parseWhen(s.trim());if(!w.date&&!w.time)return null;
+  if(w.title.toLowerCase().replace(/\b(?:prossim[oa]|di|del|della|mattina|mattino|pomeriggio|sera|il|la|alle|e)\b/g,'').trim())return null;
+  if(w.time&&sera&&w.time<'12:00')w.time=pad(Number(w.time.slice(0,2))+12)+w.time.slice(2);
+  return {date:w.date,time:w.time}}
+function cmdTo(rest,verb){const back=/^anticip/.test(verb)||/\bindietro\b/.test(rest);
+  const r=rest.match(/^(.*?)\s*(?:\b(?:in )?(?:avanti|indietro)\s+)?\b(di|tra|fra)\s+(mezz['a]\s*|un['ao]?\s*|\d+\s*|due |tre |quattro |cinque |sei |sette |otto |dieci |quindici |venti |trenta )(ora|ore|minut[oi]|giorn[oi]|settiman[ae]|mes[ei])$/);
+  if(r){const m=/^mezz/.test(r[3]),n=m?.5:CMD_NUM[r[3].trim()]||Number(r[3])||1,u=r[4],s=back?-1:1;
+    const days=/^giorn/.test(u)?n:/^settiman/.test(u)?n*7:0,mon=/^mes/.test(u)?n:0,mins=/^or/.test(u)?n*60:/^min/.test(u)?n:0;
+    if(r[2]!=='di'){if(!mins)return {what:r[1],to:{date:mon?addMonths(todayStr(),mon):addDays(todayStr(),days)}}}
+    else return {what:r[1],to:{rel:{days:s*days,mon:s*mon,mins:s*mins}}}}
+  const re=/(?:^|\s)(a|al|alla|alle|per|entro)\s+/g;let m;
+  while((m=re.exec(rest))){const w=cmdWhen(m[1]+' '+rest.slice(m.index+m[0].length));if(w)return {what:rest.slice(0,m.index),to:w};re.lastIndex=m.index+1}
+  if(/\b(?:di|del|dell'|delle|della)\s*(?:oggi|domani|dopodomani|luned|marted|mercoled|gioved|venerd|sabato|domenica|\d)/.test(rest))return {what:rest,to:null};
+  const w=parseWhen(rest);return w.date?{what:w.title,to:{date:w.date,time:w.time}}:{what:rest,to:null}}
+/* → {verb:'mov'|'done'|'del', what, to, sure, only}. `sure` falso: la frase vale come comando solo se trova la voce */
+function parseCmd(raw){let q=String(raw||'').toLowerCase().replace(/[’`]/g,"'").replace(/[.!]+\s*$/,'').replace(/\s+/g,' ').trim(),gen=false;
+  q=q.replace(/^(?:ehi |ok )?atlas,? /,'').replace(/^per favore,? /,'').replace(/,? per favore$/,'');
+  q=q.replace(/^(?:puoi|potresti|vorrei|voglio)\s+(?=(?:spost|rimand|rinvi|postic|antic|annull|cancell|elimin)\w*re\b|toglier[ei]?\b)/,()=>{gen=true;return ''});
+  if(/\?$/.test(q)){if(!gen)return null;q=q.replace(/\s*\?+$/,'')}
+  if(/€|\beuro\b/.test(q))return null;let m;const I=gen?'(?:re)?':'';
+  if((m=q.match(new RegExp(`^(sposta${I}|spostami|rimanda${I}|rimandami|rinvia${I}|posticipa${I}|anticipa${I})(?:\\s+(.*))?$`))))return {verb:'mov',sure:true,...cmdTo(m[2]||'',m[1])};
+  if((m=q.match(new RegExp(`^(annulla${I}|cancella${I}|elimina${I}|disdici|rimuovi|togli(?:ere)?)\\s+(.+)$`))))return {verb:'del',sure:true,what:m[2]};
+  const K=w=>/^arriv/.test(w)?['wait']:/^pagat/.test(w)?['dl','bill','task']:null,P='(fatt|complet[a]?t|finit|arrivat|pagat|chius)[oaie]';
+  if((m=q.match(new RegExp(`^(?:segna|segnami|metti)\\s+(?:come )?${P}\\s+(.+)$`))))return {verb:'done',sure:true,what:m[2],only:K(m[1])};
+  if((m=q.match(new RegExp(`^(?:segna|segnami|metti)\\s+(.+?)\\s+(?:come )?${P}$`))))return {verb:'done',sure:true,what:m[1],only:K(m[2])};
+  if((m=q.match(/^(?:spunta|completa)\s+(.+)$/)))return {verb:'done',sure:true,what:m[1]};
+  if(/\d/.test(q))return null;
+  if((m=q.match(new RegExp(`^(?:ho |abbiamo |è |e' |sono )?${P}\\s+(.+)$`)))||(m=q.match(/^(chiud)i\s+(.+)$/)))return {verb:'done',sure:false,what:m[2],only:K(m[1])};
+  if((m=q.match(new RegExp(`^(.+?)\\s+(?:è |e' |sono )?${P}$`))))return {verb:'done',sure:false,what:m[1],only:K(m[2])};
+  return null}
+function cmdFind(c){const t=todayStr(),w=parseWhen(c.what.replace(/\b(?:delle|dalle|dell')\s*(?=\d)/g,'alle ')),all=nrm(w.title).split(' ').filter(x=>x.length>=3&&!STOP.has(x));
+  const words=all.filter(x=>!CMD_GEN.test(x)),gen=all.find(x=>CMD_GEN.test(x))||'',kinds=c.only||(/^(?:impegn|appunt|event)/.test(gen)?['ev']:/^(?:attiv|compit)/.test(gen)?['task']:/^scad/.test(gen)?['dl','bill','maint']:null);
+  if(!words.length&&!w.date&&!w.time)return {words,list:[],empty:true};
+  const sc=x=>{const ws=nrm(x).split(/[ .,]+/);return words.reduce((s,q)=>s+(ws.includes(q)?1:ws.some(y=>y.length>=3&&y.startsWith(q.length>4?q.slice(0,-1):q))?.9:0),0)};
+  const need=c.sure?Math.max(.9,words.length/2):words.length*.9,out=[],add=(k,it,title,d,extra)=>{const s=sc(title+' '+(extra||''));if(words.length?s>=need:k==='ev'||!w.time)out.push({k,id:it.id,it,title,d:d||'',time:k==='ev'?it.time||'':'',s})};
+  const run=from=>{const on=d=>!from||(d&&(d===from||(from===addDays(t,7)&&d===t))),ok=k=>!kinds||kinds.includes(k);out.length=0;
+    if(ok('ev')&&c.verb!=='done')for(const e of itemsOf('ev')){if(w.time&&from!==undefined&&e.time!==w.time)continue;const a=e.date>t?e.date:t;let d='';for(let i=0;i<(e.rep&&e.rep!=='none'?370:1);i++){const x=addDays(a,i);if(occursOn(e,x)&&on(x)){d=x;break}}if(d)add('ev',e,e.title,d,e.place)}
+    if(ok('task'))for(const x of openTasks())if(on(x.due))add('task',x,x.title,x.due);
+    if(ok('wait'))for(const x of waitsOpen())if(on(x.due))add('wait',x,x.title,x.due,x.who);
+    if(ok('dl'))for(const x of S.settings.deadlines||[])if(on(x.date))add('dl',x,x.name,x.date);
+    if(ok('bill'))for(const x of itemsOf('bill'))if(!x.paid&&on(x.due))add('bill',x,'Bolletta '+billName(x),x.due);
+    if(ok('maint'))for(const x of itemsOf('maint'))if(on(maintNext(x)))add('maint',x,x.name,maintNext(x));return out.length};
+  let miss=false;if(!run(w.date||null)&&words.length&&(w.date||w.time)&&c.sure){miss=!!run(undefined)}
+  /* chiudere un sollecito non chiude l'attesa: vale la voce, non la sua copia */
+  let l=out.filter(x=>!(x.it.wref&&out.some(y=>y.id===x.it.wref)));if(c.verb==='mov'&&c.to&&!c.to.date&&(c.to.time||c.to.rel?.mins))l=l.filter(x=>x.k==='ev');
+  const top=Math.max(0,...l.map(x=>x.s));l=l.filter(x=>x.s===top).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9')||a.time.localeCompare(b.time));
+  return {words,list:l,miss}}
+const cmdAt=(d,time)=>(d?dayName(d):'senza data')+(time?' alle '+time:'');
+/* dove finisce la voce: giorno, ora e fine con la stessa durata */
+function cmdDest(x,to){const t=todayStr(),r=to.rel;let d=to.date||x.d||t,time=x.time?to.time||x.time:to.time||'';
+  if(r){if(x.k!=='ev'&&d<t)d=t;if(r.mon)d=addMonths(d,r.mon);if(r.days)d=addDays(d,r.days);if(r.mins&&x.time){const n=mm(x.time)+r.mins,o=Math.floor(n/1440),z=n-o*1440;if(o)d=addDays(d,o);time=pad(Math.floor(z/60))+':'+pad(z%60)}}
+  let end='';if(x.k==='ev'&&time&&x.it.end&&x.time&&x.it.end>x.time){const e=mm(time)+mm(x.it.end)-mm(x.time);if(e<1440)end=pad(Math.floor(e/60))+':'+pad(e%60)}
+  return {d,time:x.k==='ev'?time:'',end}}
+const cmdRep=x=>x.k==='ev'&&x.it.rep&&x.it.rep!=='none';
+const cmdLive=x=>x.k==='dl'?(S.settings.deadlines||[]).find(y=>y.id===x.id):getItem(x.id);
+function cmdShow(c,text,chips,voice){S.cmd=c;const a={cmd:true,text,chips:chips||[]};
+  if(document.getElementById('hxans'))showAns(a);else{go('home');setTimeout(()=>{S.cmd=c;showAns(a)},450)}
+  if(voice)speak(text)}
+function cmdEnd(text){S.cmd=null;S.ans=null;const el=document.getElementById('hxans');if(el)el.hidden=true;if(text)toast(text)}
+const CMD_NOCHIP={act:'cmdno',v:'',l:'No'};
+/* vero se la frase era un comando e ha avuto risposta */
+function cmdSay(q,voice){const c=parseCmd(q);if(!c)return false;const f=cmdFind(c);if(!f.list.length&&!c.sure)return false;
+  if(f.empty){cmdShow(null,c.verb==='mov'?'Cosa devo spostare? Per esempio: «sposta il dentista a venerdì».':c.verb==='del'?'Cosa devo togliere? Per esempio: «annulla la cena di domani».':'Cosa hai fatto? Per esempio: «segna fatta la spesa».',[],voice);return true}
+  if(!f.list.length){cmdShow(null,`Non trovo «${f.words.join(' ')||cut(c.what,40)}» in ${c.verb==='mov'||c.verb==='del'?'agenda o tra le attività':'ciò che hai da fare'}. Non ho cambiato nulla.`,[{act:'addtask',v:q,l:'Aggiungi come attività'}],voice);return true}
+  c.list=f.list.slice(0,4);c.more=f.list.length-c.list.length;c.miss=f.miss;
+  if(f.list.length>1){cmdShow(c,`Quale? Ne ho trovate ${f.list.length}${c.more?', ecco le più vicine':''}.`,[...c.list.map((x,i)=>({act:'cmdpick',v:String(i),l:cap(x.d?shortDate(x.d):'senza data')+(x.time?' '+x.time:'')+' · '+x.title})),{act:'cmdno',v:'',l:'Nessuna'}],voice);return true}
+  cmdAsk(c,c.list[0],voice);return true}
+function cmdAsk(c,x,voice){c.x=x;const pre=c.miss?'In quella data non la trovo, ma c\'è questa. ':'',T=`«${x.title}»`,solo=cmdRep(x)?' Cambia solo questa volta, le altre restano.':'';
+  if(c.verb!=='done'&&['dl','bill','maint'].includes(x.k)){S.cmd=c;cmdShow(c,`${pre}${T} è una ${x.k==='maint'?'manutenzione':'scadenza da pagare'}, prevista ${cmdAt(x.d)}: si cambia dalla sua scheda.`,[{act:'cmdopen',v:'',l:'Apri la scheda',cls:'pri'},CMD_NOCHIP],voice);return}
+  if(c.verb==='mov'){if(!c.to){const t=todayStr();cmdShow(c,`${pre}${T} è ${cmdAt(x.d,x.time)}. Per quando?`,[[1,'Domani'],[2,cap(dayName(addDays(t,2)))],[7,'Tra una settimana']].map(([n,l])=>({act:'cmdto',v:addDays(t,n),l})).concat({...CMD_NOCHIP,l:'Lascia stare'}),voice);return}
+    const n=cmdDest(x,c.to);if(n.d===x.d&&n.time===x.time){cmdShow(null,`${T} è già ${cmdAt(x.d,x.time)}. Non ho cambiato nulla.`,[],voice);return}
+    c.n=n;const hit=x.k==='ev'&&n.time?dayEvents(n.d).find(e=>e.id!==x.id&&e.time&&e.time<(n.end||n.time+'z')&&(evEnd(e)>n.time||e.time===n.time)):null,past=n.d<todayStr()||(n.d===todayStr()&&n.time&&n.time<nowHM());
+    cmdShow(c,`${pre}Sposto ${T} da ${cmdAt(x.d,x.time)} a ${cmdAt(n.d,n.time)}?${solo}${hit?` Attenzione: a quell'ora hai già «${hit.title}».`:''}${past?' Attenzione: è un momento già passato.':''}${c.to.time&&x.k!=='ev'?' Qui non c\'è un orario, cambio solo il giorno.':''}`,[{act:'cmdgo',v:'',l:'Sì, sposta',cls:'pri'},CMD_NOCHIP],voice);return}
+  if(c.verb==='del'){cmdShow(c,`${pre}Tolgo ${T}, ${cmdAt(x.d,x.time)}?${solo}`,[{act:'cmdgo',v:'',l:'Sì, togli',cls:'pri'},CMD_NOCHIP],voice);return}
+  const pay=['dl','bill'].includes(x.k)&&x.it.amount;
+  cmdShow(c,`${pre}${x.k==='wait'?`Segno arrivato ${T}?`:pay?`Segno pagata oggi ${T}, ${eur(x.it.amount)}? La spesa finisce anche in Finanze.`:`Segno fatta oggi ${T}?`}`,[{act:'cmdgo',v:'',l:x.k==='wait'?'Sì, arrivato':pay?'Sì, pagata':'Sì, fatta',cls:'pri'},CMD_NOCHIP],voice)}
+/* risposta scritta o detta a una conferma aperta: sì, no, oppure la data che mancava */
+function cmdReply(q,voice){const c=S.cmd;if(!c||!S.ans?.cmd)return false;const t=nrm(q).replace(/[.,]+$/,'');
+  if(CMD_NO.test(t)){cmdEnd('Non ho cambiato nulla');return true}
+  if(c.x&&c.verb==='mov'&&!c.to){const w=cmdWhen(q.toLowerCase());if(w&&(w.date||c.x.k==='ev')){c.to=w;cmdAsk(c,c.x,voice);return true}return false}
+  if(c.x&&S.ans.chips.some(b=>b.act==='cmdgo')&&CMD_SI.test(t)&&t.split(' ').length<=3){cmdRun();return true}
+  return false}
+async function cmdRun(){const c=S.cmd;if(!c||!c.x)return;const x=c.x,it=cmdLive(x);cmdEnd();
+  if(!it||it.done||it.paid||JSON.stringify(it)!==JSON.stringify(x.it)){toast('Nel frattempo è cambiata: riprova');return}
+  if(c.verb==='done'){if(x.k==='task')await areaAct('tdone',x.id);else if(x.k==='wait')await waitToggle(x.id);else if(x.k==='maint')await areaAct('mdone',x.id);else if(x.k==='bill')await casaPay('bill',x.id);
+    else if(!x.it.amount){const nx=dlClose(x.id);if(nx!==undefined)toast(nx?'Fatto: prossima '+dayName(nx):'Scadenza completata')}
+    else if(x.it.area==='casa')await casaPay('dl',x.id);else openEntry(null,{type:'exp',cat:x.it.cat||null,note:x.it.name,buf:toIn(x.it.amount).replace(/,00$/,''),more:false,dl:x.id});return}
+  const uid=x.k+'-'+x.id,inCal=(calRec().m||{})[uid],rep=cmdRep(x);
+  if(c.verb==='del'){if(rep){if(await saveItems([{...it,skip:[...(it.skip||[]),x.d],upd:Date.now()}]))toast('Saltato '+dayName(x.d)+': '+x.title,()=>saveItems([it]))}
+    else if(await saveItems([],[x.id]))toast(inCal?'Tolto qui: toglilo anche dal calendario dell\'iPhone':'Tolto: '+x.title,()=>saveItems([it]));return}
+  const n=c.n,msg=`Spostato: ${x.title}, ${cmdAt(n.d,n.time)}`,up=Date.now();
+  if(x.k!=='ev'){if(await saveItems([{...it,due:n.d}])){if(inCal)calOffer(uid,msg);else toast(msg,()=>saveItems([it]))}return}
+  const mv={date:n.d,time:n.time,end:n.end,upd:up};
+  if(rep){const k={...it,...mv,id:nid(),rep:'none',until:'',skip:[],created:up};if(await saveItems([{...it,skip:[...(it.skip||[]),x.d],upd:up},k])){if(inCal)calOffer(uid,msg);else toast(msg,()=>saveItems([it],[k.id]))}return}
+  if(await saveItems([{...it,...mv}])){if(inCal)calOffer(uid,msg);else toast(msg,()=>saveItems([it]))}}
+function cmdAct(act,val){const c=S.cmd;if(act==='cmdno'){cmdEnd('Non ho cambiato nulla');return}if(!c)return;
+  if(act==='cmdpick'){const x=c.list[Number(val)];if(x)cmdAsk(c,x)}
+  else if(act==='cmdto'){c.to={date:val,time:null};cmdAsk(c,c.x)}
+  else if(act==='cmdopen'){const x=c.x;cmdEnd();openForm(x.k,x.id)}
+  else cmdRun()}
 /* ===== briefing parlato per area: si ricalcola a ogni disegno ===== */
 const plur=(n,a,b)=>n===1?a:b;
 const AREA_SAY={
- agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return `${cap(shortDate(d))}: ${ev.length?ev.length+' '+plur(ev.length,'impegno','impegni')+(ev[0].time?', il primo alle '+ev[0].time:''):'nessun impegno'}.`;
+ agenda(){const d=S.agDay||todayStr(),t=todayStr(),ev=dayEvents(d),hm=nowHM();if(d!==t)return ''; /* degli altri giorni parla già l'elenco */
   const left=ev.filter(e=>e.time&&e.time>hm),cur=ev.filter(e=>e.time&&e.time<=hm&&evEnd(e)>hm),timed=ev.filter(e=>e.time).length,ot=openTasks(),late=ot.filter(x=>x.due&&x.due<t).length,due=ot.filter(x=>x.due===t).length,nx=nextEvent();
   const st=[cur.length?(cur.length===1&&ev.length===1?'in corso adesso':cur.length+' in corso'):'',left.length?left.length+' ancora da fare':''].filter(Boolean).join(', ');
   let s=ev.length?`Oggi ${ev.length} ${plur(ev.length,'impegno','impegni')}${st?', '+st:timed?plur(ev.length,', già passato',', tutti alle spalle'):''}.`:'Oggi nessun impegno.';
@@ -1024,7 +1405,7 @@ const AREA_SAY={
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return pre+s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
-const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key),waitsOpen().map(x=>x.id+x.due+x.title)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
@@ -1037,21 +1418,27 @@ function dayPlan(d){const t=todayStr(),hm=nowHM(),out=[];
   for(const e of dayEvents(d)){const c=EVCAT[e.cat||'personale']||EVCAT.altro;out.push({k:'ev',time:e.time||'',end:e.time?evEnd(e):'',title:e.title,sub:[e.place,c[0]].filter(Boolean).join(' · '),col:c[1],id:e.id,past:d===t&&e.time&&evEnd(e)<=hm,now:d===t&&e.time&&e.time<=hm&&evEnd(e)>hm})}
   if(d!==t)for(const k of openTasks())if(k.due===d)out.push({k:'task',time:'',title:k.title,sub:'Da fare',prio:k.prio,id:k.id});
   if(d===t){for(const k of openTasks()){if(!k.due||k.due>t)continue;out.push({k:'task',time:'',title:k.title,sub:k.due<t?'In ritardo · era '+shortDate(k.due):'Da fare oggi',late:k.due<t,prio:k.prio,id:k.id})}
-    for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd>t)continue;out.push({k:'maint',time:'',title:m.name,sub:nd<t?'Manutenzione in ritardo':'Manutenzione di oggi',late:nd<t,id:m.id})}}
-  for(const x of S.settings.deadlines||[])if(x.date===d)out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):''),id:x.id});
+    }
+  /* manutenzioni, scadenze e bollette: nel loro giorno; se passate restano su oggi finché non le chiudi */
+  const on=x=>x===d||d===t&&x<t,was=x=>x<t?' · era '+shortDate(x):'';
+  for(const m of itemsOf('maint')){if(!m.last||maintTask(m.id))continue;const nd=maintNext(m);if(on(nd))out.push({k:'maint',time:'',title:m.name,sub:'Manutenzione'+was(nd),late:nd<t,id:m.id})}
+  for(const x of S.settings.deadlines||[])if(on(x.date))out.push({k:'dl',time:'',title:x.name,sub:'Scadenza'+(x.amount?' · '+eur0(x.amount):'')+was(x.date),late:x.date<t,id:x.id,ok:!x.amount?'dldone':x.area==='casa'?'dlpaid':'dlpay'});
+  for(const b of billsOpen())if(on(b.due)){const rid=b.pay==='rid';out.push({k:'bill',time:'',title:(rid?'Addebito ':'Bolletta ')+billName(b),sub:eur(b.amount)+was(b.due),late:b.due<t&&!rid,id:b.id,ok:rid&&b.due>t?'':'billpay'})}
   return out.sort((a,b)=>(a.time?1:0)-(b.time?1:0)||(a.time||'').localeCompare(b.time||'')||(b.late?1:0)-(a.late?1:0))}
 function nextEvent(){const t=todayStr(),hm=nowHM();
   for(let i=0;i<14;i++){const d=addDays(t,i);for(const e of dayEvents(d)){if(!e.time)continue;if(i===0&&e.time<=hm)continue;return {e,d}}}return null}
 const untilTxt=(d,time)=>{const ms=new Date(d+'T'+time+':00')-new Date(),m=Math.round(ms/6e4);if(m<60)return 'tra '+Math.max(1,m)+' min';if(m<24*60)return 'tra '+Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':'');return shortDate(d)+' alle '+time};
-function planRow(x,i){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin'}[x.k];
-  const act=x.k==='ev'?`data-act="form" data-k="ev" data-id="${x.id}"`:x.k==='task'?`data-act="form" data-k="task" data-id="${x.id}"`:x.k==='maint'?`data-go="cman"`:`data-go="xprom"`;
-  const chk=x.k==='task'?`<button class="pl-chk" data-act="tdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:x.k==='maint'?`<button class="pl-chk" data-act="mdone" data-v="${x.id}" aria-label="Segna fatta">${ico('check')}</button>`:'';
+const planDay=d=>{const n=daysTo(d);return n===0?'Oggi':n===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric'}))};
+/* toccare la riga apre la voce; il cerchio la chiude (attività, manutenzioni, pagamenti). `next`: la prima colonna dice il giorno */
+function planRow(x,i,d,next){const ic={ev:'cal',task:'check',maint:'wrench',dl:'coin',bill:'bolt'}[x.k];
+  const act=`data-act="form" data-k="${x.k}" data-id="${x.id}"${x.k==='ev'?` data-v="${d}"`:''}`;
+  const ok=x.k==='task'?'tdone':x.k==='maint'?'mdone':x.ok,chk=ok?`<button class="pl-chk" data-act="${ok}" data-v="${x.id}" aria-label="${/pay|paid/.test(ok)?'Segna pagata':'Segna fatta'}: ${esc(x.title)}">${ico('check')}</button>`:'';
   return `<div class="pl-row k-${x.k}${x.past?' past':''}${x.now?' now':''}${x.late?' late':''} rise" style="--i:${i}${x.col?';--c:'+x.col:''}">
-   <span class="pl-t">${x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:(x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':'<b>Oggi</b>')}</span>
+   <span class="pl-t${next?' nx':''}">${next?`<b>${planDay(d)}</b>${x.time?`<i class="num">${x.time}</i>`:''}`:x.time?`<b class="num">${x.time}</b><i class="num">${x.end}</i>`:x.k==='ev'?'<b>Tutto</b><i>il giorno</i>':`<b>${planDay(d)}</b>`}</span>
    <span class="pl-dot">${ico(ic)}</span>
    <button class="pl-x" ${act}><b>${x.prio?'<span class="prio">!</span> ':''}${esc(x.title)}</b><span>${esc(x.sub||'')}</span></button>${chk}</div>`}
 function planHtml(d,only){const all=only||dayPlan(d),past=only?all.filter(x=>x.past).length:0,plan=past&&!S.planPast?all.filter(x=>!x.past):all,isT=d===todayStr(),hm=nowHM();let rows='',done=!isT,i=0;
-  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++)}
+  for(const x of plan){if(!done&&x.time&&!x.past&&!x.now){rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;done=true}rows+=planRow(x,i++,d)}
   if(!done&&plan.some(x=>x.time))rows+=`<div class="pl-nowline" aria-hidden="true"><span class="num">${hm}</span></div>`;
   const pb=past?`<button class="pl-old" data-act="planpast">${S.planPast?'Nascondi i passati':past===1?'1 impegno già passato':past+' impegni già passati'}</button>`:'';
   return plan.length||pb?`<div class="pl">${rows}${pb}</div>`:`<p class="pl-empty">${!isT?'Niente in programma.':only&&dayPlan(d).length?'Nient\'altro in programma oggi.':'Giornata libera: niente impegni, attività o scadenze.'}</p>`}
@@ -1070,26 +1457,42 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
 
 /* Home: una frase, la barra, due numeri, una sola lista di cose da decidere, la giornata.
    Regola: una cosa da decidere compare UNA volta sola; il dettaglio sta nella sua sezione. */
-function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent();
+function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent(),fr=freeNow();
   const at=nx?(nx.d===t?`alle ${nx.e.time}, ${untilTxt(nx.d,nx.e.time)}`:untilTxt(nx.d,nx.e.time)):'';
-  return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:''):nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.`:'Niente in vista.')}
+  const late=dayPhase()==='sera',tm=nx&&nx.d===addDays(t,1);
+  return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:'')
+   :late&&!(nx&&nx.d===t)?'Per oggi è finita. '+(tm?`Domani ${nx.e.title} alle ${nx.e.time}.`:'Domani niente orari.')
+   :nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.${fr?` Intanto: «${fr.title.length>40?cut(fr.title,39)+'…':fr.title}».`:''}`:'Niente in vista.')}
 /* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
    se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
-function homeTodo(){const sig=homeBrief().filter(x=>x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
-  for(const b of brainList()){const k=b.key.split(':'),id=['late','maint','dlm'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,t:b.t,html:()=>brainCards([b])})}
-  for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,t:deEnt(x.t),html:()=>briefCards([x])})}
-  const n=calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',t:'calendario dell\'iPhone',html:()=>briefCards([x])})}
+function todoList(area){const sig=homeBrief().filter(x=>area?x.area===area:x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
+  for(const b of brainList()){if(area&&b.area!==area)continue;const k=b.key.split(':'),id=['late','maint','dlm','eod','wait'].includes(k[0])?k[1]:'';if(k[0]==='dlm'&&sig.some(x=>ref(x)===id))continue;if(id)seen.set(id,1);out.push({p:b.p,id,area:b.area,c:brainC(b),t:b.t,s:b.s,html:()=>brainCards([b])})}
+  for(const x of sig.slice().sort((a,b)=>(a.btn&&a.btn[0]==='dlpaid'?0:1)-(b.btn&&b.btn[0]==='dlpaid'?0:1))){const id=ref(x);if(id&&seen.has(id))continue;if(id)seen.set(id,1);out.push({p:x.p,pay:x.btn&&/pay|paid/.test(x.btn[0])?0:1,id,area:x.area,c:x.c||'',t:deEnt(x.t),s:deEnt(x.s),html:()=>briefCards([x])})}
+  const n=area?0:calPending().length;if(n){const x={area:'ag',tone:'info',ic:'cal',t:`${n===1?'1 voce non è':n+' voci non sono'} nel calendario dell'iPhone`,s:'Le aggiungo io, con gli avvisi.',btn:['calsync','','Aggiungi']};out.push({p:4,id:'',area:'ag',c:'calend',t:'calendario dell\'iPhone',s:x.t+'.',html:()=>briefCards([x])})}
   return out.sort((a,b)=>a.p-b.p||(a.pay??1)-(b.pay??1))}
-function homeView(){const t=todayStr(),st=stats(curYm()),daily=spendToday(),todo=homeTodo(),open=S.brainAll?todo.length:Math.max(1,Math.min(3,todo.filter(x=>x.p<=1).length)),rest=todo.slice(open),ids=new Set(todo.map(x=>x.id).filter(Boolean));
-  const plan=dayPlan(t).filter(x=>!(x.late&&ids.has(x.id))&&!(x.k==='dl'&&ids.has(x.id))),tom=dayPlan(addDays(t,1)).filter(x=>x.k==='ev'),p=fitP();
-  const nums=[{k:'fin',go:'oggi',v:eur0(daily!==null?daily:st.exp),s:daily!==null?'per oggi':'spesi nel mese'},p?{k:'cre',go:'coach',v:fitWeekDone()+'/'+(p.target||3),s:'allenamenti'}:null].filter(Boolean);
+const todoOpen=todo=>S.brainAll===S.view?todo.length:Math.max(1,Math.min(3,todo.filter(x=>x.p<=1).length));
+function todoHtml(todo){if(!todo.length)return '';const all=S.brainAll===S.view,open=todoOpen(todo),rest=todo.slice(open);
+  return `<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||all&&todo.length>1?`<button class="hm-more" data-act="brainall">${all?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`}
+const ST_ICO={ok:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',mute:'<svg viewBox="0 0 24 24"><path d="M8 6v12M16 6v12"/></svg>',na:'<svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>'};
+/* foglio di un'area: cosa ho controllato e con quale esito */
+function areaSheet(k){const n=areaNums().find(x=>x.k===k);if(!n)return;F=null;E=null;sheet.classList.remove('entry');
+  sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Cosa controllo in ${AREA_LBL[k]}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
+   <ul class="ak">${areaChecks(k,todoList()).map(x=>`<li class="${x.st}"><i aria-hidden="true">${x.st==='dec'?'!':ST_ICO[x.st]}</i><div><b>${esc(cap(x.t))}</b><span>${esc(x.s)}</span></div></li>`).join('')}</ul>
+   <button class="btn pri" data-act="areago" data-v="${n.go}">Apri ${AREA_LBL[k]}</button>`;
+  ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
+function homeView(){const t=todayStr(),tm=addDays(t,1),eve=dayPhase()==='sera',todo=todoList(),ids=new Set(todo.map(x=>x.id).filter(Boolean));
+  const plan=dayPlan(t).filter(x=>!((x.late||x.k==='task')&&ids.has(x.id))&&!(['dl','bill'].includes(x.k)&&ids.has(x.id))),tom=dayPlan(tm).filter(x=>x.k==='ev');
+  /* nessun numero = niente da decidere; il trattino = Atlas non ha ancora i dati per controllare */
+  const cnt=k=>todo.filter(x=>x.area===k).length,blind=k=>areaChecks(k,todo).every(x=>x.st==='na');
   return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
   <p class="hm-line" id="hmline">${esc(homeLine())}</p>
   <label class="say hx-cmd">${ico('spark')}<input id="say2" placeholder="Chiedi…" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
-  <div class="hm-nums">${nums.map(x=>`<button class="a-${x.k}" data-go="${x.go}" data-portal="1"><b class="num">${x.v}</b><span>${x.s}</span></button>`).join('')}</div>
-  ${todo.length?`<section class="brief hm-todo"><div class="bh"><h2>Da decidere</h2><span>${todo.length}</span></div>${todo.slice(0,open).map(x=>x.html()).join('')}${rest.length||S.brainAll?`<button class="hm-more" data-act="brainall">${S.brainAll?'<b>Mostra solo le urgenti</b>':`<b>${rest.length===1?'Un\'altra':'Altre '+rest.length}</b><span>${esc(rest.map(x=>x.t).join(' · '))}</span>`}</button>`:''}</section>`:''}
-  <section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
-   ${tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
+  <div class="hm-nums">${areaNums().map(x=>{const n=cnt(x.k),na=!n&&blind(x.k);return `<button class="a-${x.k}" data-act="arealook" data-v="${x.k}" aria-label="${AREA_LBL[x.k]}: ${x.v} ${x.s}. ${n?n+' da decidere':na?'Mancano i dati per controllare':'Niente da decidere'}"><b class="num">${x.v}</b><i class="${n?'hot':na?'na':''}">${n||(na?ST_ICO.na:ST_ICO.ok)}</i><span>${x.s}</span></button>`}).join('')}</div>
+  ${todoHtml(todo)}
+  ${eve&&!plan.some(x=>!x.past)?'':`<section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}
+   ${!eve&&tom.length?`<p class="pl-tom">Domani: ${tom.length===1?'1 impegno':tom.length+' impegni'}${tom[0].time?', il primo alle '+tom[0].time:''} · ${esc(tom[0].title)}</p>`:''}</section>`}
+  ${eve?`<section class="hx-plan hm-plan hm-tom"><div class="bh"><h2>Domani</h2><button class="lnk" data-act="agopen" data-v="${tm}">Agenda</button></div>${planHtml(tm)}</section>`:''}
+  ${waitHome(ids)}`}
 {let lastY=0,tk=false;addEventListener('scroll',()=>{if(tk)return;tk=true;requestAnimationFrame(()=>{const y=scrollY,d=y-lastY;if(Math.abs(d)>6){document.body.classList.toggle('fab-off',d>0&&y>120&&innerHeight+y<document.documentElement.scrollHeight-40)}lastY=y;tk=false})},{passive:true})}
 /* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
 const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
@@ -1108,7 +1511,10 @@ function portal(el,area,swap){const r=el.getBoundingClientRect(),cx=r.left+r.wid
 
 /* inserimento universale dalla Home */
 const WD=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
-function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lunedì').replace(/martedi\b/g,'martedì').replace(/mercoledi\b/g,'mercoledì').replace(/giovedi\b/g,'giovedì').replace(/venerdi\b/g,'venerdì')+' ';let date=null,time=null;const used=[];
+/* «15 gennaio» e «alle 18 e mezza» diventano 15/1 e 18:30 prima di cercare giorno e ora */
+const WM='gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ');
+function parseWhen(text){text=text.replace(new RegExp('\\b(\\d{1,2})[°º]?\\s+(?:di )?('+WM.join('|')+')(?:\\s+(\\d{4}))?\\b','i'),(m,d,mo,y)=>d+'/'+(WM.indexOf(mo.toLowerCase())+1)+(y?'/'+y:'')).replace(/\b(alle|ore|le)\s+(\d{1,2}) e (mezz[ao]|un quarto|\d{2})\b/i,(m,a,h,x)=>a+' '+h+':'+(/^m/i.test(x)?'30':/^u/i.test(x)?'15':x));
+  let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lunedì').replace(/martedi\b/g,'martedì').replace(/mercoledi\b/g,'mercoledì').replace(/giovedi\b/g,'giovedì').replace(/venerdi\b/g,'venerdì')+' ';let date=null,time=null;const used=[];
   const tm=low.match(/\b(?:alle|ore|per le|dalle)\s+(\d{1,2})(?:[:.](\d{2}))?\b|\b(\d{1,2})[:.](\d{2})\b/);if(tm){const h=Number(tm[1]||tm[3]),m=Number(tm[2]||tm[4]||0);if(h<24&&m<60){time=pad(h)+':'+pad(m);used.push(tm[0])}}
   if(/\bdopodomani\b/.test(low)){date=addDays(todayStr(),2);used.push('dopodomani')}else if(/\bdomani\b/.test(low)){date=addDays(todayStr(),1);used.push('domani')}else if(/\boggi\b|\bstasera\b|\bstamattina\b/.test(low)){date=todayStr();used.push((low.match(/\boggi\b|\bstasera\b|\bstamattina\b/))[0])}
   if(!date){for(let i=0;i<7;i++){const re=new RegExp('\\b(?:(?:il|di|questo|prossimo)\\s+)?'+WD[i]+'(?:\\s+prossimo)?(?=\\s)');const mm=low.match(re);if(mm){let n=(i-new Date(todayStr()+'T12:00:00').getDay()+7)%7;if(n===0)n=7;date=addDays(todayStr(),n);used.push(mm[0]);break}}}
@@ -1118,7 +1524,8 @@ function parseWhen(text){let low=' '+text.toLowerCase().replace(/lunedi\b/g,'lun
   title=title.replace(/\s+(alle|ore|il|di|per|entro|da|a)\s*$/i,' ').replace(/^\s*(ricordami di|ricorda(mi)?|devo|appuntamento( con| dal| dalla)?)\s+/i,'').replace(/\s+/g,' ').trim();
   return {date,time,title:cap(title||'')}}
 function say2Go(){const el=document.getElementById('say2');if(!el)return;const raw=el.value.trim();if(!raw)return;el.value='';el.blur();if(/^ATLAS\|/i.test(raw)){handleAtlasText(raw);return}handleSay(raw)}
-function routeText(raw){const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
+function routeText(raw){const wt=parseWait(raw);if(wt){openForm('wait',null,wt);return}
+  const w=parseWhen(raw),money=/€|\beuro\b|\bspeso\b|\bpagato\b|\bieri\b/i.test(raw);
   if((w.time||w.date)&&!money){if(w.time||/\b(appuntamento|visita|riunione|cena|pranzo|incontro|call|dentista|medico)\b/i.test(raw))openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time||''});else openForm('task',null,{title:w.title,due:w.date});return}
   const r=parseSay(raw);if(r){openEntry(null,{type:r.type,buf:toIn(r.amount).replace(/,00$/,''),cat:r.cat,acc:r.acc||E_defaultAcc(),date:r.date,note:r.note,more:!r.cat||r.date!==todayStr()});if(!r.cat)setTimeout(()=>toast('Scegli la categoria e premi Registra'),60);return}
   openForm('task',null,{title:cap(raw)})}
@@ -1134,7 +1541,7 @@ function parseAtlasClip(txt){const out=[];for(const line of String(txt||'').spli
 function cardAcc(card){const c=String(card||'').toLowerCase().trim(),A=S.settings.accounts;if(c){const n=a=>a.name.toLowerCase().trim();
     const a=A.find(a=>n(a)===c)||A.filter(a=>n(a)&&c.includes(n(a))).sort((x,y)=>n(y).length-n(x).length)[0]||A.filter(a=>n(a).includes(c)).sort((x,y)=>n(x).length-n(y).length)[0];if(a)return a.id}
   return (A.find(a=>kindOf(a)==='carta')||A.find(a=>a.id===E_defaultAcc())||A[0])?.id}
-function openPay(x){if(!x)return;if(x.say){routeText(x.say);return}
+function openPay(x){if(!x)return;if(x.say){if(!cmdSay(x.say))routeText(x.say);return}
   const g=parseSay((x.merchant||'spesa')+' '+(x.amount/100).toFixed(2).replace('.',','));
   const lc=learnedCat(x.merchant);openEntry(null,{type:'exp',buf:toIn(x.amount).replace(/,00$/,''),cat:lc||g&&g.cat||null,acc:cardAcc(x.card),date:todayStr(),note:x.merchant?cap(x.merchant.toLowerCase()).slice(0,60):'',more:!(lc||g&&g.cat)});
   setTimeout(()=>toast(lc||g&&g.cat?'Da Apple Pay: controlla e registra':'Da Apple Pay: scegli la categoria'+(S.payQ&&S.payQ.length?' · altre '+S.payQ.length+' in coda':'')),80)}
@@ -1144,79 +1551,77 @@ function handleAtlasText(t){const list=parseAtlasClip(t);if(!list.length){toast(
 async function clipImport(){let t='';try{t=await navigator.clipboard.readText()}catch(e){toast('iPhone non ha dato il permesso: tieni premuto nella barra e scegli Incolla');return}
   if(handleAtlasText(t)){try{await navigator.clipboard.writeText('')}catch(e){}}}
 
-/* ---------- viste Agenda ---------- */
+/* ---------- viste Agenda ----------
+   Giornata = oggi e la settimana che arriva; Calendario = il mese; Attività = tutto l'elenco.
+   L'impegno si aggiunge con il «+» in basso, che usa il giorno mostrato. */
+const agTools=d=>`<span class="btns">${d===todayStr()?'':`<button class="btn sm" data-act="agday" data-v="${todayStr()}">Oggi</button>`}<button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span>`;
+/* i 7 giorni dopo oggi in un solo elenco: impegni, attività, scadenze, bollette, manutenzioni. Ciò che si ripete compare una volta */
+function agNext(){const t=todayStr(),seen=new Set(),all=[];for(let i=1;i<=7;i++){const d=addDays(t,i);for(const x of dayPlan(d)){if(seen.has(x.id))continue;seen.add(x.id);all.push({x,d})}}
+  if(!all.length)return '';const rest=all.length-6;
+  return `<section class="panel rise ag-next" style="--i:2"><h2>Prossimi 7 giorni</h2><div class="pl">${all.slice(0,6).map(({x,d},i)=>planRow(x,i,d,true)).join('')}</div>${rest>0?`<button class="lnk" data-go="agcal">${rest===1?'Un\'altra voce':'Altre '+rest+' voci'} nel Calendario</button>`:''}</section>`}
 const AGV={
-agenda(){const d=S.agDay||todayStr(),t=todayStr(),isT=d===t;
-  const ot=openTasks(),tl=ot.filter(x=>x.due&&x.due<=d&&(isT||x.due===d)).sort((a,b)=>taskRank(a)-taskRank(b)),free=isT?ot.filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)).slice(0,4):[];
-  const up=[];for(let i=1;i<=7;i++){const dd=addDays(d,i);for(const e of dayEvents(dd))up.push({dd,e})}
-  const dues=isT?upcomingDue(7):[];
-  return agDayNav(d)+(isT?agHub(d):'')+`<section class="panel rise ag-day" style="--i:1"><h2>${isT?'La giornata':'In programma'} <span class="btns"><button class="btn sm" data-act="form" data-k="ev" data-v="${d}">+ Impegno</button><button class="btn sm" data-act="form" data-k="task" data-v="${d}">+ Attività</button></span></h2>${planHtml(d)}</section>
-   ${free.length?`<section class="panel rise" style="--i:1"><h2>Quando hai tempo <small>senza data</small></h2>${free.map(taskRow).join('')}${ot.length>tl.length+free.length?`<button class="lnk" data-go="agtodo">Tutte le attività (${ot.length})</button>`:''}</section>`:''}
-   ${dues.length?`<section class="panel rise" style="--i:2"><h2>In scadenza</h2>${dues.map(x=>`<button class="tx" data-go="${x.go}"><span class="ic a-${x.a}">${ico(x.a==='casa'?'house':'coin')}</span><span><span class="t1">${esc(x.t)}</span><span class="t2">${AREA_LBL[x.a]}</span></span><span class="am">${daysTo(x.d)<0?'<span class="tag bad">scaduta</span>':shortDate(x.d)}</span></button>`).join('')}</section>`:''}
-   ${up.length?`<section class="panel rise" style="--i:3"><h2>Prossimi giorni</h2>${up.slice(0,8).map(({dd,e})=>`<button class="tx" data-act="agday" data-v="${dd}"><span class="ic" style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}">${ico('cal')}</span><span><span class="t1">${esc(e.title)}</span><span class="t2">${esc(cap(shortDate(dd)))}${e.time?' · '+e.time:''}</span></span></button>`).join('')}</section>`:''}
-   <details class="panel fold" data-fold="agics"${ls.get('fold.agics')==='1'?' open':''}><summary><h2>Calendario del telefono</h2></summary><div class="fb"><p class="note" style="margin-top:0">Atlas tiene il conto di impegni, attività, manutenzioni e scadenze non ancora nel calendario dell'iPhone e li aggiunge con gli avvisi. Puoi anche importare un file .ics (es. da Google Calendar).</p>
-     <div class="btns"><label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn pri" data-act="calsync">Aggiungi le voci mancanti${calPending().length?' ('+calPending().length+')':''}</button><button class="btn" data-act="evicsall">Riesporta tutto</button></div></div></details>`},
-agcal(){const ym=S.agYm||curYm(),D=dim(ym),first=(new Date(ym+'-01T12:00:00').getDay()+6)%7,sel=S.agDay&&S.agDay.slice(0,7)===ym?S.agDay:(ym===curYm()?todayStr():ym+'-01');let cells='';
+agenda(){const t=todayStr(),d=S.agDay||t,isT=d===t,free=isT?openTasks().filter(x=>!x.due).sort((a,b)=>(b.prio||0)-(a.prio||0)):[],pn=isT?calPending().length:0;
+  return agDayNav(d)+(isT?agHub(d):'')+`<section class="panel rise ag-day" style="--i:1"><h2>${isT?`La giornata <button class="hx-spk" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button>`:'Programma'} ${agTools(d)}</h2>${planHtml(d,isT?dayPlan(d):null)}</section>
+   ${free.length?`<button class="hm-more ag-free" data-go="agtodo"><b>${free.length} senza data</b><span>${esc(free.map(x=>x.title).join(' · '))}</span></button>`:''}
+   ${isT?agNext()+fold('agics',`Calendario dell'iPhone <small>${pn?pn+' da aggiungere':'in pari'}</small>`,`<p class="note" style="margin-top:0">Atlas prepara un file con impegni, attività, manutenzioni e scadenze, avvisi compresi: tu lo confermi sul telefono.</p>
+     <div class="btns">${pn?`<button class="btn pri" data-act="calsync">Aggiungi le voci mancanti</button>`:''}<label class="btn">Importa .ics<input type="file" id="icsimp" accept=".ics,text/calendar" hidden></label><button class="btn" data-act="evicsall">Riesporta tutto</button></div>`):''}`},
+agcal(){const t=todayStr(),ym=S.agYm||(S.agDay||t).slice(0,7),D=dim(ym),first=(new Date(ym+'-01T12:00:00').getDay()+6)%7,sel=S.agDay||t;let cells='';
   for(let i=0;i<first;i++)cells+='<span aria-hidden="true"></span>';
-  for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),ev=dayEvents(ds),tk=openTasks().filter(x=>x.due===ds).length;
-    cells+=`<button class="agd${ds===todayStr()?' td':''}${ds===sel?' sel':''}" data-act="agpick" data-v="${ds}" aria-label="${d}, ${ev.length} impegni"><b>${d}</b><span class="dots">${ev.slice(0,3).map(e=>`<i style="background:${(EVCAT[e.cat||'personale']||EVCAT.altro)[1]}"></i>`).join('')}${tk?'<i class="tk"></i>':''}</span></button>`}
-  const ev=dayEvents(sel),tk=openTasks().filter(x=>x.due===sel);
+  for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),pl=dayPlan(ds),ev=pl.filter(x=>x.k==='ev'),n=pl.length-ev.length;
+    cells+=`<button class="agd${ds===t?' td':''}${ds===sel?' sel':''}" data-act="agpick" data-v="${ds}" aria-label="${d}, ${ev.length} ${plur(ev.length,'impegno','impegni')}${n?', '+n+' da fare':''}"><b>${d}</b><span class="dots">${ev.slice(0,3).map(e=>`<i style="background:${e.col}"></i>`).join('')}${n?'<i class="tk"></i>':''}</span></button>`}
   return `<header class="top"><button class="ib" data-act="agym" data-v="${addM(ym,-1)}" aria-label="Mese precedente">‹</button><h1><span class="kick">Calendario</span>${mLabel(ym)}</h1><button class="ib" data-act="agym" data-v="${addM(ym,1)}" aria-label="Mese successivo">›</button></header>
    <section class="panel rise" style="--i:0"><div class="agcal"><div class="wk">${['L','M','M','G','V','S','D'].map(x=>`<span>${x}</span>`).join('')}</div><div class="grid">${cells}</div></div></section>
-   <section class="panel rise" style="--i:1"><h2>${esc(longDay(sel))} <button class="btn sm" data-act="form" data-k="ev" data-v="${sel}">+ Impegno</button></h2>${ev.length?`<div class="timeline">${ev.map(e=>evRow(e,sel)).join('')}</div>`:'<p class="empty-s">Nessun impegno.</p>'}${tk.map(taskRow).join('')}</section>`},
-agtodo(){const all=itemsOf('task'),done=S.agDone;const list=all.filter(x=>!!x.done===!!done);
-  const g=done?[['Completate',list.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,60)]]:[['In ritardo',list.filter(x=>x.due&&x.due<todayStr())],['Oggi',list.filter(x=>x.due===todayStr())],['Prossime',list.filter(x=>x.due&&x.due>todayStr())],['Senza data',list.filter(x=>!x.due)]].map(([n,l])=>[n,l.sort((a,b)=>taskRank(a)-taskRank(b)||(a.due||'').localeCompare(b.due||''))]);
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Agenda</span>Attività</h1><span style="width:44px"></span></header>
-   <form id="fTask" class="say rise" style="--i:0">${ico('check')}<input id="tnew" placeholder="Nuova attività… (es. «chiamare idraulico venerdì»)" autocomplete="off" enterkeyhint="done"><button class="go" aria-label="Aggiungi">+</button></form>
+   <section class="panel rise ag-day" style="--i:1"><h2>${planDay(sel)} ${agTools(sel)}</h2>${planHtml(sel)}</section>`},
+agtodo(){const t=todayStr(),all=itemsOf('task'),done=S.agDone,list=all.filter(x=>!!x.done===!!done);
+  const g=done?[['Completate',list.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,60)]]:[['In ritardo',list.filter(x=>x.due&&x.due<t)],['Oggi',list.filter(x=>x.due===t)],['Prossime',list.filter(x=>x.due&&x.due>t)],['Senza data',list.filter(x=>!x.due)]].map(([n,l])=>[n,l.sort((a,b)=>taskRank(a)-taskRank(b)||(a.due||'').localeCompare(b.due||''))]);
+  const full=g.filter(([,l])=>l.length);
+  return `<form id="fTask" class="say rise ag-new" style="--i:0">${ico('check')}<input id="tnew" placeholder="«idraulico venerdì»" aria-label="Nuova attività" autocomplete="off" enterkeyhint="done"><button class="go" aria-label="Aggiungi">+</button></form><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
    <div class="seg3 rise" style="--i:1"><button class="${done?'':'on'}" data-act="agdone" data-v="">Da fare · ${all.filter(x=>!x.done).length}</button><button class="${done?'on':''}" data-act="agdone" data-v="1">Completate</button></div>
-   ${g.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i+2}"><h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}</section>`).join('')||`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}`}};
-
+   ${full.length?`<section class="panel rise ag-todo" style="--i:2">${full.map(([n,l])=>`<h2>${n} <small>${l.length}</small></h2>${l.map(taskRow).join('')}`).join('')}</section>`:`<p class="empty">${done?'Ancora nessuna attività completata.':'Niente da fare. Goditela.'}</p>`}${waitPanel(done)}`}};
 /* ---------- viste Casa ---------- */
 const CASAV={
 casa(){const cm=itemsOf('maint'),setup=S.settings.home&&S.settings.home.setup;
   if(!setup&&!cm.length)return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>La tua casa</h1><span style="width:44px"></span></header>
    <section class="hero casa-hero rise" style="--i:0"><p class="lbl">Configura in un minuto</p><h2 style="margin:4px 0 8px;color:#fff">Scegli cosa c'è in casa: penso io a ricordarti il resto</h2><p class="sub">Bollette e pagamenti, manutenzioni con le frequenze giuste, letture dei contatori, scadenze come TARI e assicurazione, garanzie degli elettrodomestici.</p><button class="btn pri light" data-act="form" data-k="casasetup">Inizia</button></section>`;
-  const ag=casaAgenda(14),urgent=ag.filter(x=>!['read','war'].includes(x.k)&&(x.n<=3||x.tone==='bad')),open=billsOpen(),due30=open.filter(b=>daysTo(b.due)<=30).reduce((s,b)=>s+b.amount,0)+casaDl().filter(x=>x.amount&&daysTo(x.date)<=30&&daysTo(x.date)>=-30).reduce((s,x)=>s+x.amount,0);
-  const C=casaCosts(),late=cm.filter(m=>m.last&&maintState(m).n<0).length,never=cm.filter(m=>!m.last).length,inv=itemsOf('inv'),wsoon=inv.filter(i=>{const w=warrantyEnd(i);return w&&daysTo(w)>=0&&daysTo(w)<=90}),fin=catSpend12('casa'),dup=casaDupRec();
+  const ag=casaAgenda(14),urgent=ag.filter(x=>!['read','war'].includes(x.k)&&(x.n<=3||x.tone==='bad')) /* le attività senza data restano in fondo e non contano come urgenti */,open=billsOpen(),due30=open.filter(b=>daysTo(b.due)<=30).reduce((s,b)=>s+b.amount,0)+casaDl().filter(x=>x.amount&&daysTo(x.date)<=30&&daysTo(x.date)>=-30).reduce((s,x)=>s+x.amount,0);
+  const C=casaCosts(),never=cm.filter(m=>!m.last),inv=itemsOf('inv'),wsoon=inv.filter(i=>{const w=warrantyEnd(i);return w&&daysTo(w)>=0&&daysTo(w)<=90}),fin=catSpend12('casa'),dup=casaDupRec();
   const have=new Set(casaDl().map(x=>x.name.toLowerCase().split(' ')[0]));const sugg=[['Assicurazione casa','yearly'],['TARI','none'],['Condominio','monthly'],['IMU','yearly']].filter(([n])=>!have.has(n.toLowerCase().split(' ')[0]));
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Stato</h1><button class="ib" data-act="form" data-k="casasetup" aria-label="Configura">${ico('wrench')}</button></header>
+  const costs=`${C.list.length?`<div class="costl">${C.list.map(x=>`<div class="cl"><span><b>${esc(x.n)}</b><em>${esc(x.src)}</em></span><b class="num">${eur0(x.m)}<small>/mese</small></b><i style="width:${Math.round(x.m/C.list[0].m*100)}%"></i></div>`).join('')}</div>
+     ${fin&&fin.n?`<p class="note" style="margin:12px 0 0">In Finanze, categoria «${esc(catById('casa')?.name||'Casa')}»: ${eur0(fin.avg)} al mese. ${Math.abs(fin.avg-C.tot)>Math.max(3000,C.tot*0.2)?'La differenza di solito sono spese segnate solo da una delle due parti.':'I due conti tornano.'}</p>`:''}`:'<p class="empty-s">Aggiungi bollette e scadenze: calcolo io il costo mensile.</p>'}`;
+  const dls=`${casaDl().map(x=>`<button class="tx" data-act="form" data-k="dl" data-id="${x.id}"><span class="ic a-casa">${ico('cal')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${x.repeat==='yearly'?'ogni anno':x.repeat==='monthly'?'ogni mese':'una volta'}${x.amount?' · '+eur(x.amount):''}</span></span><span class="am">${daysTo(x.date)<0?'<span class="tag bad">scaduta</span>':esc(shortDate(x.date))}</span></button>`).join('')}
+    <div class="chips" style="margin-top:12px"><button class="chip" data-act="form" data-k="dl" data-v="casa">+ Nuova</button>${sugg.map(([n,rp])=>`<button class="chip" data-act="casadl" data-v="${n}|${rp}">+ ${n}</button>`).join('')}</div>${sugg.some(([n])=>n==='IMU'||n==='TARI')?'<p class="note" style="margin:8px 0 0">TARI e IMU: inserisci ogni rata con la data del Comune. Sulla prima casa non di lusso l\'IMU non si paga.</p>':''}`;
+  return `<header class="hm-top"><p class="hm-date">${due30?eur0(due30)+' da pagare in 30 giorni':'Nessun pagamento in arrivo'}</p><button class="hx-spk" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
    ${casaHub(urgent.length||ag.length,urgent.length?'da fare in 3 giorni':ag.length?'in 2 settimane':'casa in ordine')}
-   <section class="panel hub-minis rise" style="--i:1"><div class="minis"><div class="mini"><span>Da pagare</span><b class="num">${due30?eur0(due30):'—'}</b></div><div class="mini"><span>Costo al mese</span><b class="num">${C.tot?eur0(C.tot):'—'}</b></div><div class="mini"><span>Interventi in ritardo</span><b class="num">${late}</b></div></div>
-    ${never?`<p class="note" style="margin:10px 0 0">${never} ${plur(never,'manutenzione','manutenzioni')} senza data dell'ultima volta: <button class="lnk" data-go="cman">completale</button>, così i promemoria sono precisi.</p>`:''}</section>
-   ${dup.length?`<section class="panel rise" style="--i:1"><div class="cnote warn"><b>Stessa spesa contata due volte?</b><span>In Finanze hai ${dup.length===1?'la voce ricorrente':'le voci ricorrenti'} ${dup.map(x=>'«'+esc(x.r.desc)+'»').join(', ')}, ma le bollette ora le segue Casa con gli importi veri. Toglila dalle ricorrenti, altrimenti «puoi spendere» la sottrae due volte.</span></div><button class="btn sm" data-go="piano">Apri le ricorrenti</button></section>`:''}
-   <section class="panel rise" style="--i:2"><h2>Prossimi 14 giorni <button class="lnk" data-go="cute">Pagamenti</button></h2>${ag.length?ag.map(casaRow).join(''):'<p class="empty-s">Niente da fare: la casa è in ordine.</p>'}</section>
-   <section class="panel rise" style="--i:3"><h2>Quanto costa la casa <small>${C.tot?eur0(C.tot*12)+' l\'anno':''}</small></h2>
-    ${C.list.length?`<div class="costl">${C.list.map(x=>`<div class="cl"><span><b>${esc(x.n)}</b><em>${esc(x.src)}</em></span><b class="num">${eur0(x.m)}<small>/mese</small></b><i style="width:${Math.round(x.m/C.list[0].m*100)}%"></i></div>`).join('')}</div>
-     <div class="cltot"><span>Totale</span><b class="num">${eur0(C.tot)}/mese</b></div>
-     ${fin&&fin.n?`<p class="note" style="margin:8px 0 0">In Finanze, categoria «${esc(catById('casa')?.name||'Casa')}»: ${eur0(fin.avg)}/mese. ${Math.abs(fin.avg-C.tot)>Math.max(3000,C.tot*0.2)?'La differenza di solito sono spese registrate in Finanze ma non qui (o il contrario): segna le bollette come pagate da Casa e i numeri si allineano.':'I due conti tornano.'}</p>`:''}`
-     :'<p class="empty-s">Aggiungi le bollette in Utenze e le scadenze qui sotto: calcolo io il costo mensile della casa.</p>'}</section>
-   <section class="panel rise" style="--i:4"><h2>Scadenze della casa <button class="btn sm" data-act="form" data-k="dl" data-v="casa">+ Nuova</button></h2>
-    ${casaDl().map(x=>`<button class="tx" data-act="form" data-k="dl" data-id="${x.id}"><span class="ic a-casa">${ico('cal')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${x.repeat==='yearly'?'ogni anno':x.repeat==='monthly'?'ogni mese':'una volta'}${x.amount?' · '+eur(x.amount):''}</span></span><span class="am">${daysTo(x.date)<0?'<span class="tag bad">scaduta</span>':esc(shortDate(x.date))}</span></button>`).join('')||'<p class="empty-s">Nessuna scadenza.</p>'}
-    ${sugg.length?`<p class="note" style="margin:12px 0 6px">Aggiungi in un tocco:</p><div class="chips">${sugg.map(([n,r])=>`<button class="chip" data-act="casadl" data-v="${n}|${r}">+ ${n}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">IMU: sulla prima casa non di lusso non si paga. TARI e IMU arrivano dal Comune con le date delle rate: inserisci ogni rata come scadenza.</p>`:''}</section>
-   <section class="panel rise" style="--i:5"><h2>Inventario e garanzie <button class="lnk" data-go="cinv">Apri</button></h2><p style="margin:0;font-size:15px">${inv.length?`${inv.length} ${inv.length===1?'oggetto registrato':'oggetti registrati'}${wsoon.length?` · <b>${wsoon.length}</b> con garanzia in scadenza entro 90 giorni`:''}.`:'Registra elettrodomestici e dispositivi: ti avviso prima che scada la garanzia (in Italia di norma 24 mesi).'}</p></section>`},
+   ${dup.length?`<section class="panel rise" style="--i:1"><div class="cnote warn"><b>Stessa spesa contata due volte?</b><span>In Finanze hai ${dup.length===1?'la voce ricorrente':'le voci ricorrenti'} ${dup.map(x=>'«'+esc(x.r.desc)+'»').join(', ')}, ma le bollette ora le segue Casa con gli importi veri. Toglila dalle ricorrenti, altrimenti «puoi spendere» la sottrae due volte.</span></div><button class="btn sm" data-go="xric">Apri le ricorrenti</button></section>`:''}
+   <section class="panel rise" style="--i:2"><h2>Prossimi 14 giorni</h2>${ag.length?ag.map(casaRow).join(''):'<p class="empty-s">Niente da fare: la casa è in ordine.</p>'}</section>
+   ${never.length?`<button class="hm-more ag-free" data-go="cman"><b>${never.length} senza data</b><span>${esc(never.map(m=>m.name).join(' · '))}</span></button>`:''}
+   ${fold('casacosti',`Quanto costa <small>${C.tot?eur0(C.tot)+' al mese':'—'}</small>`,costs)}
+   ${fold('casadl',`Scadenze della casa <small>${casaDl().length||'nessuna'}</small>`,dls)}
+   <button class="hm-more ag-free" data-go="cinv"><b>Garanzie</b><span>${inv.length?`${inv.length} ${plur(inv.length,'oggetto','oggetti')}${wsoon.length?` · ${wsoon.length} in scadenza entro 90 giorni`:''}`:'Registra gli elettrodomestici'}</span></button>`},
 cman(){const cm=itemsOf('maint').map(m=>({m,st:maintState(m)})),t=todayStr();
-  const G=[['In ritardo',cm.filter(x=>x.m.last&&x.st.n<0)],['Questo mese',cm.filter(x=>x.m.last&&x.st.n>=0&&x.st.n<=30)],['Prossimi 3 mesi',cm.filter(x=>x.m.last&&x.st.n>30&&x.st.n<=92)],['Più avanti',cm.filter(x=>x.m.last&&x.st.n>92)],['Senza data dell\'ultima volta',cm.filter(x=>!x.m.last)]];
+  const G=[['In ritardo',cm.filter(x=>x.m.last&&x.st.n<0)],['Questo mese',cm.filter(x=>x.m.last&&x.st.n>=0&&x.st.n<=30)],['Prossimi 3 mesi',cm.filter(x=>x.m.last&&x.st.n>30&&x.st.n<=92)],['Più avanti',cm.filter(x=>x.m.last&&x.st.n>92)],['Senza data',cm.filter(x=>!x.m.last)]];
   let spent=0;for(const x of cm)for(const h of x.m.hist||[])if(h.c&&h.d>=addDays(t,-365))spent+=h.c;
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa · manutenzioni</span>Interventi</h1><button class="ib" data-act="form" data-k="maint" aria-label="Nuova">+</button></header>
-   ${cm.length?G.filter(([,l])=>l.length).map(([n,l],i)=>`<section class="panel rise" style="--i:${i}"><h2>${n} <small>${l.length}</small></h2>${l.sort((a,b)=>a.st.n-b.st.n).map(x=>maintRow(x.m,true)).join('')}</section>`).join('')
-     +(spent?`<p class="note">Spesi in manutenzioni negli ultimi 12 mesi: <b>${eur0(spent)}</b>.</p>`:''):'<p class="empty">Nessuna manutenzione. Usa la chiave inglese in Stato per partire dai suggerimenti.</p>'}
-   <p class="note">«Fatto» registra la data, e se vuoi costo e ditta: il costo va anche in Finanze. Tocca il nome per frequenza, note e storico.</p>`},
+  const full=G.filter(([,l])=>l.length);
+  return `${full.length?`<section class="panel rise ag-todo ag-new" style="--i:0">${full.map(([n,l])=>`<h2>${n} <small>${l.length}</small></h2>${l.sort((a,b)=>a.st.n-b.st.n).map(x=>maintRow(x.m,true)).join('')}`).join('')}</section>`:'<p class="empty">Nessuna manutenzione. Parti dai suggerimenti.</p>'}
+   <div class="btns" style="margin-bottom:12px"><button class="btn${full.length?'':' pri'}" data-act="form" data-k="casasetup">Aggiungi dai suggerimenti</button></div>
+   ${spent?`<p class="note">Spesi in manutenzioni negli ultimi 12 mesi: <b>${eur0(spent)}</b>.</p>`:''}`},
 cute(){const us=itemsOf('util'),P=pagParts();
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Utenze e pagamenti</h1><button class="ib" data-act="form" data-k="util" aria-label="Nuova utenza">+</button></header>
-   ${P.top}${P.open}
-   ${us.map((u,i)=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro,unit=u.unit||k[2],C=utilCost(u),ob=billsOf(u.id).filter(b=>!b.paid),mx=Math.max(...(s2.per||[]).map(p=>p.day),0)||1,ce=u.contractEnd?daysTo(u.contractEnd):null,tb=billsOf(u.id).slice(-6),bmx=Math.max(...tb.map(b=>b.amount),1);
-     return `<section class="panel util rise" style="--i:${i}"><h2><span class="uh">${ico(k[1])}${esc(u.name)}${u.provider?`<small>${esc(u.provider)}</small>`:''}</span><button class="ib sm" data-act="form" data-k="util" data-id="${u.id}" aria-label="Modifica">${ico('wrench')}</button></h2>
-      <p class="note" style="margin:0 0 10px">Bolletta ${({1:'ogni mese',2:'ogni 2 mesi',3:'ogni 3 mesi',6:'ogni 6 mesi',12:'una volta l\'anno'})[C.cyc]||'ogni '+C.cyc+' mesi'} · ${u.pay==='rid'?'addebito automatico sul conto':'pagamento manuale'}</p>
-      ${ob.map(b=>billRow(b)).join('')}
-      <div class="ustats"><div><span>Costo al mese</span><b class="num">${C.n?eur0(C.monthly):'—'}</b></div><div><span>Prossima stimata</span><b class="num">${C.n?'~'+eur0(C.next):'—'}</b>${C.nextDue&&!ob.length?`<em>verso ${esc(shortDate(C.nextDue))}</em>`:''}</div><div><span>${unit?'Costo per '+esc(unit):'Bollette in 12 mesi'}</span><b class="num">${unit?(C.unit?eur3(C.unit):'—'):C.n}</b></div></div>
-      ${tb.length>1?`<div class="ubars bills" aria-label="Ultime bollette">${tb.map(b=>`<span title="${eur(b.amount)}"><i style="height:${Math.max(6,Math.round(b.amount/bmx*100))}%"></i><em>${esc(shortDate(b.due).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:''}
-      ${unit?`<div class="ustats" style="margin-top:10px"><div><span>Consumo al giorno</span><b class="num">${s2.avg!==undefined?fmtQ(s2.avg,2)+' '+unit:'—'}</b></div><div><span>Al mese</span><b class="num">${s2.month!==undefined?fmtQ(s2.month,0)+' '+unit:'—'}</b></div><div><span>Rispetto a prima</span><b class="num">${s2.trend!==null&&s2.trend!==undefined?(s2.trend>0?'+':'')+s2.trend+'%':'—'}</b></div></div>
-       ${(s2.per||[]).length>1?`<div class="ubars" aria-label="Consumo medio giornaliero per periodo">${s2.per.map(p=>`<span title="${fmtQ(p.day,2)} ${unit}/giorno"><i style="height:${Math.max(6,Math.round(p.day/mx*100))}%"></i><em>${esc(shortDate(p.d).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:''}
-       <p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${unit}</b> · ${esc(shortDate(s2.last.d))}${daysTo(s2.last.d)<-30?' · <b>è ora di una nuova lettura</b>':''}`:'Registra la lettura del contatore: con due letture calcolo i consumi.'}</p>`:''}
-      <div class="btns" style="margin-top:10px"><button class="btn sm pri" data-act="form" data-k="bill" data-v="${u.id}">+ Bolletta</button>${unit?`<button class="btn sm" data-act="reading" data-v="${u.id}">+ Lettura</button>`:''}${(u.readings||[]).length?`<button class="btn sm" data-act="form" data-k="readings" data-id="${u.id}">Letture</button>`:''}</div>
-      ${ce!==null?`<p class="note" style="margin:10px 0 0">${ce<0?'<b>Offerta scaduta</b>: confronta le tariffe sul Portale Offerte di ARERA.':ce<=60?`<b>L'offerta scade ${inDays(ce)}</b>: è il momento di confrontare le tariffe.`:'Offerta valida fino al '+esc(shortDate(u.contractEnd))+'.'}${C.unit&&unit?` Ti costa in media ${eur3(C.unit)}/${esc(unit)} tutto compreso: usalo per confrontare le offerte.`:''}</p>`:''}</section>`}).join('')||`<section class="panel"><p style="margin:0 0 12px">Aggiungi luce, gas, acqua e internet: con le bollette vedi quanto spendi e quando pagare, con una lettura al mese anche i consumi.</p><button class="btn pri" data-act="form" data-k="util">+ Utenza</button></section>`}
+  /* un'utenza = un riquadro chiuso con il costo nel titolo; le bollette aperte stanno solo in «Da pagare» */
+  const st=(l,x,em)=>x?`<div><span>${l}</span><b class="num">${x}</b>${em?`<em>${em}</em>`:''}</div>`:'';
+  const bars=(l,lbl,h,tip,d)=>l.length>1?`<p class="grp-l">${lbl}</p><div class="ubars" aria-label="${lbl}">${l.map(x=>`<span title="${tip(x)}"><i style="height:${Math.max(6,h(x))}%"></i><em>${esc(shortDate(d(x)).replace(/ \d{4}$/,''))}</em></span>`).join('')}</div>`:'';
+  const card=u=>{const s2=utilStats(u),k=UTIL_KINDS[u.kind]||UTIL_KINDS.altro,unit=u.unit||k[2],C=utilCost(u),per=s2.per||[],mx=Math.max(...per.map(p=>p.day),0)||1,ce=u.contractEnd?daysTo(u.contractEnd):null,tb=billsOf(u.id).slice(-6),bmx=Math.max(...tb.map(b=>b.amount),1),old=unit&&(!s2.last||daysTo(s2.last.d)<-30),open=billsOf(u.id).some(b=>!b.paid);
+    const stats=[st('Prossima stimata',C.n?'~'+eur0(C.next):'',C.nextDue&&!open?'verso '+esc(shortDate(C.nextDue)):''),st('Costo per '+esc(unit),unit&&C.unit?eur3(C.unit):''),st('Consumo al mese',unit&&s2.month!==undefined?fmtQ(s2.month,0)+' '+esc(unit):''),st('Rispetto a prima',unit&&s2.trend!=null?(s2.trend>0?'+':'')+s2.trend+'%':'')].join('');
+    return fold('ut-'+u.id,`${esc(u.name)} <small>${ce!==null&&ce<=60?(ce<0?'offerta scaduta':'offerta in scadenza'):C.n?eur0(C.monthly)+' al mese':old?'da leggere':'nessuna bolletta'}</small>`,
+      `<p class="note" style="margin:0 0 10px">${u.provider?esc(u.provider)+' · ':''}${({1:'ogni mese',2:'ogni 2 mesi',3:'ogni 3 mesi',6:'ogni 6 mesi',12:'una volta l\'anno'})[C.cyc]||'ogni '+C.cyc+' mesi'} · ${u.pay==='rid'?'addebito automatico':'pagamento manuale'}</p>
+      ${ce!==null?`<p class="note" style="margin:0 0 10px">${ce<0?'<b>Offerta scaduta.</b> ':ce<=60?`<b>L'offerta scade ${inDays(ce)}.</b> `:'Offerta valida fino al '+esc(shortDate(u.contractEnd))+'. '}${ce<=60&&['luce','gas'].includes(u.kind)?'<a href="https://www.ilportaleofferte.it" target="_blank" rel="noopener noreferrer">Confronta le tariffe sul Portale Offerte</a>, il sito pubblico di ARERA.':''}</p>`:''}
+      ${stats?`<div class="ustats two">${stats}</div>`:''}
+      ${bars(tb,'Ultime bollette',b=>Math.round(b.amount/bmx*100),b=>eur(b.amount),b=>b.due)}${bars(unit?per:[],'Consumo al giorno',p=>Math.round(p.day/mx*100),p=>fmtQ(p.day,2)+' '+esc(unit)+'/giorno',p=>p.d)}
+      ${unit?`<p class="note" style="margin:10px 0 0">${s2.last?`Ultima lettura: <b>${fmtQ(s2.last.v,1)} ${esc(unit)}</b> · ${esc(shortDate(s2.last.d))}${old?' · <b>è ora di rifarla</b>':''}`:'Con due letture del contatore calcolo i consumi.'}</p>`:''}
+      <div class="btns" style="margin-top:12px">${unit?`<button class="btn sm${old?' pri':''}" data-act="reading" data-v="${u.id}">+ Lettura</button>`:''}<button class="btn sm" data-act="form" data-k="bill" data-v="${u.id}">+ Bolletta</button>${(u.readings||[]).length?`<button class="btn sm" data-act="form" data-k="readings" data-id="${u.id}">Letture</button>`:''}<button class="btn sm" data-act="form" data-k="util" data-id="${u.id}">Modifica</button></div>`)};
+  return `${P.open}${us.map(card).join('')||'<section class="panel"><p style="margin:0">Aggiungi luce, gas, acqua e internet: vedi quanto spendi, quando pagare e quanto consumi.</p></section>'}
+   <div class="btns" style="margin-bottom:12px"><button class="btn${us.length?'':' pri'}" data-act="form" data-k="util">+ Utenza</button></div>
    ${P.paid}
-   <p class="note">Ogni pagamento segnato qui diventa un movimento in Finanze, con la categoria e il conto dell'utenza; le bollette non ancora pagate sono già tolte da «puoi spendere». Il costo al mese divide le bollette per i giorni che coprono; la stima della prossima tiene conto di come vanno i consumi.</p>`},
+   ${us.length?'<p class="note">Ogni pagamento segnato qui diventa un movimento in Finanze; le bollette aperte sono già tolte da «puoi spendere».</p>':''}`},
 
 cdom(){const rs=itemsOf('rout').sort((a,b)=>(a.order||0)-(b.order||0)),ds=itemsOf('dev'),rooms={};for(const d of ds)(rooms[d.room||'Senza stanza']=rooms[d.room||'Senza stanza']||[]).push(d);
   return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Casa</span>Domotica</h1><span style="width:44px"></span></header>
@@ -1231,11 +1636,11 @@ cdom(){const rs=itemsOf('rout').sort((a,b)=>(a.order||0)-(b.order||0)),ds=itemsO
     <li>Qui in Atlas, nella routine, scrivi il <b>nome esatto del comando rapido</b>: il tasto lo avvierà.</li></ol>
     <p class="note">La chiave del servizio resta nel Comando rapido, non in Atlas. Senza comando rapido, il tasto copia la frase da dire ad Alexa.</p></div></details>`},
 cinv(){const inv=itemsOf('inv').sort((a,b)=>(warrantyEnd(a)||'9').localeCompare(warrantyEnd(b)||'9')),rooms={};for(const i of inv)(rooms[i.room||'Altro']=rooms[i.room||'Altro']||[]).push(i);
-  return `<header class="top"><button class="ib" data-go="casa" aria-label="Torna a Casa">‹</button><h1><span class="kick">Casa</span>Inventario</h1><button class="ib" data-act="form" data-k="inv" aria-label="Nuovo">+</button></header>
-   ${inv.length?Object.entries(rooms).map(([room,l],i)=>`<section class="panel rise" style="--i:${i}"><h2>${esc(room)}</h2>${l.map(x=>{const w=warrantyEnd(x),n=w?daysTo(w):null;return `<button class="tx" data-act="form" data-k="inv" data-id="${x.id}"><span class="ic a-casa">${ico('box')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${[x.brand?esc(x.brand):'',x.bought?'acquistato '+esc(shortDate(x.bought)):''].filter(Boolean).join(' · ')}</span></span><span class="am">${n===null?'':n<0?'<span class="tag">fuori garanzia</span>':`<span class="tag ${n<=90?'warn':'good'}">garanzia ${esc(shortDate(w))}</span>`}</span></button>`}).join('')}</section>`).join(''):'<section class="panel"><p style="margin:0 0 12px">Registra elettrodomestici e dispositivi con la data d\'acquisto: ti avviso prima che scada la garanzia.</p><button class="btn pri" data-act="form" data-k="inv">+ Oggetto</button></section>'}
+  return `<header class="top"><button class="ib" data-go="casa" aria-label="Torna a Casa">‹</button><h1><span class="kick">Casa</span>Inventario</h1><span style="width:44px"></span></header>
+   ${inv.length?Object.entries(rooms).map(([room,l],i)=>`<section class="panel rise" style="--i:${i}"><h2>${esc(room)}</h2>${l.map(x=>{const w=warrantyEnd(x),n=w?daysTo(w):null;return `<button class="tx" data-act="form" data-k="inv" data-id="${x.id}"><span class="ic a-casa">${ico('box')}</span><span><span class="t1">${esc(x.name)}</span><span class="t2">${[x.brand?esc(x.brand):'',x.bought?'acquistato '+esc(shortDate(x.bought)):''].filter(Boolean).join(' · ')}</span></span><span class="am">${n===null?'':n<0?'<span class="tag">fuori garanzia</span>':`<span class="tag ${n<=90?'warn':'good'}">fino al ${esc(shortDate(w))}</span>`}</span></button>`}).join('')}</section>`).join(''):'<section class="panel"><p style="margin:0 0 12px">Registra elettrodomestici e dispositivi con la data d\'acquisto: ti avviso prima che scada la garanzia.</p><button class="btn pri" data-act="form" data-k="inv">+ Oggetto</button></section>'}
    <p class="note">Garanzia legale in Italia: di norma 24 mesi dalla consegna per gli acquisti da consumatore. Conserva lo scontrino (anche in foto).</p>`}};
 function maintRow(m,full){const st=maintState(m),nd=maintNext(m),pr=m.last?Math.max(0,Math.min(1,(daysTo(m.last)*-1)/Math.max(1,daysTo(nd)-daysTo(m.last)))):0;
-  return `<div class="mrow ${st.tone}"><button class="mtx" data-act="form" data-k="maint" data-id="${m.id}"><b>${esc(m.name)}</b><span>${m.last?(st.n<0?'In ritardo di '+(-st.n)+' gg':'Prossima '+shortDate(nd)):'Quando l\'hai fatta l\'ultima volta?'} · ogni ${m.every} ${m.every===1?'mese':'mesi'}</span>${full&&m.last?`<span class="mbar"><i style="width:${Math.round(pr*100)}%"></i></span>`:''}</button><button class="btn sm" data-act="${full?'mfatto':'mdone'}" data-v="${m.id}">Fatto</button></div>`}
+  return `<div class="mrow ${st.tone}"><button class="mtx" data-act="form" data-k="maint" data-id="${m.id}"><b>${esc(m.name)}</b><span>${m.last?(st.n<0?'In ritardo di '+(-st.n)+' gg':'Prossima '+shortDate(nd)):'Mai segnata'} · ogni ${m.every} ${m.every===1?'mese':'mesi'}</span>${full&&m.last?`<span class="mbar"><i style="width:${Math.round(pr*100)}%"></i></span>`:''}</button><button class="btn sm" data-act="${full?'mfatto':'mdone'}" data-v="${m.id}">Fatto</button></div>`}
 
 /* ---------- moduli delle aree ---------- */
 const sel=(id,opts,val)=>`<select id="${id}">${opts.map(([k,l])=>`<option value="${esc(k)}" ${String(val)===String(k)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
@@ -1245,11 +1650,11 @@ const AF={
    +`<div class="grid2">${fld('f2','Data',`type="date" value="${x.date||todayStr()}"`)}<label class="field">Categoria${sel('f8',Object.entries(EVCAT).map(([k,v])=>[k,v[0]]),x.cat||'personale')}</label></div>`
    +`<div class="grid2">${fld('f3','Inizio',`type="time" value="${x.time||''}"`)}${fld('f4','Fine',`type="time" value="${x.end||''}"`)}</div><p class="note" style="margin:-4px 0 10px">Senza ora di inizio l'impegno dura tutto il giorno.</p>`
    +fld('f5','Luogo',`value="${esc(x.place||'')}" maxlength="80"`)
-   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso (calendario)${sel('f7',[['','Nessuno'],['10','10 min prima'],['30','30 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert||'')}</label></div>`
-   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&S.agDay?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${S.agDay}">Salta solo il ${esc(shortDate(S.agDay))}</button>`:''}</div>`:''),
+   +`<div class="grid2"><label class="field">Si ripete${sel('f6',[['none','No'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],x.rep||'none')}</label><label class="field">Avviso${sel('f7',[['','30 min prima'],['no','Nessuno'],['10','10 min prima'],['60','1 ora prima'],['1440','1 giorno prima']],x.alert==='30'?'':x.alert||'')}</label></div>`
+   +fld('f9','Note',`value="${esc(x.note||'')}" maxlength="200"`)+(x.id?`<div class="btns" style="margin:4px 0 8px"><button class="btn sm" data-act="evics" data-v="${x.id}">Aggiungi al calendario del telefono</button>${x.rep&&x.rep!=='none'&&F.pre&&F.pre.date&&occursOn(x,F.pre.date)?`<button class="btn sm" data-act="evskip" data-v="${x.id}|${F.pre.date}">Salta solo ${esc(dayName(F.pre.date))}</button>`:''}</div>`:''),
    pre:p=>({title:p.title||'',date:p.date||S.agDay||todayStr(),time:p.time||''}),
    async save(F){const title=v('f1').trim(),date=v('f2');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono titolo e data');return}
-     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim()};
+     const o={...(getItem(F.id)||{_k:'ev',id:nid(),created:Date.now()}),title,date,time:v('f3'),end:v('f4')&&v('f3')?v('f4'):'',place:v('f5').trim(),rep:v('f6'),alert:v('f7'),cat:v('f8'),note:v('f9').trim(),upd:Date.now()};
      closeSheet();if(await saveItems([o]))calOffer('ev-'+o.id,(F.id?'Impegno aggiornato':'Impegno aggiunto · '+shortDate(date)+(o.time?' alle '+o.time:'')))}},
  task:{title:x=>x.id?'Modifica attività':'Nuova attività',html:x=>fld('f1','Cosa fare',`value="${esc(x.title||'')}" maxlength="100"`)
    +`<div class="grid2">${fld('f2','Entro il (facoltativo)',`type="date" value="${x.due||''}"`)}<label class="field">Priorità${sel('f3',[['0','Normale'],['1','Alta']],x.prio||0)}</label></div>`
@@ -1258,6 +1663,13 @@ const AF={
    async save(F){const title=v('f1').trim();if(!title){toast('Scrivi cosa fare');return}
      const o={...(getItem(F.id)||{_k:'task',id:nid(),done:false,created:Date.now()}),title,due:v('f2'),prio:Number(v('f3'))||0,area:v('f4'),note:v('f5').trim()};
      closeSheet();if(await saveItems([o])){if(o.due)calOffer('task-'+o.id,F.id?'Attività aggiornata':'Attività aggiunta · entro '+shortDate(o.due));else toast(F.id?'Attività aggiornata':'Attività aggiunta')}}},
+ wait:{title:x=>x.id?'Cosa che aspetti':'Tengo d\'occhio',html:x=>fld('f1','Cosa aspetti',`value="${esc(x.title||'')}" maxlength="80" placeholder="es. Rimborso del biglietto"`)
+   +`<div class="grid2">${fld('f2','Da chi (facoltativo)',`value="${esc(x.who||'')}" maxlength="40"`)}${fld('f3','Entro il',`type="date" value="${x.due||addDays(todayStr(),7)}"`)}</div>`
+   +'<p class="note" style="margin:-4px 0 10px">Se quel giorno passa e non è arrivato, te ne riparlo la mattina dopo.</p>'+fld('f4','Note',`value="${esc(x.note||'')}" maxlength="200"`),
+   pre:p=>({title:p.title||'',due:p.due||''}),
+   async save(F){const title=v('f1').trim(),due=v('f3');if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(due)){toast('Servono cosa aspetti e una data');return}
+     const o={...(getItem(F.id)||{_k:'wait',id:nid(),since:todayStr(),done:false,created:Date.now()}),title,who:v('f2').trim(),due,note:v('f4').trim()};
+     closeSheet();if(await saveItems([o]))toast(o.done?'Salvata':'Lo tengo d\'occhio fino a '+dayName(due))}},
  maint:{title:x=>x.id?'Manutenzione':'Nuova manutenzione',html:x=>fld('f1','Cosa',`value="${esc(x.name||'')}" maxlength="60"`)
    +`<div class="grid2">${fld('f2','Ogni quanti mesi',`inputmode="numeric" value="${x.every||12}"`)}${fld('f3','Ultima volta',`type="date" value="${x.last||''}" max="${todayStr()}"`)}</div>`
    +fld('f4','Note (ditta, telefono, costo indicativo…)',`value="${esc(x.note||'')}" maxlength="200"`)+(x.tip?`<p class="note">${esc(x.tip)}</p>`:'')
@@ -1330,23 +1742,27 @@ function openAF(k,id,pre){const def=AF[k],x=id?(getItem(id)||{}):(def.pre?def.pr
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">${def.title(x)}</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>${def.html(x)}
    <div class="btns" style="justify-content:space-between">${id&&!def.noDel?'<button class="btn del" data-e="fdel">Elimina</button>':'<span></span>'}<button class="btn pri" data-e="fsave">${k==='readings'?'Chiudi':'Salva'}</button></div>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open');setTimeout(()=>{const f=document.getElementById('f1');if(f&&!id&&f.tagName==='INPUT'&&!f.value)f.focus()},80)}
-async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();if(await saveItems([],[it.id]))toast('Eliminato',()=>saveItems([it],[]))}
+async function delAF(F){const it=getItem(F.id);if(!it){closeSheet();return}closeSheet();const inCal=(it._k==='ev'||it._k==='task')&&(calRec().m||{})[it._k+'-'+it.id];if(await saveItems([],[it.id]))toast(inCal?'Eliminato qui: toglilo anche dal calendario dell\'iPhone':'Eliminato',()=>saveItems([it],[]))}
 
 /* azioni delle aree (chiamate dal gestore dei click) */
-const AREA_ACTS=new Set(['vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqfb','propok','propno','updcheck','clip','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2']);
-function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const w=parseWhen(raw);el.value='';
+const AREA_ACTS=new Set(['cmdgo','cmdno','cmdpick','cmdto','cmdopen','wdone','waitall','vpick','vtest','askq','addtask','brain','brainall','planpast','speak','mic','calsync','sqsetup','sqpull','sqtok','sqrev','sqfb','propok','propno','updcheck','clip','cliptest','bkexp','agday','agpick','agym','agdone','tdone','mdone','batdone','reading','rdel','rrun','growth','crego','crespeak','hubspeak','accver','hkrun','casadl','billpay','dlpaid','billread','billpaste','billunpay','mfatto','evics','evicsall','evskip','say2','arealook','areago','agopen','pushon','pushoff','pushtest']);
+function quickTask(){const el=document.getElementById('tnew');const raw=(el?.value||'').trim();if(!raw)return;const cm=parseCmd(raw);if(cm&&cmdFind(cm).list.length){el.value='';el.blur();cmdSay(raw);return}if(parseWait(raw)){el.value='';el.blur();routeText(raw);return}const w=parseWhen(raw);el.value='';el.blur();if(w.time){openForm('ev',null,{title:w.title,date:w.date||todayStr(),time:w.time});return} /* un orario appartiene a un impegno */
   saveItems([{_k:'task',id:nid(),title:w.title||cap(raw),due:w.date||'',prio:0,area:'ag',done:false,created:Date.now()}]).then(ok=>{if(ok){toast('Aggiunta'+(w.date?' · entro '+shortDate(w.date):''));setTimeout(()=>document.getElementById('tnew')?.focus(),50)}})}
 async function areaAct(act,val,el){
-  if(act==='agday'){S.agDay=val;draw();return true}
-  if(act==='agpick'){S.agDay=val;draw();return true}
-  if(act==='agym'){S.agYm=val;S.agDay=null;draw();return true}
+  /* agDay nullo = oggi: così a mezzanotte la giornata avanza da sola */
+  if(act==='agday'){S.agDay=val===todayStr()?null:val;S.agYm=null;draw();return true}
+  if(act==='agpick'){S.agDay=val===todayStr()?null:val;draw();return true}
+  if(act==='agym'){S.agYm=val;S.agDay=val===curYm()?null:val+'-01';draw();return true}
   if(act==='agdone'){S.agDone=!!val;draw();return true}
-  if(act==='tdone'){const t=getItem(val);if(!t)return true;const o={...t,done:!t.done,doneAt:t.done?'':todayStr()};el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems([o]).then(ok=>{if(ok&&o.done)toast('Fatta: '+t.title,()=>saveItems([t]))}),o.done?260:0);return true}
+  if(act==='tdone'){const t=getItem(val);if(!t)return true;const l=taskClose(t),old=[t,...l.slice(1).map(x=>getItem(x.id))];el?.closest('.task')?.classList.add('flash');setTimeout(()=>saveItems(l).then(ok=>{if(ok&&l[0].done)toast('Fatta: '+t.title+(l[1]?' · prossima '+shortDate(maintNext(l[1])):''),()=>saveItems(old))}),l[0].done?260:0);return true}
+  if(/^cmd/.test(act)){cmdAct(act,val);return true}
+  if(act==='wdone'){await waitToggle(val);return true}
+  if(act==='waitall'){S.waitOpen=!S.waitOpen;draw();return true}
   if(act==='mdone'){const m=getItem(val);if(!m)return true;const o={...m,last:todayStr(),hist:[...(m.hist||[]).filter(h=>h.d!==todayStr()),{d:todayStr()}].slice(-30)};if(await saveItems([o]))toast('Fatto. Prossima: '+shortDate(maintNext(o)),()=>saveItems([m]));return true}
   if(act==='batdone'){const d=getItem(val);if(!d)return true;const o={...d,batLast:todayStr()};if(await saveItems([o]))toast('Prossimo cambio: '+shortDate(devBatNext(o)),()=>saveItems([d]));return true}
   if(act==='reading'){openForm('reading',null,{uid:val});return true}
-  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if(g==='wkstart'&&S.view!=='coach')go('coach');return true}
-  if(act==='crego'){const [v1,tab]=val.split('|');if(tab)S.coachTab=tab;go(v1);return true}
+  if(act==='growth'){const i=val.indexOf('|'),g=val.slice(0,i),v2=val.slice(i+1);await growthAct(g,v2);if((g==='wkstart'||g==='rtopen')&&S.view!=='coach')go('coach');if(/^duo(start|rev)$/.test(g)&&S.duo&&S.view!=='inglese'){S.engTab='duo';go('inglese')}if(g==='hkpaste'&&S.hkManual&&S.view!=='salute')go('salute');return true}
+  if(act==='crego'){const [v1,tab,sec]=val.split('|');if(tab)S.coachTab=tab;go(v1,sec?{sec}:null);return true}
   if(act==='crespeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(creBrief());return true}
   if(act==='accver'){S.verAcc=val;go('xver');return true}
   if(act==='hubspeak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else{const f=AREA_SAY[S.view];if(f)speak(f())}return true}
@@ -1368,19 +1784,27 @@ async function areaAct(act,val,el){
   if(act==='casadl'){const [n,rp]=val.split('|');openForm('dl',null,{name:n,repeat:rp,area:'casa',date:n==='IMU'?(todayStr()<=todayStr().slice(0,4)+'-06-16'?todayStr().slice(0,4)+'-06-16':todayStr()<=todayStr().slice(0,4)+'-12-16'?todayStr().slice(0,4)+'-12-16':(Number(todayStr().slice(0,4))+1)+'-06-16'):addDays(todayStr(),30)});return true}
   if(act==='evics'){calAdd(['ev-'+val],true);return true}
   if(act==='evicsall'){calAdd(null,true);return true}
-  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato il '+shortDate(d),()=>saveItems([e]));return true}
+  if(act==='evskip'){const [id,d]=val.split('|');const e=getItem(id);if(!e)return true;const o={...e,skip:[...(e.skip||[]),d]};closeSheet();if(await saveItems([o]))toast('Saltato '+dayName(d),()=>saveItems([e]));return true}
   if(act==='say2'){say2Go();return true}
   if(act==='bkexp'){backupExport();return true}
   if(act==='clip'){clipImport();return true}
+  if(act==='cliptest'){ls.set('atlas.clip','');navigator.clipboard.writeText(CLIP_TEST).then(()=>toast('Copiata: ora tocca Incolla'),()=>toast('Tieni premuto sulla riga e scegli Copia'));return true}
   if(act==='sqsetup'||act==='sqtok'){squadSetup();return true}
+  if(act==='sqrev'){await squadRevoke();return true}
   if(act==='sqpull'){const n=await squadPull();if(!n)toast('Nessuna proposta nuova');return true}
   if(act==='sqfb'){const k=agentKeys();if(k){await saveItems([{...k,feedback:k.feedback===false}]);toast(k.feedback===false?'Feedback attivo':'Feedback disattivato: gli agenti non vedranno le tue decisioni')}return true}
   if(act==='propok'){propDecide(val,'ok');return true}
   if(act==='propno'){propDecide(val,'no');return true}
   if(act==='calsync'){calAdd();return true}
   if(act==='brain'){brainDo(val,Number(el?.dataset.n||0));return true}
+  if(act==='pushon'){pushOn();return true}
+  if(act==='pushoff'){pushOff();return true}
+  if(act==='pushtest'){pushTest();return true}
+  if(act==='arealook'){areaSheet(val);return true}
+  if(act==='areago'){closeSheet();go(val);return true}
+  if(act==='agopen'){go('agenda',{day:val});return true}
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
-  if(act==='brainall'){S.brainAll=!S.brainAll;draw();return true}
+  if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
   if(act==='mic'){micStart(val||'say2');return true}
   if(act==='askq'){handleSay(val);return true}
@@ -1392,15 +1816,16 @@ async function areaAct(act,val,el){
 function evToIcs(e){const lines=[];const dd=icsDate(e.date);
   if(e.time){lines.push('DTSTART:'+dd+'T'+e.time.replace(':','')+'00');const end=e.end&&e.end>e.time?e.end:(()=>{const [h,m]=e.time.split(':').map(Number),x=Math.min(23*60+59,h*60+m+60);return pad(Math.floor(x/60))+':'+pad(x%60)})();lines.push('DTEND:'+dd+'T'+end.replace(':','')+'00')}
   else{lines.push('DTSTART;VALUE=DATE:'+dd,'DTEND;VALUE=DATE:'+icsDate(addDays(e.date,1)))}
-  if(e.rep&&e.rep!=='none')lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]);
+  if(e.rep&&e.rep!=='none'){lines.push('RRULE:FREQ='+{daily:'DAILY',weekly:'WEEKLY',monthly:'MONTHLY',yearly:'YEARLY'}[e.rep]+(e.until?';UNTIL='+icsDate(e.until)+(e.time?'T235959':''):''));
+    for(const d of e.skip||[])lines.push(e.time?'EXDATE:'+icsDate(d)+'T'+e.time.replace(':','')+'00':'EXDATE;VALUE=DATE:'+icsDate(d))}
   if(e.place)lines.push('LOCATION:'+icsEsc(e.place));
-  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
+  return {uid:'ev-'+e.id,title:e.title,desc:e.note||'',lines,triggers:e.alert==='no'?[]:e.time?[...new Set([e.alert?'-PT'+e.alert+'M':'-PT30M','PT0M'])]:['-PT15H','PT8H']}}
 /* ===== calendario del telefono: tutto ciò che ha una data, con avvisi, in un tocco =====
    Atlas non può scrivere da sola nel calendario dell'iPhone: prepara un file .ics e ricorda cosa ci hai già messo. */
 const calSig=a=>{const s=JSON.stringify(a);let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
 const calRec=()=>itemsOf('calsync')[0]||{_k:'calsync',id:'calsync',m:{}};
 function calEntries(){const t=todayStr(),out=[];
-  for(const e of itemsOf('ev')){if(!(e.date>=t||(e.rep&&e.rep!=='none')))continue;out.push({...evToIcs(e),kind:'ev',d:e.date,sig:calSig([e.date,e.time,e.end,e.title,e.place,e.rep,e.alert])})}
+  for(const e of itemsOf('ev')){if(!(e.date>=t||(e.rep&&e.rep!=='none')))continue;out.push({...evToIcs(e),kind:'ev',d:e.date,sig:calSig([e.date,e.time,e.end,e.title,e.place,e.rep,e.alert,...(e.until||(e.skip||[]).length?[e.until||'',e.skip||[]]:[])])})}
   for(const k of openTasks()){if(!k.due||k.due<t)continue;out.push({uid:'task-'+k.id,kind:'task',d:k.due,title:'Atlas · '+k.title,desc:'Attività da completare.',lines:['DTSTART:'+icsDate(k.due)+'T090000','DURATION:PT15M'],triggers:['-PT15H','PT0M'],sig:calSig([k.due,k.title])})}
   for(const m of itemsOf('maint')){if(!m.last)continue;const nd=maintNext(m);if(nd<t)continue;out.push({uid:'maint-'+m.id+'-'+nd,kind:'maint',d:nd,title:'Casa · '+m.name,desc:'Manutenzione da Atlas. Segnala "Fatto" nell\'app.',lines:['DTSTART:'+icsDate(nd)+'T090000','DURATION:PT15M'],triggers:['-P2DT15H','PT0M'],sig:calSig([nd,m.name])})}
   for(const x of S.settings.deadlines||[]){if(x.date<t)continue;out.push({uid:'dl-'+x.id+'-'+x.date,kind:'dl',d:x.date,title:'Scadenza · '+x.name+(x.amount?' · '+eur0(x.amount):''),desc:'Scadenza da Atlas.',lines:['DTSTART;VALUE=DATE:'+icsDate(x.date),'DTEND;VALUE=DATE:'+icsDate(addDays(x.date,1))],triggers:['-P3DT15H','PT8H'],sig:calSig([x.date,x.name,x.amount])})}
@@ -1423,50 +1848,48 @@ function parseIcs(txt){const raw=txt.replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g
     const i=line.indexOf(':');if(i<0)continue;const key=line.slice(0,i).split(';')[0].toUpperCase(),val=line.slice(i+1);
     if(key==='SUMMARY')cur.title=un(val).slice(0,80);else if(key==='LOCATION')cur.place=un(val).slice(0,80);else if(key==='UID')cur.uid=val.slice(0,120);
     else if(key==='DTSTART'){const d=dt(key,val);if(d){cur.date=d.date;cur.time=d.time}}else if(key==='DTEND'){const d=dt(key,val);if(d&&d.time)cur.end=d.time}
-    else if(key==='RRULE'){const f=(val.match(/FREQ=(\w+)/)||[])[1];cur.rep={DAILY:'daily',WEEKLY:'weekly',MONTHLY:'monthly',YEARLY:'yearly'}[f]||'none'}}
+    else if(key==='RRULE'){const f=(val.match(/FREQ=(\w+)/)||[])[1];cur.rep={DAILY:'daily',WEEKLY:'weekly',MONTHLY:'monthly',YEARLY:'yearly'}[f]||'none';const u=val.match(/UNTIL=(\d{4})(\d{2})(\d{2})/);if(u)cur.until=u[1]+'-'+u[2]+'-'+u[3]}
+    else if(key==='EXDATE')for(const x of val.split(',')){const d=dt(key,x);if(d)(cur.skip=cur.skip||[]).push(d.date)}}
   return out}
 async function importIcs(file){const list=parseIcs(await file.text()),from=addDays(todayStr(),-30);
-  const keep=list.filter(e=>e.date>=from||(e.rep&&e.rep!=='none')).slice(0,500);if(!keep.length){toast('Nessun impegno recente nel file');return}
+  const keep=list.filter(e=>e.date>=from||(e.rep&&e.rep!=='none'&&(!e.until||e.until>=from))).slice(0,500);if(!keep.length){toast('Nessun impegno recente nel file');return}
   const ids=new Set(itemsOf('ev').map(e=>e.id));const items=[];for(const e of keep){let h=0;const s=(e.uid||'')+e.date+e.title;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;const id='ics-'+(h>>>0).toString(36);
-    items.push({...(getItem(id)||{}),_k:'ev',id,title:e.title,date:e.date,time:e.time||'',end:e.end||'',place:e.place||'',rep:e.rep||'none',cat:'personale',imported:true})}
+    items.push({...(getItem(id)||{}),_k:'ev',id,title:e.title,date:e.date,time:e.time||'',end:e.end||'',place:e.place||'',rep:e.rep||'none',...(e.until?{until:e.until}:{}),...(e.skip?{skip:e.skip}:{}),cat:'personale',imported:true})}
   const nw=items.filter(i=>!ids.has(i.id)).length;if(await saveItems(items))toast(plur(items.length,'Importato 1 impegno','Importati '+items.length+' impegni')+' ('+nw+' '+plur(nw,'nuovo','nuovi')+')')}
 
 const V={
 oggi(){const st=stats(S.ym),isCur=S.ym===curYm(),tb=totBudget(),D=dim(S.ym),day=isCur?Number(todayStr().slice(8)):D;
   const left=tb-st.budExp,TA=isCur?trueAvailable():null,TAok=TA&&!TA.incomplete?TA:null;
   const SP=isCur?spendParts():null,perB=tb&&isCur?SP.perB:null,tdAll=SP?Math.max(SP.td.a,SP.td.b):0;
-  const name=userName();
-  const dateStr=cap(new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'}));
-  const head=`<header class="greet"><div><span class="kick">${esc(dateStr)}</span><h1>Finanze</h1></div><button class="avatar" data-go="altro" aria-label="Altro e impostazioni">${esc((name||'F').charAt(0))}</button></header>`;
+  const until=TAok&&TAok.nextInc?`fino a «${esc(cut(TAok.nextInc.desc,18))}» del ${TAok.nextInc.day}`:'fino a fine mese';
+  const head=`<header class="hm-top"><p class="hm-date">${isCur?until:'Mese passato'}</p>${isCur?`<button class="hx-spk" data-act="hubspeak" aria-label="Ascolta il brief">${ico('vol')}</button>`:''}</header>`;
   if(!isCur)return head+monthNav('Panoramica')+offlineBanner()+pastMonthHero(st,tb)+foldsBelow(st);
   let hero;
   if(!tb&&!TAok)hero=finHub(st,tb,TAok,day,D)+`<section class="hero"><p class="lbl">Speso questo mese</p><p class="big num">${eur(st.exp)}</p><p class="sub">Imposta i tetti e i saldi dei conti per sapere ogni giorno quanto puoi spendere davvero.</p><button class="cta" data-go="piano">Vai al Piano</button></section>`;
   else{const p=tb?st.budExp/tb*100:0,rc=Math.min(st.budRec,tb),expPace=tb?rc+(tb-rc)*day/D:0,diff=expPace-st.budExp;
-    const badge=TAok&&TAok.nextInc?`fino a "${esc(TAok.nextInc.desc)}" del ${TAok.nextInc.day}`:'fino a fine mese';
     const mini=[tb?`<div class="mini"><span>Budget del mese</span><b class="num">${eur0(Math.max(0,left))} <small>${left>=0?'rimasti':'oltre'}</small></b></div>`:'',
       TAok?`<div class="mini"><span>Sui conti</span><b class="num">${eur0(TAok.value)} <small>liberi</small></b></div>`:TA&&TA.incomplete?`<button class="mini" data-go="xconti"><span>Sui conti</span><b>imposta i saldi</b></button>`:''].join('');
     const note=tb?(diff>=0?`Sei ${eur0(diff)} sotto il ritmo previsto.`:`Sei ${eur0(-diff)} sopra il ritmo previsto: rallenta un po'.`):'';
-    hero=finHub(st,tb,TAok,day,D)+`<section class="hero hub-sub"><div class="hrow"><span class="lbl">Ritmo del mese</span><span class="pillh">${badge}</span></div>
-     ${mini?`<div class="minis">${mini}</div>`:''}
+    hero=finHub(st,tb,TAok,day,D)+`<section class="hero hub-sub">${mini?`<div class="minis">${mini}</div>`:''}
      ${tb?`<div class="meter" role="img" aria-label="Speso il ${p.toFixed(0)}% del budget"><div class="fill ${p>100?'over':''}" style="width:${Math.min(100,p).toFixed(1)}%"></div><div class="pace" style="left:${Math.min(100,expPace/tb*100).toFixed(1)}%"></div></div>`:''}
      ${note?`<p class="sub">${note}${st.freeExp>0?` Più ${eur0(st.freeExp)} in categorie senza tetto.`:''}</p>`:''}
      ${TAok?`<details class="why"><summary>Come lo calcolo</summary><table class="sumtable mini"><tr><td>Sui conti (escluso risparmio)</td><td class="num">${eur(TAok.spend)}</td></tr>${TAok.outside?`<tr><td>Accantonamenti non separati</td><td class="num">−${eur(TAok.outside)}</td></tr>`:''}${TAok.pendExp?`<tr><td>Ricorrenti in arrivo</td><td class="num">−${eur(TAok.pendExp)}</td></tr>`:''}${TAok.goalPend?`<tr><td>Quote obiettivi da versare</td><td class="num">−${eur(TAok.goalPend)}</td></tr>`:''}<tr class="tot"><td>Liberi per ${TAok.days} ${TAok.days===1?'giorno':'giorni'}</td><td class="num">${eur(TAok.value)}</td></tr>${tdAll?`<tr><td>Già speso oggi</td><td class="num">${eur(tdAll)}</td></tr>`:''}${perB!==null?`<tr><td>Budget rimasto per oggi</td><td class="num">${eur(Math.floor(perB))}</td></tr>`:''}</table><p style="margin:8px 0 0;font-size:13px;opacity:.85">Ti mostro il più basso tra budget e liquidità.</p></details>`:''}</section>`}
   const quick=quickList()[0]?.t;
-  return head+offlineBanner()
-
-   +(hero.startsWith('<section class="crehero')?hero.replace('</section>','</section>'+`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`):`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="Scrivi: «pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`+hero)+briefingHtml()
-   +`<section class="acts" aria-label="Azioni rapide"><button data-act="newexp"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Spesa</button><button data-act="newgiro"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>Giroconto</button>${quick?`<button data-act="quick0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>${esc((quick.note||catById(quick.cat).name).slice(0,10))} ${eur0(quick.amount).replace(' €','')}</button>`:`<button data-act="newinc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Entrata</button>`}<button data-go="xconti"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Allinea saldo</button></section>`
-   +weekPanel()+foldsBelow(st)},
+  return head+offlineBanner()+hero+`<label class="say"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/></svg><input id="say" placeholder="«pizza 18 carta»" autocomplete="off" enterkeyhint="send" aria-label="Scrivi una spesa"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button data-act="say" aria-label="Registra">→</button></label>`
+   +todoHtml(todoList('fin'))
+   +`<section class="acts three" aria-label="Azioni rapide"><button data-act="newgiro"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>Giroconto</button>${quick?`<button data-act="quick0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg>${esc((quick.note||catById(quick.cat).name).slice(0,10))} ${eur0(quick.amount).replace(' €','')}</button>`:`<button data-act="newinc"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Entrata</button>`}<button data-go="xconti"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Allinea saldo</button></section>`
+   +upcomingFold()+foldsBelow(st,true)},
 
 piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
   const recInc=s.recurring.filter(r=>r.type==='inc'&&!catById(r.cat).extra).reduce((a,r)=>a+r.amount,0);
   const curInc=st.inc-st.extraInc,ai=avg(cm,x=>x.inc-x.extraInc)||0,incP=recInc||curInc||ai,src=recInc?'ricorrenti':curInc?'incassate questo mese':'media 3 mesi';
   const fq=s.funds.reduce((a,f)=>a+fundQuota(f),0),dq=s.debts.reduce((a,d)=>a+(debtState(d).bal>0?(d.payment||0):0),0),gq=s.goals.reduce((a,g)=>a+goalQuota(g),0),free=incP-tb-fq-dq-gq;
-  const rows=budCats().map(c=>{const sp=st.byCat[c.id]||0,b=c.budget||0,a=cm.length?avg(cm,x=>x.byCat[c.id]||0):null;
-    return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div>
+  const row=c=>{const sp=st.byCat[c.id]||0,b=c.budget||0,a=cm.length?avg(cm,x=>x.byCat[c.id]||0):null;
+    return `<div class="row prow1"><div class="nm"><span class="dot" style="background:${c.color}"></span><button class="lnk" data-act="dcat" data-v="${c.id}" aria-label="${esc(c.name)}: vedi i movimenti">${esc(c.name)}<small class="num">${sp?`speso ${eur0(sp)}${b?` · ${pct(sp,b)}%`:''}`:'niente speso'}</small></button></div>
     <input class="binput num" inputmode="decimal" data-bud="${c.id}" value="${toIn(b)}" placeholder="0,00" aria-label="Tetto ${esc(c.name)}">
-    <div class="rowmeta"><button class="lnk num" data-act="dcat" data-v="${c.id}">Speso ${eur(sp)}${b?` · ${pct(sp,b)}%`:''} · ${c.need?'essenziale':'discrezionale'}</button>${a?`<button class="btn sm" data-act="useavg" data-cat="${c.id}" data-v="${a}">Media ${eur0(a)}</button>`:''}</div>
-    ${b?`<div class="bar"><div class="${barCls(sp,b)}" style="width:${Math.min(100,sp/b*100).toFixed(1)}%"></div></div>`:''}</div>`}).join('');
+    ${b?`<div class="bar"><div class="${barCls(sp,b)}" style="width:${Math.min(100,sp/b*100).toFixed(1)}%"></div></div>`:''}${a&&Math.abs(a-b)>=500?`<div class="rowmeta"><span>Media ${eur0(a)} al mese</span><button class="btn sm" data-act="useavg" data-cat="${c.id}" data-v="${a}">Usa la media</button></div>`:''}</div>`};
+  const used=budCats().filter(c=>c.budget||st.byCat[c.id]),free0=budCats().filter(c=>!c.budget&&!st.byCat[c.id]),shownC=used.length?used:budCats();
+  const rows=shownC.map(row).join('')+(used.length&&free0.length?`<details class="fold sub" data-fold="ptetti0"${ls.get('fold.ptetti0')==='1'?' open':''}><summary>${free0.length===1?'Un\'altra categoria':'Altre '+free0.length+' categorie'} senza tetto né spese</summary>${free0.map(row).join('')}</details>`:'');
   const funds=s.funds.map(f=>{const x=fundStatus(f);const okp=Math.min(100,Math.max(0,x.bal/f.annual*100));
     return `<div class="goal"><div class="gh"><span>${esc(f.name)}</span><span class="num">${eur0(x.bal)} / ${eur0(f.annual)}</span></div>
      <p>Scadenza a ${MONTHS[f.due-1]} · quota ${eur(fundQuota(f))}/mese${x.lp?` · pagata il ${esc(shortDate(x.lp.d))}, ${x.bal?'maturati da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase():'si riparte da '+MONTHS[Number(addM(x.lp.ym,1).slice(5))-1].toLowerCase()}`:''}${x.short?` · <b style="color:var(--bad)">alla scadenza mancheranno ${eur0(x.short)}</b>`:''}</p>
@@ -1481,110 +1904,117 @@ piano(){const s=S.settings,st=stats(S.ym),tb=totBudget(),cm=completeMonths(3);
   return monthNav('Piano')+offlineBanner()+`<section class="panel"><h2>Il piano del mese</h2><table class="sumtable"><tr><td>Entrate previste <small class="mut">(${src})</small></td><td class="num">${eur(incP)}</td></tr>
     <tr><td>Tetti di spesa</td><td class="num">−${eur(tb)}</td></tr>${fq?`<tr><td>Accantonamenti</td><td class="num">−${eur(fq)}</td></tr>`:''}${dq?`<tr><td>Rate dei debiti</td><td class="num">−${eur(dq)}</td></tr>`:''}<tr><td>Quote obiettivi</td><td class="num">−${eur(gq)}</td></tr>
     <tr class="tot"><td>Non assegnato</td><td class="num" style="${free<0?'color:var(--bad)':''}">${eur(free)}</td></tr></table>
-    <p class="note">${free<0?'Stai pianificando più di quanto entra: abbassa qualche tetto o allunga un obiettivo.':incP?'Ogni euro non assegnato tende a sparire: destinalo a un obiettivo o al fondo emergenza.':'Aggiungi lo stipendio tra le voci ricorrenti (Altro → Voci ricorrenti).'}${st.extraInc?` Questo mese hai ricevuto ${eur(st.extraInc)} di mensilità aggiuntiva: il consulente ti suggerisce dove metterla.`:''}</p></section>
+    <p class="note">${free<0?'Stai pianificando più di quanto entra: abbassa qualche tetto o allunga un obiettivo.':incP?'Ogni euro non assegnato tende a sparire: destinalo a un obiettivo o al fondo emergenza.':'Aggiungi lo stipendio tra le voci ricorrenti.'}${st.extraInc?` Questo mese hai ricevuto ${eur(st.extraInc)} di mensilità aggiuntiva: il consulente ti suggerisce dove metterla.`:''}</p><div class="btns" style="margin-top:12px"><button class="btn sm" data-go="xric">Voci ricorrenti</button><button class="btn sm" data-go="xcat">Categorie</button></div></section>
    ${fold('ptetti','Tetti per categoria <small>al mese</small>',rows+'<p class="note">Lascia vuoto per nessun tetto. Accantonamenti e rate dei debiti sono gestiti a parte.</p>',true)}
-   ${fold('pfondi','Accantonamenti <small>spese annuali</small>',(funds||'<p class="empty">Assicurazione auto, bollo, regali di Natale, manutenzioni: dividi la spesa annuale in quote mensili e non arriva più come una sorpresa.</p>')+'<button class="btn sm" data-act="form" data-k="fund" style="margin-top:8px">+ Nuovo accantonamento</button>',false)}
-   ${fold('pemer','Fondo emergenza',`<p style="margin:0;font:600 26px Fraunces,Georgia,serif" class="num">${eur(emerValue())}</p><p class="note">${s.emergencyAcc?'Collegato al conto <b>'+esc(accName(s.emergencyAcc))+'</b>: si aggiorna da solo.'+dupNote(s.emergencyAcc):'Inserito a mano. Collegalo a un conto risparmio per non aggiornarlo più.'}</p><button class="btn sm" data-act="form" data-k="emer" style="margin-top:8px">Modifica</button>`,false)}
-   ${fold('pobi','Obiettivi',(g.length?g.map(x=>{const sv=goalSaved(x),p=x.target?Math.min(1,sv/x.target):0,q=goalQuota(x),n=monthsTo(x.deadline);
+   ${fold('pfondi',`Accantonamenti${fq?` <small class="num">${eur0(fq)} al mese</small>`:' <small>spese annuali</small>'}`,(funds||'<p class="empty">Assicurazione auto, bollo, regali di Natale, manutenzioni: dividi la spesa annuale in quote mensili e non arriva più come una sorpresa.</p>')+'<button class="btn sm" data-act="form" data-k="fund" style="margin-top:8px">+ Nuovo accantonamento</button>',false)}
+   ${fold('pemer',`Fondo emergenza <small class="num">${eur0(emerValue())}</small>`,`<p style="margin:0;font:600 26px Fraunces,Georgia,serif" class="num">${eur(emerValue())}</p><p class="note">${s.emergencyAcc?'Collegato al conto <b>'+esc(accName(s.emergencyAcc))+'</b>: si aggiorna da solo.'+dupNote(s.emergencyAcc):'Inserito a mano. Collegalo a un conto risparmio per non aggiornarlo più.'}</p><button class="btn sm" data-act="form" data-k="emer" style="margin-top:8px">Modifica</button>`,false)}
+   ${fold('pobi',`Obiettivi${gq?` <small class="num">${eur0(gq)} al mese</small>`:''}`,(g.length?g.map(x=>{const sv=goalSaved(x),p=x.target?Math.min(1,sv/x.target):0,q=goalQuota(x),n=monthsTo(x.deadline);
      return `<div class="goal"><div class="gh"><span>${esc(x.name)}</span><span class="num">${eur0(sv)} / ${eur0(x.target)}</span></div>
      <p>${sv>=x.target?'Obiettivo raggiunto.':n?`Metti da parte <b class="num">${eur(q)}</b> al mese per ${n} ${n===1?'mese':'mesi'}.`:'Nessuna scadenza.'}${x.acc?' · sul conto '+esc(accName(x.acc))+dupNote(x.acc):''}</p>
      <div class="bar" style="margin-bottom:10px"><div style="width:${(p*100).toFixed(1)}%;background:var(--good)"></div></div>
      <div class="btns"><button class="btn sm pri" data-act="${x.acc?'goalgiro':'form'}" data-k="contrib" data-id="${x.id}">+ Versa</button><button class="btn sm" data-act="form" data-k="goal" data-id="${x.id}">Modifica</button></div></div>`}).join(''):'<p class="empty">Dai un nome e una cifra a quello per cui risparmi: l\'app calcola la quota mensile.</p>')+'<button class="btn sm" data-act="form" data-k="goal" style="margin-top:8px">+ Nuovo obiettivo</button>',false)}
-   ${fold('pscad','Scadenze <small>bollo, tasse, rinnovi</small>',deadlinesBody(),(s.deadlines||[]).length>0)}
-   ${fold('pdebiti','Debiti e finanziamenti',(debtsH||'<p class="empty">Nessun debito registrato. Se hai un finanziamento, rate o una carta revolving, inseriscili: l\'app calcola quando finiscono e quanto costano.</p>')+'<button class="btn sm" data-act="form" data-k="debt" style="margin-top:8px">+ Nuovo debito</button>',debts.length>0)}`},
+   ${fold('pscad2',`Scadenze <small>${(s.deadlines||[]).length||'bollo, tasse, rinnovi'}</small>`,deadlinesBody(),false)}
+   ${fold('pdebiti2',`Debiti${debts.length?` <small class="num">${eur0(debtsTotal())}</small>`:' <small>rate e finanziamenti</small>'}`,(debtsH||'<p class="empty">Nessun debito registrato. Se hai un finanziamento, rate o una carta revolving, inseriscili: l\'app calcola quando finiscono e quanto costano.</p>')+'<button class="btn sm" data-act="form" data-k="debt" style="margin-top:8px">+ Nuovo debito</button>',false)}`},
 
 consulente(){return monthNav('Consulente')+advisorCompact()},
 
 opportunita(){return oppView()},
 
-altro(){const items=[['xauto','Apple Pay e Siri','Registra le spese dal pagamento o con la voce'],['opportunita','Opportunità','Entrate extra e quanto rende il tuo tempo'],['xconti','Conti e metodi','Saldi, tipi di conto, correzioni'],['xric','Voci ricorrenti','Stipendio, affitto, abbonamenti'],['xcat','Categorie','Nomi, essenziali e discrezionali'],['xprom','Promemoria e calendario','Sera, mattino e scadenze sul telefono'],['xdati','Dati','Esporta e importa CSV'],['xvoce','Voce di Atlas','Scegli la voce e la velocità'],['xsic','Sicurezza','Dispositivi 2FA, blocco, controlli']];
+/* ---------- Altro: prima ciò che protegge i dati, poi le impostazioni di Finanze, poi gli strumenti. Ogni riga dice già come stanno le cose ---------- */
+altro(){const s=S.settings,lb=ls.get('lastBackup'),old=!lb||-daysTo(lb)>=45,C=secState(),rx=s.recurring.filter(x=>x.type!=='inc').reduce((a,x)=>a+x.amount*12,0),
+    np=itemsOf('prop').filter(x=>x.kind==='proposal'&&x.status==='nuova').length+s.opps.filter(o=>o.status==='proposta').length,na=s.opps.filter(o=>o.status==='attiva').length;
+  const G=[['Protezione',[['xdati','box','Backup e dati',lb?'Ultimo backup '+shortDate(lb):'Nessun backup ancora',old],['xsic','lock','Sicurezza',`Face ID ${bioGet()?'attivo':'non attivo'} · controlli ${C.ok} su ${C.all.length}`]]],
+   ['Impostazioni di Finanze',[['xconti','coin','Conti e metodi',plur(s.accounts.length,'1 conto',s.accounts.length+' conti')],['xric','list','Voci ricorrenti',s.recurring.length?plur(s.recurring.length,'1 voce',s.recurring.length+' voci')+(rx?` · ${eur0(rx)} l'anno`:''):'Stipendio, affitto, abbonamenti'],['xcat','dots','Categorie',s.cats.filter(c=>!c.fund&&!c.debt&&!c.opp).length+' categorie']]],
+   ['Strumenti',[['opportunita','spark','Opportunità',np?np+' da valutare':na?plur(na,'1 attiva',na+' attive'):'Entrate extra e valore del tempo'],['xauto','bolt','Apple Pay e Siri','Spese dal pagamento o a voce'],['xprom','cal','Promemoria',pushKeys()?.sub?'Avvisi attivi':'Avvisi sul telefono'],['xvoce','vol','Voce di Atlas',itVoice?itVoice.name:'Voce e velocità']]]];
   return `<header class="top"><h1 style="text-align:left"><span class="kick">Impostazioni e strumenti</span>Altro</h1></header>
-   <section class="panel menu">${items.map(([k,t,d])=>`<button class="tx" data-go="${k}"><span class="ic" style="background:var(--olive)">${t.slice(0,2)}</span><span><span class="t1">${t}</span><span class="t2">${d}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>
-  <section class="panel ver"><div><b>Atlas</b><span>versione ${APP_V}${S.newV?' · disponibile '+esc(S.newV):''}</span></div><button class="btn sm" data-act="updcheck">${S.newV?'Aggiorna ora':'Controlla aggiornamenti'}</button></section>`},
+   ${G.map(([g,l])=>`<section class="panel menu"><h2>${g}</h2>${l.map(([k,ic,n,d,w])=>`<button class="tx" data-go="${k}"><span class="ic">${ico(ic)}</span><span><span class="t1">${n}</span><span class="t2${w?' w':''}">${esc(d)}</span></span><span class="am" aria-hidden="true">›</span></button>`).join('')}</section>`).join('')}
+  <section class="panel ver"><div><b>Atlas ${APP_V}</b><span>${S.newV?'disponibile '+esc(S.newV):'versione installata'}</span></div><button class="btn sm${S.newV?' pri':''}" data-act="updcheck">${S.newV?'Aggiorna':'Controlla'}</button></section>`},
 
-xvoce(){const vs='speechSynthesis' in window?itVoices():[],cur=itVoice&&itVoice.voiceURI,rate=Number(ls.get('vrate'))||1;
-  return backNav('Altro','Voce di Atlas')+`<section class="panel"><h2>Voci italiane sul telefono <small>${vs.length}</small></h2>
-   ${vs.length?vs.map((v,i)=>`<button class="tx vrow${v.voiceURI===cur?' on':''}" data-act="vpick" data-v="${esc(v.voiceURI)}"><span class="ic" style="background:var(--olive)">${ico('vol')}</span><span><span class="t1">${esc(v.name)}</span><span class="t2">${i===0?'la più naturale disponibile':vScore(v)<0?'voce di effetto':'voce di sistema'}${v.voiceURI===cur?' · in uso':''}</span></span><span class="am">${v.voiceURI===cur?'✓':'Prova'}</span></button>`).join(''):'<p class="empty-s">Nessuna voce italiana disponibile in questo momento.</p>'}
+xvoce(){const vs='speechSynthesis' in window?itVoices():[],cur=itVoice&&itVoice.voiceURI,rate=Number(ls.get('vrate'))||1,fx=vs.filter(v=>vScore(v)<0),nat=vs.filter(v=>vScore(v)>=0);
+  const row=v=>`<button class="tx vrow${v.voiceURI===cur?' on':''}" data-act="vpick" data-v="${esc(v.voiceURI)}"><span class="ic" style="background:var(--olive)">${ico('vol')}</span><span><span class="t1">${esc(v.name)}</span><span class="t2">${v===nat[0]?'la più naturale disponibile':vScore(v)<0?'voce di effetto':'voce di sistema'}${v.voiceURI===cur?' · in uso':''}</span></span><span class="am">${v.voiceURI===cur?'✓':'Prova'}</span></button>`;
+  return backNav('Altro','Voce di Atlas')+`<section class="panel"><h2>Voci italiane</h2>
+   ${vs.length?(nat.length?nat:fx).map(row).join(''):'<p class="empty-s">Nessuna voce italiana disponibile in questo momento.</p>'}
    <label class="field" style="margin-top:12px">Velocità <input type="range" id="vrate" min="0.8" max="1.2" step="0.05" value="${rate}"></label>
-   <button class="btn pri" data-act="vtest">Ascolta una prova</button></section>
-  <section class="panel"><h2>Perché non trovi la voce scaricata</h2><p class="note" style="margin-top:0">Apple non concede alle web app le voci scaricate (Premium e Avanzate) né quella di Siri: Atlas può usare solo le voci di sistema elencate qui sopra. Scaricarne altre non cambia questa lista.</p>
-   <p class="note">Atlas sceglie da solo la più naturale tra quelle disponibili. Se ne preferisci un'altra, toccala: la ricorda. Una velocità un po' sotto 1 la rende meno meccanica.</p></section>`},
-xconti(){const s=S.settings;return backNav('Altro','Conti e metodi')+`<section class="panel"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)])}${a.since?' · allineato il '+esc(dLabel(a.since).toLowerCase()):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<button class="btn full" data-act="accver" data-v="${esc((s.accounts.find(a=>kindOf(a)==='conto')||s.accounts[0]||{}).id||'')}" style="margin-top:10px">Il saldo non torna? Verifica un conto</button><p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
+   <button class="btn pri" style="margin-top:10px" data-act="vtest">Ascolta una prova</button></section>
+  ${nat.length&&fx.length?fold('vfx',`Voci di effetto <small>${fx.some(v=>v.voiceURI===cur)?'in uso':fx.length}</small>`,fx.map(row).join(''),false):''}
+  ${fold('vwhy','Perché non trovi la voce scaricata','<p class="note" style="margin-top:0">Apple non concede alle web app le voci scaricate (Premium e Avanzate) né quella di Siri: Atlas può usare solo le voci di sistema di questo elenco. Scaricarne altre non lo cambia.</p>',false)}`},
+xconti(){const s=S.settings;return finBackNav('Conti e metodi')+`<section class="panel wrap2"><h2>Conti <button class="btn sm" data-act="form" data-k="acc">+ Nuovo</button></h2>${s.accounts.map(a=>{const b=balanceOf(a);return `<button class="tx" data-act="form" data-k="acc" data-id="${a.id}"><span class="ic" style="background:var(--olive)">${initials(a.name)}</span><span><span class="t1">${esc(a.name)}</span><span class="t2">${esc(KINDS[kindOf(a)]).replace('/','/<wbr>')}${a.since?' · allineato '+esc(shortDate(a.since)):''}</span></span><span class="am num">${b===null?'<span class="tag">imposta saldo</span>':eur(b)}</span></button>`}).join('')}<button class="btn full" data-act="accver" data-v="${esc((s.accounts.find(a=>kindOf(a)==='conto')||s.accounts[0]||{}).id||'')}" style="margin-top:10px">Il saldo non torna? Verifica</button><p class="note">Solo nomi generici: mai IBAN o numeri di carta. Usa il tipo "Conto risparmio" per i soldi messi da parte: non entrano nel disponibile di tutti i giorni.</p></section>`},
 
 xric(){const r=S.settings.recurring,recExp=r.filter(x=>x.type!=='inc'),annual=recExp.reduce((a,x)=>a+x.amount*12,0);
-  return backNav('Altro','Voci ricorrenti')+`<section class="panel"><h2>Ogni mese <button class="btn sm" data-act="form" data-k="rec">+ Nuova</button></h2>${r.length?[...r].sort((a,b)=>b.amount-a.amount).map(x=>`<button class="tx" data-act="form" data-k="rec" data-id="${x.id}"><span class="ic" style="background:${catById(x.cat).color}">${initials(x.desc)}</span><span><span class="t1">${esc(x.desc)}</span><span class="t2">Giorno ${x.day} · ${esc(catById(x.cat).name)} · ${esc(accName(x.acc))}</span></span><span class="am num ${x.type==='inc'?'inc':''}">${x.type==='inc'?'+':''}${eur(x.amount)}${x.type!=='inc'?`<span class="t2" style="font-weight:500">${eur0(x.amount*12)}/anno</span>`:''}</span></button>`).join('')+(recExp.length?`<p class="note">Le uscite ricorrenti costano <b class="num">${eur(annual)}</b> l'anno.</p>`:''):'<p class="empty">Affitto, bollette, abbonamenti, stipendio, rate: inseriti una volta, registrati da soli ogni mese.</p>'}</section>`},
+  return finBackNav('Voci ricorrenti')+`<section class="panel wrap2"><h2>Ogni mese <button class="btn sm" data-act="form" data-k="rec">+ Nuova</button></h2>${r.length?[...r].sort((a,b)=>b.amount-a.amount).map(x=>`<button class="tx" data-act="form" data-k="rec" data-id="${x.id}"><span class="ic" style="background:${catById(x.cat).color}">${initials(x.desc)}</span><span><span class="t1">${esc(x.desc)}</span><span class="t2">Giorno ${x.day} · ${esc(catById(x.cat).name)} · ${esc(accName(x.acc))}</span></span><span class="am num ${x.type==='inc'?'inc':''}">${x.type==='inc'?'+':''}${eur(x.amount)}${x.type!=='inc'?`<span class="t2" style="font-weight:500">${eur0(x.amount*12)}/anno</span>`:''}</span></button>`).join('')+(recExp.length?`<p class="note">Le uscite ricorrenti costano <b class="num">${eur(annual)}</b> l'anno.</p>`:''):'<p class="empty">Affitto, bollette, abbonamenti, stipendio, rate: inseriti una volta, registrati da soli ogni mese.</p>'}</section>`},
 
-xcat(){return backNav('Altro','Categorie')+`<section class="panel"><h2>Categorie <button class="btn sm" data-act="form" data-k="cat">+ Nuova</button></h2>
+xcat(){return finBackNav('Categorie')+`<section class="panel"><h2>Categorie <button class="btn sm" data-act="form" data-k="cat">+ Nuova</button></h2>
    <p class="note" style="margin:0 0 6px">Uscite</p><div class="chips">${cats('exp').filter(c=>!c.fund&&!c.debt&&!c.opp).map(c=>`<button class="chip" data-act="form" data-k="cat" data-id="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>
    <p class="note" style="margin:12px 0 6px">Entrate</p><div class="chips">${cats('inc').filter(c=>!c.opp).map(c=>`<button class="chip" data-act="form" data-k="cat" data-id="${c.id}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>
    <p class="note">Le categorie di accantonamenti, debiti e opportunità si gestiscono dalle rispettive sezioni.</p></section>`},
 
 xauto(){const step=(n,t,d)=>`<li><b>${t}</b>${d?`<span>${d}</span>`:''}</li>`;
-  return backNav('Altro','Apple Pay e Siri')+`<section class="panel"><h2>Come funziona</h2><p style="margin:0;font-size:15px">Un <b>Comando rapido</b> dell'iPhone mette i dati del pagamento negli appunti. Quando apri Atlas tocchi l'icona <b>Incolla</b> nella barra dei comandi e la spesa è già compilata: controlli e registri.</p>
-   <p class="note">Tutto resta sul telefono: nessun server riceve i tuoi pagamenti, la cifratura end-to-end resta intatta. Funziona anche con più pagamenti in fila.</p></section>
-  <details class="panel fold" data-fold="apay" open><summary><h2>Apple Pay: automazione</h2></summary><div class="fb"><ol class="steps big">
+  return backNav('Altro','Apple Pay e Siri')+`<section class="panel"><h2>Come funziona</h2><p style="margin:0;font-size:15px">Un <b>Comando rapido</b> dell'iPhone copia i dati del pagamento. In Home tocchi <b>Incolla</b> nella barra e la spesa è già compilata: controlli e registri. Tutto resta sul telefono.</p></section>
+  ${fold('apay','Apple Pay <small>5 passi</small>',`<ol class="steps big">
    ${step(1,'Apri Comandi rapidi → Automazione → +','Scegli <b>Wallet</b> (su iOS 17-25 si chiama <b>Transazione</b>), seleziona le carte, imposta <b>Esegui immediatamente</b> e tocca Avanti.')}
    ${step(2,'Nuova automazione vuota → aggiungi l\'azione «Testo»','Scrivi <code>ATLAS|</code> poi inserisci la variabile <b>Input comando rapido → Importo</b>, poi <code>|</code>, la variabile <b>Esercente</b>, poi <code>|</code> e la variabile <b>Carta</b>. Risultato: <code>ATLAS|Importo|Esercente|Carta</code>')}
    ${step(3,'Aggiungi «Ottieni appunti», poi «Se»','Condizione: <b>Appunti</b> contiene <code>ATLAS|</code>. Dentro "Se": azione <b>Testo</b> con Appunti, a capo, e il Testo del passo 2. In "Altrimenti": il Testo del passo 2. Così più pagamenti si accumulano.')}
    ${step(4,'Aggiungi «Copia negli appunti»','Usa il risultato di "Se".')}
    ${step(5,'Facoltativo: «Mostra notifica»','Es. "Spesa di [Importo] da registrare in Atlas".')}</ol>
-   <p class="note">Versione semplice: salta il passo 3 e copia direttamente il Testo del passo 2 (tiene solo l'ultimo pagamento).</p></div></details>
-  <details class="panel fold" data-fold="asiri"><summary><h2>Siri: «Ehi Siri, spesa Atlas»</h2></summary><div class="fb"><ol class="steps big">
+   <p class="note">Versione semplice: salta il passo 3 e copia direttamente il Testo del passo 2 (tiene solo l'ultimo pagamento).</p>`,false)}
+  ${fold('asiri','«Ehi Siri, spesa Atlas» <small>4 passi</small>',`<ol class="steps big">
    ${step(1,'Comandi rapidi → + → rinomina in «Spesa Atlas»','Il nome è la frase da dire a Siri.')}
    ${step(2,'Azione «Detta testo»','Lingua italiano.')}
    ${step(3,'Azione «Testo»','<code>ATLAS|SAY|</code> seguito dalla variabile <b>Testo dettato</b>.')}
    ${step(4,'«Copia negli appunti» e «Mostra notifica»','Poi apri Atlas e tocca Incolla: capisce spese («pizza 18 carta»), impegni («dentista domani alle 15») e attività.')}</ol>
-   <p class="note">Limite di iOS: un Comando rapido non può aprire direttamente una web app installata sulla Home (aprirebbe Safari, dove non hai effettuato l'accesso). Per questo passiamo dagli appunti.</p></div></details>
-  <section class="panel"><h2>Prova adesso</h2><p style="margin:0 0 10px;font-size:15px">Copia questa riga e tocca Incolla nella Home:</p><div class="secret">ATLAS|12,50|Bar Centrale|Carta</div></section>`},
-xprom(){return backNav('Altro','Promemoria e calendario')+`<section class="panel"><h2>Promemoria sul telefono</h2>
-   <p style="margin:0 0 12px;font-size:15px">L'app non può inviarti notifiche da sola senza un server. Il modo affidabile e privato è il <b>calendario del telefono</b>: scarichi un evento che si ripete ogni giorno e la notifica arriva anche ad app chiusa.</p>
-   <div class="prow"><label class="field">Promemoria serale<input id="t-sera" type="time" value="21:30"></label><button class="btn pri" data-act="icsday" data-v="sera">Aggiungi al calendario</button></div>
-   <div class="prow"><label class="field">Briefing del mattino<input id="t-mattina" type="time" value="08:00"></label><button class="btn pri" data-act="icsday" data-v="mattina">Aggiungi al calendario</button></div>
-   <p class="note">Apri il file scaricato e scegli "Aggiungi tutto". La notifica porta il link all'app. Se hai già il promemoria nell'app Promemoria, non serve quello serale.</p></section>
-  <section class="panel"><h2>Scadenze <small>${(S.settings.deadlines||[]).length}</small></h2>${deadlinesBody()}</section>`},
+   <p class="note">Limite di iOS: un Comando rapido non può aprire direttamente una web app installata sulla Home (aprirebbe Safari, dove non hai effettuato l'accesso). Per questo passiamo dagli appunti.</p>`,false)}
+  <section class="panel"><h2>Prova adesso</h2><p class="note" style="margin:0 0 10px">Copia la riga di prova e incollala: si apre una spesa già compilata. Poi chiudila senza registrare.</p><div class="secret">${CLIP_TEST}</div>
+   <div class="btns" style="margin-top:10px"><button class="btn" data-act="cliptest">Copia</button><button class="btn pri" data-act="clip">Incolla</button></div></section>`},
+xprom(){const row=(k,l,d)=>`<div class="prow one"><label class="field">${l}<input id="t-${k}" type="time" value="${esc(ls.get('ics.'+k)||d)}"></label><button class="btn pri" data-act="icsday" data-v="${k}" aria-label="Aggiungi al calendario: ${l}">Aggiungi</button></div>`,n=(S.settings.deadlines||[]).length,pn=calPending().length;
+  return backNav('Altro','Promemoria')+pushPanel()+`<section class="panel"><h2>Ogni giorno</h2>
+   <p class="note" style="margin:0 0 12px">Un evento quotidiano nel <b>calendario dell'iPhone</b>, che ti avvisa anche ad app chiusa.</p>
+   ${row('sera','Registrare le spese','21:30')}${pushKeys()?.sub&&pushPref().am?'':row('mattina','Leggere il briefing','08:00')}
+   <p class="note" style="margin-bottom:0">Apri il file scaricato e conferma l'aggiunta. Per cambiare orario, elimina prima il vecchio evento dal calendario.</p></section>
+  <section class="panel menu"><h2>Con una data</h2><button class="tx" data-go="agenda" data-sec="agics"><span class="ic">${ico('cal')}</span><span><span class="t1">Calendario dell'iPhone</span><span class="t2">${pn?pn+' da aggiungere':'in pari'}</span></span><span class="am" aria-hidden="true">›</span></button>
+   <button class="tx" data-go="piano" data-sec="pscad2"><span class="ic">${ico('list')}</span><span><span class="t1">Scadenze</span><span class="t2">${n?plur(n,'1 in Finanze, Piano',n+' in Finanze, Piano'):'Bollo, tasse, rinnovi'}</span></span><span class="am" aria-hidden="true">›</span></button></section>`},
 
-xdati(){const last=ls.get('lastExport');return backNav('Altro','Dati')+`<section class="panel"><h2>Copia dei dati</h2><div class="btns"><button class="btn" data-act="export">Esporta CSV</button><label class="btn" style="display:inline-flex;align-items:center">Importa CSV<input type="file" id="imp" accept=".csv,text/csv" hidden></label></div>
-   <p class="note">${last?'Ultima esportazione: '+esc(dLabel(last).toLowerCase())+'.':'Non hai ancora esportato.'} Il file si apre con Excel o Numbers. L'import accetta i CSV di questa app.</p>
-   <p class="note"><b>Attenzione:</b> il CSV non è cifrato. Se lo esporti, tienilo in un posto sicuro e cancellalo quando non serve.</p></section>
-   <section class="panel"><h2>Backup cifrato</h2><p style="margin:0 0 12px;font-size:15px">Una copia completa e <b>illeggibile senza la tua frase</b>: ti protegge se il server perde o cancella i dati. Salvala su iCloud Drive o su un disco.</p>
-   <div class="btns"><button class="btn pri" data-act="bkexp">Scarica backup cifrato</button><label class="btn" style="display:inline-flex;align-items:center">Ripristina<input type="file" id="bkimp" accept=".atlas,application/json" hidden></label></div>
-   <p class="note">${ls.get('lastBackup')?'Ultimo backup: '+esc(dLabel(ls.get('lastBackup')).toLowerCase())+'.':'Nessun backup ancora.'} Il ripristino aggiunge e riporta i dati del file, senza cancellare quelli più recenti.</p>
-   <p class="note">Sul telefono resta una copia locale <b>cifrata</b> per usare l'app senza connessione.</p></section>`},
+xdati(){const last=ls.get('lastExport'),lb=ls.get('lastBackup');return backNav('Altro','Backup e dati')+`<section class="panel"><h2>Backup cifrato <small>${lb?esc(shortDate(lb)):'mai fatto'}</small></h2><p style="margin:0 0 12px;font-size:15px">Una copia completa e <b>illeggibile senza la tua frase</b>. Salvala su iCloud Drive o su un disco, una volta al mese.</p>
+   <div class="btns"><button class="btn pri" data-act="bkexp">Scarica backup</button><label class="btn" style="display:inline-flex;align-items:center">Ripristina<input type="file" id="bkimp" accept=".atlas,application/json" hidden></label></div>
+   <p class="note" style="margin-bottom:0">Il ripristino aggiunge i dati mancanti, senza cancellare né sostituire quelli presenti.</p></section>
+   <section class="panel"><h2>Movimenti in CSV <small>${last?esc(shortDate(last)):''}</small></h2><div class="btns"><button class="btn" data-act="export">Esporta CSV</button><label class="btn" style="display:inline-flex;align-items:center">Importa CSV<input type="file" id="imp" accept=".csv,text/csv" hidden></label></div>
+   <p class="note" style="margin-bottom:0">Per Excel o Numbers. <b>Il CSV non è cifrato</b>: cancellalo quando non serve. L'importazione accetta solo i CSV di Atlas.</p></section>`},
 
-xsic(){const c=S.settings.secChecks||{},last=ls.get('lastExport'),expOk=!!last&&last>=addDays(todayStr(),-35);
-  const items=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva (verificata)'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']];
-  return backNav('Altro','Sicurezza')+`<section class="panel"><h2>Accesso</h2><p style="margin:0 0 10px;font-size:15px">Accesso: <b>${esc(S.email||'')}</b> con codice dal telefono.</p>
+/* ---------- Sicurezza: le stesse funzioni di prima, ordinate per uso; frase e codice di recupero sempre in vista ---------- */
+xsic(){const C=secState(),logs=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.at)).slice(0,20),bio=bioGet(),when=x=>new Date(x.at).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  return backNav('Altro','Sicurezza')+`<section class="panel"><h2>Sblocco</h2>
+   <div class="biobox"><p style="margin:0 0 8px;font-size:15px"><b>Face ID</b> · ${bio?'attivo, impostato '+esc(shortDate(bio.at)):'non attivo'}</p>
+   <div class="btns">${bio?'<button class="btn" data-act="biooff">Disattiva Face ID</button>':'<button class="btn" data-act="form" data-k="bio">Attiva Face ID</button>'}<button class="btn" data-act="locknow">Blocca ora</button></div>
+   <p class="note" style="margin:8px 0 0">Sblocca la chiave della frase senza inviarla. Ogni 14 giorni la frase ti viene chiesta comunque.</p></div>
+   <p class="note" style="margin:14px 0 6px">Chiedi lo sblocco quando torni dopo:</p><div class="chips">${[[0,'Subito'],[1,'1 min'],[5,'5 min'],[15,'15 min']].map(([m,l])=>`<button class="chip ${lockMin()===m?'on':''}" data-act="lockmin" data-v="${m}">${l}</button>`).join('')}</div></section>
+  <section class="panel"><h2>Frase e codice di recupero</h2><p class="note" style="margin:0 0 10px">I dati sono cifrati sul telefono con la tua frase: sul server c'è solo testo illeggibile. Senza frase né codice nessuno può recuperarli.</p>
+   <div class="btns"><button class="btn" data-act="form" data-k="vpass">Cambia frase</button><button class="btn" data-act="form" data-k="vcode">Nuovo codice di recupero</button></div></section>
+  <section class="panel"><h2>Accesso</h2><p style="margin:0 0 10px;font-size:15px;overflow-wrap:anywhere"><b>${esc(S.email||'')}</b>, con password e codice dal telefono.</p>
    <div class="btns"><button class="btn" data-act="factors">Dispositivi 2FA</button><button class="btn del" data-act="logout">Esci</button><button class="btn del" data-act="logoutall">Esci da tutti i dispositivi</button></div>
-   <p class="note" style="margin:14px 0 6px">Blocco automatico dopo inattività (su questo dispositivo):</p><div class="chips">${[["1","1 ora"],["8","8 ore"],["24","24 ore"],["168","7 giorni"]].map(([h,l])=>`<button class="chip ${lockH()===Number(h)?'on':''}" data-act="lockset" data-v="${h}">${l}</button>`).join('')}</div><p class="note" style="margin:8px 0 0">Dopo questo tempo serve di nuovo email, password e codice.</p></section>
-  <section class="panel"><h2>Cifratura end-to-end <span class="tag good">attiva</span></h2>
-   <p style="margin:0 0 10px;font-size:15px">I dati sono cifrati sul telefono (AES-256) con la tua frase segreta: sul server c'è solo testo illeggibile.</p>
-   <p class="note" style="margin:0 0 6px">Richiedi la frase quando torni nell'app dopo:</p><div class="chips">${[[0,'Subito'],[1,'1 minuto'],[5,'5 minuti'],[15,'15 minuti']].map(([m,l])=>`<button class="chip ${lockMin()===m?'on':''}" data-act="lockmin" data-v="${m}">${l}</button>`).join('')}</div>
-   <div class="btns" style="margin-top:12px"><button class="btn" data-act="form" data-k="vpass">Cambia frase</button><button class="btn" data-act="form" data-k="vcode">Nuovo codice di recupero</button><button class="btn" data-act="locknow">Blocca ora</button></div>
-   <div class="biobox"><p style="margin:14px 0 8px;font-size:15px"><b>Face ID</b> · ${bioGet()?'attivo su questo dispositivo dal '+esc(dLabel(bioGet().at).toLowerCase()):'non attivo'}</p>
-   ${bioGet()?'<button class="btn" data-act="biooff">Disattiva Face ID</button>':'<button class="btn" data-act="form" data-k="bio">Attiva Face ID</button>'}
-   <p class="note" style="margin:8px 0 0">Face ID sblocca la stessa chiave della frase, senza mai inviarla. Ogni 14 giorni la frase ti viene chiesta comunque, così non la dimentichi.</p></div></section>
-  <details class="panel fold" data-fold="seclog"${ls.get('fold.seclog')==='1'?' open':''}><summary><h2>Registro accessi</h2></summary><div class="fb">${(()=>{const l=itemsOf('log').sort((a,b)=>b.at.localeCompare(a.at)).slice(0,20);
-    return l.length?l.map(x=>`<div class="logrow"><b>${esc(LOGL[x.t]||x.t)}</b><span>${esc(x.d||'')}${x.dev?' · '+esc(x.dev):''}</span><time>${esc(new Date(x.at).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}</time></div>`).join('')+'<p class="note">Se vedi uno sblocco che non riconosci: cambia subito password e frase.</p>':'<p class="empty-s">Nessun evento ancora.</p>'})()}</div></details>
-  <section class="panel"><h2>Controlli di sicurezza <small>${items.filter(([k])=>c[k]).length+(expOk?1:0)}/${items.length+1}</small></h2>
-   ${items.map(([k,l])=>`<label class="check"><input type="checkbox" data-sec="${k}" ${c[k]?'checked':''}>${l}</label>`).join('')}
-   <label class="check"><input type="checkbox" disabled ${expOk?'checked':''}>Esportazione CSV negli ultimi 35 giorni${expOk?'':' <button class="btn sm" data-act="export" style="margin-left:6px">Esporta ora</button>'}</label></section>
-  <details class="panel fold"><summary><h2>Se perdi l'accesso</h2></summary><ol class="steps">
+   <p class="note" style="margin:14px 0 6px">Esci da solo dopo inattività, su questo dispositivo:</p><div class="chips">${[["1","1 ora"],["8","8 ore"],["24","24 ore"],["168","7 giorni"]].map(([h,l])=>`<button class="chip ${lockH()===Number(h)?'on':''}" data-act="lockset" data-v="${h}">${l}</button>`).join('')}</div></section>
+  ${fold('secperso','Se perdi l\'accesso',`<ol class="steps">
+   <li><b>Frase dimenticata</b>: nella schermata di sblocco scegli il codice di recupero e imposta una frase nuova.</li>
    <li><b>Password dimenticata</b>: nella schermata di accesso usa "Password dimenticata?". Dopo il link servirà comunque il codice 2FA.</li>
    <li><b>Telefono perso</b>: usa il secondo dispositivo 2FA, poi da Altro → Sicurezza → Dispositivi 2FA rimuovi quello perso.</li>
    <li><b>Nessun dispositivo 2FA</b>: accedi al pannello di Supabase (protetto dalla sua verifica in due passaggi), progetto budget-personale → Authentication → Users → il tuo utente, ed elimina il fattore MFA. Al successivo accesso l'app ti farà configurare un nuovo dispositivo. [La voce esatta del menu può cambiare con gli aggiornamenti di Supabase]</li>
    <li><b>Account Supabase inaccessibile</b>: recupera prima l'account Supabase con il suo processo di recupero; senza quello nessuno, nemmeno tu, può leggere i dati.</li>
-   <li>In ogni caso, dopo il ripristino cambia la password ed esporta un CSV.</li></ol></details>`}
+   <li>In ogni caso, dopo il ripristino cambia la password e scarica un nuovo backup cifrato.</li></ol>`,false)}
+  ${fold('seccheck',`Controlli di sicurezza <small>${C.ok} su ${C.all.length}</small>`,[...C.all].sort((a,b)=>a.on-b.on).map(x=>x.auto?`<label class="check"><input type="checkbox" disabled ${x.on?'checked':''}>${x.t}</label>${x.on?'':'<button class="btn sm" data-act="bkexp" style="margin:0 0 8px 34px">Scarica backup</button>'}`:`<label class="check"><input type="checkbox" data-sec="${x.k}" ${x.on?'checked':''}>${x.t}</label>`).join(''),false)}
+  ${fold('seclog',`Registro accessi <small>${logs.length?esc(when(logs[0])):'vuoto'}</small>`,logs.length?logs.map(x=>`<div class="logrow"><b>${esc(LOGL[x.t]||x.t)}</b><span>${esc(x.d||'')}${x.dev?' · '+esc(x.dev):''}</span><time>${esc(when(x))}</time></div>`).join('')+'<p class="note">Se vedi uno sblocco che non riconosci: cambia subito password e frase.</p>':'<p class="empty-s">Nessun evento ancora.</p>',false)}`}
 };
-
+const CLIP_TEST='ATLAS|12,50|Bar Centrale|Carta';
+/* controlli di sicurezza: quelli segnati a mano più il backup cifrato, che Atlas verifica da solo */
+function secState(){const c=S.settings.secChecks||{},lb=ls.get('lastBackup');
+  const all=[['gh2fa','Verifica in due passaggi attiva sull\'account GitHub'],['sb2fa','Verifica in due passaggi attiva sull\'account Supabase'],['signup','Supabase → Authentication → Sign In / Providers: "Allow new users to sign up" disattivato'],['pw12','Supabase → lunghezza minima password impostata a 12 caratteri'],['branch','GitHub: protezione del ramo main attiva'],['factor2','Secondo dispositivo 2FA aggiunto nell\'app'],['vpaper','Frase segreta e codice di recupero scritti su carta'],['sqlclean','Supabase: eseguito lo script 02-cleanup.sql (vecchie tabelle eliminate)']].map(([k,t])=>({k,t,on:!!c[k]}));
+  all.push({k:'backup',auto:true,t:'Backup cifrato negli ultimi 35 giorni',on:!!lb&&lb>=addDays(todayStr(),-35)});return {all,ok:all.filter(x=>x.on).length}}
 /* ---------- Movimenti (V13): una lista unica con filtri ----------
    Ogni segnalazione di Atlas apre questa scheda già filtrata con openMov({...}); il filtro resta visibile con «Togli».
-   In cima, solo senza filtri: Da controllare, tetti, confronto col mese scorso, uscite in arrivo. */
+   In cima, solo senza filtri: Da controllare. Tetti, confronti e uscite in arrivo stanno in Piano, Consulente e Riepilogo. */
 const MF0=()=>({per:'month',from:null,to:null,cat:null,acc:null,type:'all',q:'',avoid:false,review:false,label:''});
 const MPER=[['month','Mese'],['d7','7 giorni'],['d30','30 giorni'],['d90','90 giorni'],['year','Anno']];
 const MTYPE=[['all','Tutto'],['exp','Uscite'],['inc','Entrate'],['giro','Giroconti'],['730','730']];
 const mf=()=>S.mf||(S.mf=MF0());
 /* attributi di collegamento: x.mov apre Movimenti filtrati, x.go una scheda */
-const lnkA=x=>x&&x.mov?` data-act="movlink" data-v="${esc(JSON.stringify(x.mov))}" role="link" tabindex="0"`:x&&x.go?` data-go="${x.go}" role="link" tabindex="0"`:'';
+const lnkA=x=>x&&x.mov?` data-act="movlink" data-v="${esc(JSON.stringify(x.mov))}" role="link" tabindex="0"`:x&&x.go?` data-go="${x.go}"${x.sec?` data-sec="${x.sec}"`:''} role="link" tabindex="0"`:'';
 function openMov(f){const k=['per','from','to','cat','acc','type','q','avoid','review','label'],o=MF0();for(const x of k)if(f&&f[x]!==undefined)o[x]=f[x];
   if(f&&f.ym){S.ym=f.ym;o.per='month'}else if(o.per==='month')S.ym=curYm();S.mf=o;S.mday=null;S.mpick=null;S.mvcat=null;if(S.view==='movimenti'){draw();window.scrollTo(0,0)}else go('movimenti')}
 function mRange(){const f=mf(),t=todayStr();
@@ -1601,21 +2031,21 @@ function mList(){const f=mf(),[a,b]=mRange(),q=f.q.trim().toLowerCase(),dset=new
 /* da controllare (ultimi 60 giorni): in «Altro», possibili doppioni, importi insoliti, conto inesistente. Spariscono quando li verifichi. */
 function reviewMap(){const t0=addDays(todayStr(),-59),L=[...S.tx.values()].filter(t=>t.date>=t0&&!t.chk&&!isGiro(t)),M=new Map(),why=(t,w)=>{if(!M.has(t.id))M.set(t.id,w)};
   for(const t of L)if(!accById(t.acc))why(t,'conto inesistente');
-  for(const t of L)if(t.type==='exp'&&t.cat==='altro')why(t,'in «Altro»: scegli la categoria');
+  for(const t of L)if(t.type==='exp'&&t.cat==='altro')why(t,'«Altro»: categoria?');
   for(const x of L)for(const y of L)if(x.id<y.id&&x.acc===y.acc&&x.type===y.type&&x.amount===y.amount&&Math.abs((Date.parse(x.date)-Date.parse(y.date))/864e5)<=3){why(x,'possibile doppione');why(y,'possibile doppione')}
   const by={},h0=addDays(todayStr(),-179);for(const t of S.tx.values())if(t.type==='exp'&&!isGiro(t)&&t.date>=h0)(by[t.cat]=by[t.cat]||[]).push(t.amount);
   for(const t of L){if(t.type!=='exp')continue;const v=(by[t.cat]||[]).slice().sort((a,b)=>a-b);if(v.length<6)continue;const med=v[Math.floor(v.length/2)];if(t.amount>=Math.max(2000,med*3))why(t,'importo insolito per '+catById(t.cat).name)}
   return M}
 
 function mvRow(t,why,ctx){const c=catById(t.cat),inc=t.type==='inc',G=isGiro(t),key=(ctx||'l')+':'+t.id,op=S.mvcat===key;
-  const sub=G?(()=>{const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');return o&&i?esc(accName(o.acc))+' → '+esc(accName(i.acc)):esc(accName(t.acc))})():esc(c.name)+' · '+esc(accName(t.acc));
+  const sub=G?(()=>{const p=giroPair(t),o=p.find(x=>x.type==='exp'),i=p.find(x=>x.type==='inc');return o&&i?esc(accName(o.acc))+' → '+esc(accName(i.acc)):esc(accName(t.acc))})():(why?'':esc(c.name)+' · ')+esc(accName(t.acc));
   return `<div class="mvr${t.chk?' ok':''}${op?' open':''}"><button class="mvc" ${G?'disabled':`data-act="mvcat" data-v="${esc(key)}" aria-expanded="${op}"`} aria-label="${G?'Giroconto':'Categoria '+esc(c.name)+': tocca per cambiarla'}" style="background:${c.color}">${G?'⇄':initials(c.name)}</button>
    <button class="mvm" data-act="edit" data-id="${esc(t.id)}"><span class="t1">${esc(t.note||(G?'Giroconto':c.name))}${t.rec?' <i class="tag">auto</i>':''}</span><span class="t2">${why?`<em class="why">${esc(why)}</em> · `:''}${sub}</span><span class="am num ${inc&&!G?'inc':''}">${G?'⇄ ':inc?'+':'−'}${eur(t.amount)}</span></button>
    <button class="mvk" data-act="mvchk" data-v="${esc(t.id)}" aria-pressed="${!!t.chk}" aria-label="${t.chk?'Verificato con la banca il '+esc(shortDate(t.chk))+': tocca per togliere':'Segna come verificato con la banca'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
    ${op?`<div class="mvpick chips">${S.settings.cats.filter(x=>x.type===t.type&&x.id!==GIRO).map(x=>`<button class="chip ${x.id===t.cat?'on':''}" data-act="mvsetcat" data-v="${esc(t.id)}|${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</button>`).join('')}</div>`:''}`}
 
 function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catById(f.cat),a=f.acc&&accById(f.acc);
-  const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?mLabel(S.ym):MPER.find(x=>x[0]===f.per)[1];
+  const perL=f.per==='custom'?(f.from===f.to?dLabel(f.from):shortDate(f.from)+' – '+shortDate(f.to)):f.per==='month'?'Periodo':MPER.find(x=>x[0]===f.per)[1];
   const chip=(k,l,on)=>`<button class="chip ${on?'on':''} ${p===k?'open':''}" data-act="mpick" data-v="${k}" aria-expanded="${p===k}">${esc(l)} ▾</button>`;
   let pick='';
   if(p==='per')pick=MPER.map(([k,l])=>`<button class="chip ${f.per===k?'on':''}" data-act="mset" data-v="per|${k}">${l}</button>`).join('')+`<div class="mrange"><label class="field">Dal<input type="date" id="mfrom" value="${esc(f.per==='custom'?f.from:mRange()[0])}" max="${todayStr()}"></label><label class="field">Al<input type="date" id="mto" value="${esc(f.per==='custom'?f.to:[mRange()[1],todayStr()].sort()[0])}" max="${todayStr()}"></label></div>`;
@@ -1627,23 +2057,13 @@ function mFilterBar(){const f=mf(),p=S.mpick,A=S.settings.accounts,c=f.cat&&catB
    ${p&&p!=='q'?`<div class="chips mpicker">${pick}</div>`:''}
    ${p==='q'||f.q?`<div class="search"><input id="q" type="search" placeholder="Cerca negozio, nota, importo" value="${esc(f.q)}" autocomplete="off" aria-label="Cerca nei movimenti"></div>`:''}`}
 
-function mTopHtml(){if(mFiltered())return '';const cur=S.ym===curYm(),R=reviewMap(),rl=[...R.keys()].map(id=>S.tx.get(id)).filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date));let h='';
-  h+=rl.length?`<section class="panel mtop warn"><h2>Da controllare <span class="cnt">${rl.length}</span></h2><p class="note" style="margin:0 0 6px">Sistema la categoria o tocca ✓ quando l'hai verificato con la banca: sparisce da qui.</p>${rl.slice(0,3).map(t=>mvRow(t,R.get(t.id),'top')).join('')}${rl.length>3?`<button class="lnk" data-act="mset" data-v="review|1">Vedi tutti (${rl.length})</button>`:''}</section>`
-    :`<section class="panel mtop okk"><p class="note" style="margin:0">✓ Niente da controllare negli ultimi 60 giorni.</p></section>`;
-  if(cur){const st=stats(S.ym),day=Number(todayStr().slice(8));
-    const tet=budCats().filter(c=>c.budget&&(st.byCat[c.id]||0)>=c.budget*.8).map(c=>({c,sp:st.byCat[c.id]||0})).sort((a,b)=>b.sp/b.c.budget-a.sp/a.c.budget);
-    if(tet.length)h+=`<details class="panel mtop fold" open><summary><h2>Tetti al limite <span class="cnt">${tet.length}</span></h2></summary><div class="fb">${tet.map(({c,sp})=>`<button class="mbud" data-act="mset" data-v="cat|${c.id}"><span class="nm"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><span class="num">${eur0(sp)} / ${eur0(c.budget)}</span><span class="bar"><span class="${barCls(sp,c.budget)}" style="width:${Math.min(100,sp/c.budget*100).toFixed(1)}%"></span></span></button>`).join('')}</div></details>`;
-    const pv=addM(S.ym,-1),pd=Math.min(day,dim(pv)),lim=pv+'-'+pad(pd),prev={};let pt=0,ct=st.exp;
-    for(const t of S.byM[pv]||[])if(t.type==='exp'&&!isGiro(t)&&t.date<=lim){prev[t.cat]=(prev[t.cat]||0)+t.amount;pt+=t.amount}
-    if(pt){const ks=new Set([...Object.keys(prev),...Object.keys(st.byCat)]),dl=[...ks].map(k=>({c:catById(k),d:(st.byCat[k]||0)-(prev[k]||0)})).filter(x=>Math.abs(x.d)>=500).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,4),dd=ct-pt;
-      h+=`<details class="panel mtop fold"><summary><h2>Rispetto a ${MONTHS[Number(pv.slice(5))-1].toLowerCase()} <span class="num ${dd>0?'neg':'pos'}">${dd>0?'+':'−'}${eur0(Math.abs(dd))}</span></h2></summary><div class="fb"><p class="note" style="margin:0 0 6px">Uscite fino al giorno ${day}: ${eur0(ct)} contro ${eur0(pt)} nello stesso periodo del mese scorso.</p>${dl.map(x=>`<button class="mcmp" data-act="mset" data-v="cat|${x.c.id}"><span class="nm"><span class="dot" style="background:${x.c.color}"></span>${esc(x.c.name)}</span><b class="num ${x.d>0?'neg':'pos'}">${x.d>0?'+':'−'}${eur0(Math.abs(x.d))}</b></button>`).join('')}</div></details>`}}
-  const up=mUpcoming(10);if(up.length)h+=`<details class="panel mtop fold"><summary><h2>In arrivo · 10 giorni <span class="num">−${eur0(up.reduce((s,x)=>s+x.amount,0))}</span></h2></summary><div class="fb">${up.map(x=>`<button class="mcmp"${lnkA(x)}><span class="nm"><span class="dd">${esc(shortDate(x.d))}</span>${esc(x.t)}</span><b class="num">−${eur(x.amount)}</b></button>`).join('')}</div></details>`;
-  return h}
+function mTopHtml(){if(mFiltered())return '';const R=reviewMap(),rl=[...R.keys()].map(id=>S.tx.get(id)).filter(Boolean).sort((x,y)=>y.date.localeCompare(x.date));
+  return rl.length?`<section class="panel mtop warn"><h2>Da controllare <span class="cnt">${rl.length}</span></h2><p class="note" style="margin:0 0 6px">Scegli la categoria, oppure tocca ✓ se combacia con la banca.</p>${rl.slice(0,2).map(t=>mvRow(t,R.get(t.id),'top')).join('')}${rl.length>2?`<button class="lnk" data-act="mset" data-v="review|1">Vedi tutti (${rl.length})</button>`:''}</section>`:''}
 /* uscite previste: ricorrenti non ancora registrate, bollette aperte, scadenze con importo */
 function mUpcoming(days){const t=todayStr(),end=addDays(t,days),out=[];
   for(const r of S.settings.recurring||[]){if(r.type==='inc')continue;for(const ym of [curYm(),addM(curYm(),1)]){if((r.start||'0000-00')>ym)continue;const d=ym+'-'+pad(Math.min(r.day,dim(ym)));if(d<t||d>end)continue;if((S.byM[ym]||[]).some(x=>x.rec===r.id))continue;out.push({d,t:r.desc,amount:r.amount,go:'xric'})}}
   for(const b of itemsOf('bill'))if(!b.paid&&b.due<=end)out.push({d:b.due,t:'Bolletta '+billName(b),amount:b.amount,go:'cute'});
-  for(const x of S.settings.deadlines||[])if(x.amount&&x.date<=end&&x.date>=addDays(t,-30))out.push({d:x.date,t:x.name,amount:x.amount,go:x.area==='casa'?'casa':'piano'});
+  for(const x of S.settings.deadlines||[])if(x.amount&&x.date<=end)out.push({d:x.date,t:x.name,amount:x.amount,...(x.area==='casa'?{go:'casa'}:{go:'piano',sec:'pscad2'})});
   return out.sort((a,b)=>a.d.localeCompare(b.d))}
 
 function mListHtml(){const l=mList();if(!l.length)return `<p class="empty">${mFiltered()?'Nessun movimento con questi filtri.':'Nessun movimento in '+mLabel(S.ym).toLowerCase()+'.'}</p>`;
@@ -1658,7 +2078,7 @@ function movView(){const f=mf(),l=mList(),inc=l.filter(t=>t.type==='inc'&&!isGir
    +(fil?`<div class="mfon"><span>${parts.length?'<b>'+esc(parts.join(' · '))+'</b> · ':''}${l.length} ${plur(l.length,'movimento','movimenti')}</span><button class="btn sm" data-act="mclear">Togli filtri</button></div>`:'')
    +`<section class="msum"><div><span>Uscite</span><b class="num">${eur0(exp)}</b></div><div><span>Entrate</span><b class="num">${eur0(inc)}</b></div><div><span>Saldo</span><b class="num ${inc-exp>=0?'pos':''}">${eurS(Math.round((inc-exp)/100)*100).replace(',00','')}</b></div></section>`
    +mTopHtml()
-   +(!fil&&f.per==='month'?`<details class="panel fold mcal"><summary><h2>Calendario del mese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')
+   +(!fil&&f.per==='month'?`<details class="panel fold mcal"${S.mday?' open':''}><summary><h2>Calendario delle spese</h2></summary><div class="fb">${calendarHtml(stats(S.ym))}</div></details>`:'')
    +`<div id="list">${mListHtml()}</div>`}
 V.movimenti=movView;
 
@@ -1700,22 +2120,24 @@ function verifyAcc(a){const P=pendOf(a),t=todayStr(),mine=[...S.tx.values()].fil
   return {late,sameDay,pend,future,dup,recDup,rec,cards,giro,sum,log:(a.log||[]).slice().reverse()}}
 function verRows(l){return l.slice(0,30).map(x=>txRow(x,true)).join('')+(l.length>30?`<p class="note">… e altri ${l.length-30}</p>`:'')}
 function verSec(title,why,l,tot){if(!l.length)return '';return `<section class="panel"><h2>${title} <span class="num" style="font-size:14px">${tot!==undefined?eurS(tot):l.length}</span></h2><p class="note" style="margin:0 0 8px">${why}</p>${verRows(l)}</section>`}
+const verFold=(k,title,why,l,tot)=>l.length?fold(k,`${title} <small class="num">${eurS(tot)}</small>`,`<p class="note" style="margin:0 0 8px">${why}</p>${verRows(l)}`,false):'';
 function verHtml(){const A=S.settings.accounts,a=accById(S.verAcc)||A.find(x=>kindOf(x)==='conto')||A[0];if(!a)return backNav('Conti','Verifica conto','xconti')+'<p class="empty-s">Nessun conto.</p>';
   const R=verifyAcc(a),b=balanceOf(a),flat=p=>p.flat();let n=0;const cnt=k=>{n+=k;return k};
   const pick=A.length>1?`<div class="chips" style="margin:0 0 10px">${A.map(x=>`<button class="chip ${x.id===a.id?'on':''}" data-act="accver" data-v="${x.id}">${esc(x.name)}</button>`).join('')}</div>`:'';
-  const logH=R.log.length?`<section class="panel"><h2>Scarti agli allineamenti</h2><p class="note" style="margin:0 0 8px">Ogni volta che hai corretto il saldo, di quanto hai dovuto spostarlo: <b>−</b> vuol dire che Atlas segnava più della banca, <b>+</b> meno. Uno scarto che si ripete uguale indica una voce precisa.</p>${R.log.slice(0,12).map(l=>`<div class="vkv"><span>${esc(shortDate(l.d))}</span><b class="num">${l.from===null?'primo saldo':eurS(l.to-l.from)}</b></div>`).join('')}</section>`:'';
+  const logH=R.log.length?fold('vlog',`Scarti agli allineamenti <small>${R.log.length}</small>`,`<p class="note" style="margin:0 0 8px">Ogni volta che hai corretto il saldo, di quanto hai dovuto spostarlo: <b>−</b> vuol dire che Atlas segnava più della banca, <b>+</b> meno. Uno scarto che si ripete uguale indica una voce precisa.</p>${R.log.slice(0,12).map(l=>`<div class="vkv"><span>${esc(shortDate(l.d))}</span><b class="num">${l.from===null?'primo saldo':eurS(l.to-l.from)}</b></div>`).join('')}`,false):'';
   const body=verSec('Registrati in ritardo: non contano','Hanno una data precedente all\'allineamento ma li hai inseriti dopo: Atlas li considera già compresi nel saldo della banca. Se la banca non li aveva ancora contabilizzati, il saldo di Atlas è più alto del vero di questo importo.',R.late,cnt(R.late.length)&&R.sum(R.late))
    +verSec('Inseriti prima dell\'allineamento, nello stesso giorno','Atlas li considera già compresi nel saldo che hai scritto. Se in banca erano ancora «in attesa», mancano dal saldo.',R.sameDay,cnt(R.sameDay.length)&&R.sum(R.sameDay))
    +verSec('Possibili doppioni','Stesso importo e tipo, a meno di 3 giorni di distanza. Se è la stessa spesa registrata due volte, eliminane una.',flat(R.dup),cnt(R.dup.length)&&R.sum(R.dup.map(p=>p[1])))
    +verSec('Ricorrente più movimento simile nello stesso mese','La voce automatica e un movimento a mano della stessa categoria e importo simile: spesso è la stessa uscita contata due volte (per esempio una bolletta pagata da Casa).',flat(R.recDup),cnt(R.recDup.length)&&R.sum(R.recDup.map(p=>p[0])))
    +verSec('Giroconti con un lato mancante','Il movimento opposto sull\'altro conto non c\'è più: il denaro esce da una parte e non entra dall\'altra.',R.giro,cnt(R.giro.length)&&R.sum(R.giro))
    +verSec('Con data futura','Contano già nel saldo di oggi, ma la banca li vedrà più avanti.',R.future,cnt(R.future.length)&&R.sum(R.future))
-   +verSec('Voci ricorrenti automatiche','Atlas le registra da solo con l\'importo e il giorno impostati. Se l\'importo reale cambia (bollette, rate variabili) o la banca addebita in un altro giorno, il saldo si sposta. Controllale con l\'estratto conto.',R.rec,R.sum(R.rec))
-   +verSec('Addebiti della carta di credito','Calcolati da Atlas sommando le spese della carta nel periodo. Confrontali con l\'addebito reale in banca.',R.cards,R.sum(R.cards))
-   +verSec('In attesa alla data dell\'allineamento','Movimenti che la banca non aveva ancora contabilizzato quando hai allineato: Atlas li conta lo stesso.',R.pend,R.sum(R.pend));
+   +verFold('vrec','Voci ricorrenti automatiche','Atlas le registra da solo con l\'importo e il giorno impostati. Se l\'importo reale cambia (bollette, rate variabili) o la banca addebita in un altro giorno, il saldo si sposta. Controllale con l\'estratto conto.',R.rec,R.sum(R.rec))
+   +verFold('vcc','Addebiti della carta di credito','Calcolati da Atlas sommando le spese della carta nel periodo. Confrontali con l\'addebito reale in banca.',R.cards,R.sum(R.cards))
+   +verFold('vpend','In attesa alla data dell\'allineamento','Movimenti che la banca non aveva ancora contabilizzato quando hai allineato: Atlas li conta lo stesso.',R.pend,R.sum(R.pend));
   const head=`<section class="panel"><div class="vkv"><span>Saldo in Atlas</span><b class="num">${b===null?'—':eur(b)}</b></div>${a.since?`<div class="vkv"><span>Ultimo allineamento</span><b>${esc(dLabel(a.since))}${a.sinceTs?' · '+new Date(a.sinceTs).toTimeString().slice(0,5):''}</b></div><div class="vkv"><span>Saldo scritto allora</span><b class="num">${eur(a.initial||0)}</b></div>`:''}
-    <p class="note" style="margin:8px 0 0">${n?`<b>${n} ${n===1?'punto da controllare':'punti da controllare'}</b> qui sotto. Tocca un movimento per correggerlo.`:'Nessuna anomalia trovata nei movimenti. Se lo scarto si ripete, controlla le voci ricorrenti e gli addebiti della carta qui sotto con l\'estratto conto.'}</p></section>`;
-  return backNav('Conti','Verifica: '+esc(a.name),'xconti')+pick+head+logH+body+`<section class="panel"><h2>Quando allinei il saldo</h2><p class="note" style="margin:0">Copia il <b>saldo contabile</b> dall'app della banca. Poi, nella stessa scheda, togli la spunta ai movimenti che la banca mostra ancora «in attesa» o non mostra affatto: Atlas li conterà dopo l'allineamento, quando la banca li registra.</p></section>`}
+    <p class="note" style="margin:8px 0 0">${n?`<b>${n} ${n===1?'punto da controllare':'punti da controllare'}</b> qui sotto. Tocca un movimento per correggerlo.`:'Nessuna anomalia trovata nei movimenti.'+(R.rec.length||R.cards.length?' Se lo scarto si ripete, confronta con l\'estratto conto le voci qui sotto.':'')}</p>
+    <button class="btn" style="margin-top:10px" data-act="form" data-k="acc" data-id="${esc(a.id)}">Allinea il saldo</button></section>`;
+  return backNav('Conti','Verifica: '+esc(a.name),'xconti')+pick+head+body+logH+fold('vhow','Come allineare il saldo',`<p class="note" style="margin:0">Copia il <b>saldo contabile</b> dall'app della banca. Poi, nella stessa scheda, togli la spunta ai movimenti che la banca mostra ancora «in attesa» o non mostra affatto: Atlas li conterà dopo l'allineamento, quando la banca li registra.</p>`,false)}
 V.xver=verHtml;
 /* nel modulo del conto: gli ultimi movimenti, per dire quali la banca non ha ancora registrato */
 function accPendHtml(a){if(!a||!a.id)return '';const lim=addDays(todayStr(),-7),l=[...S.tx.values()].filter(x=>x.acc===a.id&&x.date>=lim&&x.date<=todayStr()).sort((x,y)=>y.date.localeCompare(x.date)||(y.ts||0)-(x.ts||0)).slice(0,20);
@@ -1723,7 +2145,6 @@ function accPendHtml(a){if(!a||!a.id)return '';const lim=addDays(todayStr(),-7),
   return `<details class="fold pendbox"><summary>Se cambi il saldo: movimenti degli ultimi 7 giorni</summary><p class="note" style="margin:6px 0 8px">Copia il <b>saldo contabile</b> della banca e togli la spunta ai movimenti che lì sono ancora «in attesa» o non compaiono: Atlas li conterà dopo l'allineamento. <b>Spuntato = già nel saldo della banca.</b></p>
    ${l.map(x=>`<label class="check"><input type="checkbox" data-pend="${esc(x.id)}" checked><span>${esc(shortDate(x.date))} · ${esc(x.note||catById(x.cat).name)} <b class="num">${x.type==='inc'?'+':'−'}${eur(x.amount)}</b></span></label>`).join('')}</details>`}
 /* ================= opportunità ================= */
-const OPP_ST={proposta:'Da valutare',attiva:'Attiva',pausa:'In pausa',archiviata:'Archiviata'};
 const oppById=id=>(S.settings?.opps||[]).find(o=>o.id===id);
 const isOppCatHidden=c=>c.opp&&['archiviata'].includes(oppById(c.opp)?.status);
 const parseHours=x=>{x=String(x||'').trim().replace(',','.');const m=x.match(/^(\d+):(\d{1,2})$/);if(m)return Number(m[1])*60+Number(m[2]);const n=Number(x);return isFinite(n)&&n>0?Math.round(n*60):NaN};
@@ -1734,35 +2155,37 @@ function oppStats(o,fromDate){let inc=0,cost=0,min=0;
   const tax=Math.round(inc*(o.tax||0)/100),net=inc-tax-cost;return {inc,cost,tax,net,min,rate:min?Math.round(net/(min/60)):null}}
 function oppView(){const s=S.settings,ops=s.opps,rate=s.oppRate,mFrom=curYm()+'-01';
   let mNet=0,mMin=0;for(const o of ops){const x=oppStats(o,mFrom);mNet+=x.net;mMin+=x.min}const mRate=mMin?Math.round(mNet/(mMin/60)):null;
-  const groups=[['attiva','Attive'],['proposta','Da valutare'],['pausa','In pausa'],['archiviata','Archiviate']];
-  const card=o=>{const a=oppStats(o),m=oppStats(o,mFrom),late=o.status==='attiva'&&o.review&&o.review<todayStr(),done=(o.steps||[]).filter(x=>x.done).length;
+  const card=o=>{const a=oppStats(o),m=oppStats(o,mFrom),late=o.status==='attiva'&&o.review&&o.review<todayStr(),done=(o.steps||[]).filter(x=>x.done).length,used=a.inc||a.cost||a.min;
     const ok=a.rate!==null&&a.rate>=rate;
-    return `<div class="goal"><div class="gh"><span>${esc(o.name)}</span><span class="pill ${o.status==='attiva'?'ok':o.status==='proposta'?'media':'info'}" style="font-size:11.5px;padding:2px 8px;border-radius:8px">${OPP_ST[o.status]}</span></div>
+    return `<div class="goal"><div class="gh"><span>${esc(o.name)}</span><button class="btn sm" data-act="form" data-k="opp" data-id="${o.id}">Modifica</button></div>
      ${o.why?`<p>${esc(o.why)}</p>`:''}
-     <p class="num">Netto${o.tax?' dopo tasse ('+o.tax+'%)':' (tasse non stimate)'} ${eur(a.net)} · ${fmtH(a.min)} · <b style="color:${a.rate===null?'var(--muted)':ok?'var(--good)':'var(--bad)'}">${a.rate===null?'— €/ora':eur(a.rate)+'/ora'}</b></p>
-     ${o.target?`<p class="num" style="margin:0 0 4px">Questo mese ${eur(m.net)} su ${eur(o.target)} di obiettivo</p><div class="bar" style="margin-bottom:8px"><div style="width:${Math.min(100,Math.max(0,m.net/o.target*100)).toFixed(1)}%;background:var(--good)"></div></div>`:''}
-     ${o.review?`<p style="${late?'color:var(--bad);font-weight:700':''}">${late?'Da rivalutare: scadenza passata il ':'Rivaluta entro il '}${esc(dLabel(o.review).toLowerCase())}</p>`:''}
-     ${(o.steps||[]).length?`<div style="margin:6px 0 10px"><p class="note" style="margin:0 0 4px">Passi ${done}/${o.steps.length}</p>${o.steps.map(st=>`<label class="check" style="min-height:36px"><input type="checkbox" data-step="${esc(o.id)}|${esc(st.id)}" ${st.done?'checked':''}>${esc(st.t)}</label>`).join('')}</div>`:''}
+     ${used?`<p class="num"><b style="color:${a.rate===null?'var(--muted)':ok?'var(--good)':'var(--bad)'}">${a.rate===null?'ore da segnare':eur(a.rate)+' l\'ora'}</b> · netto ${eur(a.net)} in ${fmtH(a.min)}<br>${o.tax?'dopo tasse al '+o.tax+'%':'tasse non stimate'}</p>`:''}
+     ${o.target&&o.status==='attiva'?`<p class="num" style="margin:0 0 4px">Questo mese ${eur0(m.net)} su ${eur0(o.target)}</p><div class="bar" style="margin-bottom:8px"><div style="width:${Math.min(100,Math.max(0,m.net/o.target*100)).toFixed(1)}%;background:var(--good)"></div></div>`:''}
+     ${o.review&&o.status==='attiva'?`<p style="${late?'color:var(--bad);font-weight:700':''}">${late?'Da rivalutare: ':'Da rivedere: '}${esc(shortDate(o.review))}</p>`:''}
+     ${(o.steps||[]).length?`<div style="margin:6px 0 10px"><p class="note" style="margin:0 0 4px">Passi ${done} su ${o.steps.length}</p>${o.steps.map(st=>`<label class="check" style="min-height:36px"><input type="checkbox" data-step="${esc(o.id)}|${esc(st.id)}" ${st.done?'checked':''}>${esc(st.t)}</label>`).join('')}</div>`:''}
      <div class="btns">${o.status==='proposta'?`<button class="btn sm pri" data-act="oppst" data-id="${o.id}" data-v="attiva">Sì, lo facciamo</button><button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="pausa">Non ora</button><button class="btn sm del" data-act="oppst" data-id="${o.id}" data-v="archiviata">No</button>`
-       :o.status==='attiva'?`<button class="btn sm pri" data-act="form" data-k="opph" data-id="${o.id}">+ Ore</button><button class="btn sm" data-act="oppinc" data-id="${o.id}">+ Incasso</button><button class="btn sm" data-act="oppcost" data-id="${o.id}">+ Costo</button>`
-       :`<button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="attiva">Riattiva</button>`}<button class="btn sm" data-act="form" data-k="opp" data-id="${o.id}">Modifica</button></div></div>`};
-  return `<header class="top"><h1 style="text-align:left"><span class="kick">Entrate extra</span>Opportunità</h1><button class="btn sm pri" data-act="form" data-k="opp">+ Nuova</button></header>${squadHtml()}
-   <section class="kpis"><div class="kpi" style="--c:var(--good)"><span>Netto mese</span><b class="num">${eur0(mNet)}</b></div><div class="kpi" style="--c:var(--sage)"><span>Ore mese</span><b class="num">${fmtH(mMin)}</b></div><div class="kpi" style="--c:var(--clay)"><span>€ per ora</span><b class="num" style="color:${mRate===null?'var(--muted)':mRate>=rate?'var(--good)':'var(--bad)'}">${mRate===null?'—':eur0(mRate)}</b><i>obiettivo ${eur0(rate)}</i></div></section>
-   ${ops.length?groups.map(([st,l])=>{const list=ops.filter(o=>o.status===st);return list.length?`<section class="panel"><h2>${l} <small>${list.length}</small></h2>${list.map(card).join('')}</section>`:''}).join('')
-     :`<section class="panel"><h2>Come funziona</h2><p style="margin:0 0 10px;font-size:15px">Aggiungi un'idea per guadagnare: parte "da valutare". Quando decidi <b>Sì, lo facciamo</b> diventa attiva e registri ore, incassi e costi.</p><p class="note" style="margin:0">L'app calcola quanto ti rende davvero ogni ora e ti avvisa alla data di revisione se sei sotto il valore del tuo tempo.</p></section>`}
-   <section class="panel"><h2>Il valore del tuo tempo <button class="btn sm" data-act="form" data-k="opprate">Modifica</button></h2><p style="margin:0;font:600 24px Fraunces,Georgia,serif" class="num">${eur(rate)}/ora</p><p class="note">Sotto questa soglia un'opportunità ti costa più di quanto rende. Gli incassi entrano nelle tue entrate normali e nel budget.</p></section>`}
+       :o.status==='attiva'?`<button class="btn sm pri" data-act="form" data-k="opph" data-id="${o.id}">+ Ore</button><button class="btn sm" data-act="oppinc" data-id="${o.id}">+ Incasso</button><button class="btn sm" data-act="oppcost" data-id="${o.id}">+ Costo</button>${late?`<button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="pausa">Metti in pausa</button>`:''}`
+       :`<button class="btn sm" data-act="oppst" data-id="${o.id}" data-v="attiva">Riattiva</button>`}</div></div>`};
+  const by=st=>ops.filter(o=>o.status===st),sec=(t,l)=>l.length?`<section class="panel"><h2>${t} <small>${l.length}</small></h2>${l.map(card).join('')}</section>`:'',old=[...by('pausa'),...by('archiviata')],act=by('attiva');
+  const how=ops.length?'':'<section class="panel"><h2>Come funziona</h2><p style="margin:0;font-size:15px">Aggiungi un\'idea con il +: parte «da valutare». Quando decidi <b>Sì, lo facciamo</b> registri ore, incassi e costi, e Atlas calcola quanto ti rende ogni ora.</p></section>';
+  const kpis=act.length?`<section class="kpis"><div class="kpi" style="--c:var(--good)"><span>Netto mese</span><b class="num">${eur0(mNet)}</b></div><div class="kpi" style="--c:var(--sage)"><span>Ore mese</span><b class="num">${fmtH(mMin)}</b></div><div class="kpi" style="--c:var(--clay)"><span>€ per ora</span><b class="num" style="color:${mRate===null?'var(--muted)':mRate>=rate?'var(--good)':'var(--bad)'}">${mRate===null?'—':eur0(mRate)}</b></div></section>`:'';
+  const sq=squadHtml();
+  return backNav('Entrate extra','Opportunità').replace('<span style="width:44px"></span>','<button class="ib" data-act="form" data-k="opp" aria-label="Nuova opportunità">+</button>')+(agentKeys()?sq:'')+kpis+sec('Attive',act)+sec('Da valutare',by('proposta'))+how+(agentKeys()?'':sq)
+   +(old.length?fold('oppold',`In pausa e archiviate <small>${old.length}</small>`,old.map(card).join(''),false):'')
+   +`<section class="panel"><h2>Il tuo tempo vale ${eur0(rate)} l'ora <button class="btn sm" data-act="form" data-k="opprate">Modifica</button></h2><p class="note" style="margin:0">Sotto questa soglia un'opportunità costa più di quanto rende. Gli incassi entrano nelle entrate normali.</p></section>`}
 
 /* ================= V3: assistente locale ================= */
 function userName(){if(S.settings?.name)return S.settings.name;const e=(S.email||'').split('@')[0].split(/[._-]/)[0];return e?cap(e.toLowerCase()):''}
 function pastMonthHero(st,tb){const left=tb-st.budExp;return `<section class="hero"><p class="lbl">${left<0?'Sforamento del budget':'Budget non speso'}</p><p class="big num">${eur(Math.abs(left))}</p><p class="sub">Entrate ${eur0(st.inc)} · uscite ${eur0(st.exp)} · risparmio ${eur0(st.inc-st.exp)}</p></section>`}
-function foldsBelow(st){const recent=[...st.tx].filter(shown).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts).slice(0,5);
-  const rows=budCats().map(c=>({c,sp:st.byCat[c.id]||0})).filter(x=>x.c.budget).sort((a,b)=>b.sp/b.c.budget-a.sp/a.c.budget).map(({c,sp})=>`<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num">${eur(sp)} <small>/ ${eur(c.budget)}</small></div><div class="bar"><div class="${barCls(sp,c.budget)}" style="width:${Math.min(100,sp/c.budget*100).toFixed(1)}%"></div></div></div>`).join('');
-  return fold('saldi','Saldi dei conti',balancesBody(),false)+fold('dove','Dove vanno i soldi',donut(st),false)+(rows?fold('tetti','Tetti del mese',rows,false):'')
-   +fold('recenti','Ultimi movimenti',(recent.length?recent.map(t=>txRow(t)).join(''):'<p class="empty">Ancora nulla. Tocca + per registrare la prima spesa.</p>')+'<button class="btn sm" data-go="movimenti" style="margin-top:8px">Tutti i movimenti</button>',true)}
+function foldsBelow(st,cur){const B=balances();
+  return fold('saldi',`Saldi dei conti${B.list.some(x=>x.b!==null)?` <small class="num">${eur0(B.total)}</small>`:''}`,balancesBody()+'<button class="btn sm" data-go="xconti" style="margin-top:10px">Gestisci i conti</button>',false)
+   +fold('dove',`Spese del mese <small class="num">${eur0(st.exp)}</small>`,(cur?weekPanel():'')+donut(st),false)}
+/* uscite previste nei prossimi 10 giorni: ricorrenti, bollette, scadenze */
+function upcomingFold(){const up=mUpcoming(10);return up.length?fold('arrivo',`In arrivo, 10 giorni <small class="num">−${eur0(up.reduce((s,x)=>s+x.amount,0))}</small>`,up.map(x=>`<button class="mcmp"${lnkA(x)}><span class="nm"><span class="dd">${esc(shortDate(x.d))}</span>${esc(x.t)}</span><b class="num">−${eur(x.amount)}</b></button>`).join(''),false):''}
 function weekPanel(){const t=new Date(todayStr()+'T12:00:00'),dow=(t.getDay()+6)%7,mon=addDays(todayStr(),-dow),days=[];let tot=0;
   for(let i=0;i<7;i++){const d=addDays(mon,i);const v=(S.byM[d.slice(0,7)]||[]).filter(x=>x.date===d&&x.type!=='inc'&&!isGiro(x)).reduce((s,x)=>s+x.amount,0);tot+=d<=todayStr()?v:0;days.push({d,v,fut:d>todayStr(),today:d===todayStr()})}
   const mx=Math.max(1,...days.map(x=>x.v));
-  return `<section class="panel week"><h2>Questa settimana <small class="num">${eur0(tot)} spesi</small></h2><div class="wbars" role="img" aria-label="Spesa giorno per giorno della settimana">${days.map((x,i)=>`<div class="wcol ${x.today?'today':''} ${x.fut?'fut':''}"><div style="height:${x.fut?3:Math.max(3,x.v/mx*100).toFixed(1)}%"></div><span>${'LMMGVSD'[i]}</span></div>`).join('')}</div></section>`}
+  return `<section class="week"><h2>Questa settimana <small class="num">${eur0(tot)} spesi</small></h2><div class="wbars" role="img" aria-label="Spesa giorno per giorno della settimana">${days.map((x,i)=>`<div class="wcol ${x.today?'today':''} ${x.fut?'fut':''}"><div style="height:${x.fut?3:Math.max(3,x.v/mx*100).toFixed(1)}%"></div><span>${'LMMGVSD'[i]}</span></div>`).join('')}</div></section>`}
 
 /* briefing: al massimo 3 cose davvero utili oggi */
 function briefing(){const out=[],today=todayStr(),yest=addDays(today,-1),h=new Date().getHours(),zero=new Set(S.settings.zeroDays||[]);
@@ -1773,25 +2196,19 @@ function briefing(){const out=[],today=todayStr(),yest=addDays(today,-1),h=new D
   for(let i=0;i<=3;i++){const d=addDays(today,i),ym=d.slice(0,7),dd=Number(d.slice(8));
     for(const r of rec){if((r.start||'0000-00')>ym||Math.min(r.day,dim(ym))!==dd)continue;if(i===0&&(S.byM[ym]||[]).some(t=>t.rec===r.id))continue;
       const a=accById(r.acc),b=a?balanceOf(a):null,ok=b===null?null:b>=r.amount;
-      out.push({go:'xric',p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${i===0?'Oggi':i===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long'}))} addebito ${esc(r.desc)} · ${eur0(r.amount)}`,s:b===null?`Dal conto ${esc(accName(r.acc))}.`:ok?`Su ${esc(accName(r.acc))} ci sono ${eur0(b)}: copertura ok.`:`Su ${esc(accName(r.acc))} ci sono solo ${eur0(b)}: fai un giroconto.`})}}
+      out.push({c:'addeb',go:'xric',p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${i===0?'Oggi':i===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long'}))} addebito ${esc(r.desc)} · ${eur0(r.amount)}`,s:b===null?`Dal conto ${esc(accName(r.acc))}.`:ok?`Su ${esc(accName(r.acc))} ci sono ${eur0(b)}: copertura ok.`:`Su ${esc(accName(r.acc))} ci sono solo ${eur0(b)}: fai un giroconto.`})}}
   for(const a of S.settings.accounts){const c=ccInfo(a);if(!c)continue;
     if(c.closed){const n=Math.round((new Date(c.closed.debit+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n<=5){const from=a.payFrom?accById(a.payFrom):null,fb=from?balanceOf(from):null,ok=fb===null?null:fb>=c.closed.amount;
-      out.push({mov:{acc:a.id,per:'d30',label:a.name},p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${n===0?'Oggi':n===1?'Domani':'Il '+dLabel(c.closed.debit).toLowerCase()} addebito ${esc(a.name)} · ${eur0(c.closed.amount)}`,s:!from?'Collega il conto di addebito nella scheda della carta.':ok===false?`Su ${esc(from.name)} ci sono solo ${eur0(fb)}: fai un giroconto.`:`Da ${esc(from.name)}${fb!==null?': copertura ok':''}.`})}}
+      out.push({c:'addeb',mov:{acc:a.id,per:'d30',label:a.name},p:ok===false?0:3,tone:ok===false?'bad':'info',ic:'cal',t:`${n===0?'Oggi':n===1?'Domani':'Il '+dLabel(c.closed.debit).toLowerCase()} addebito ${esc(a.name)} · ${eur0(c.closed.amount)}`,s:!from?'Collega il conto di addebito nella scheda della carta.':ok===false?`Su ${esc(from.name)} ci sono solo ${eur0(fb)}: fai un giroconto.`:`Da ${esc(from.name)}${fb!==null?': copertura ok':''}.`})}}
     if(c.limit&&c.used>=c.limit*.8)out.push({mov:{acc:a.id,per:'d30',label:a.name},p:c.used>=c.limit?1:3,tone:c.used>=c.limit?'bad':'warn',ic:'alert',t:`${esc(a.name)}: plafond al ${pct(c.used,c.limit)}%`,s:`Usati ${eur0(c.used)} di ${eur0(c.limit)}.`})}
   for(const x of S.settings.deadlines||[]){const n=Math.round((new Date(x.date+'T12:00:00')-new Date(today+'T12:00:00'))/864e5);if(n>7)continue;
-    out.push({go:x.area==='casa'?'casa':'piano',p:n<0?0:n<=2?1:3,tone:n<0?'bad':'warn',ic:'cal',t:`${n<0?'Scaduta':'Scadenza'}: ${esc(x.name)}${x.amount?' · '+eur0(x.amount):''}`,s:n<0?`Era il ${dLabel(x.date).toLowerCase()}.`:n===0?'È oggi.':n===1?'È domani.':`Tra ${n} giorni (${dLabel(x.date).toLowerCase()}).`,btn:['dldone',x.id,'Fatto']})}
+    out.push({c:'scad',...(x.area==='casa'?{go:'casa'}:{go:'piano',sec:'pscad2'}),p:n<0?0:n<=2?1:3,tone:n<0?'bad':'warn',ic:'cal',t:`${n<0?'Scaduta':'Scadenza'}: ${esc(x.name)}${x.amount?' · '+eur0(x.amount):''}`,s:n<0?`Era il ${dLabel(x.date).toLowerCase()}.`:n===0?'È oggi.':n===1?'È domani.':`Tra ${n} giorni (${dLabel(x.date).toLowerCase()}).`,btn:x.amount?['dlpay',x.id,'Pagata']:['dldone',x.id,'Fatto']})}
   const st=stats(curYm());for(const c of budCats()){if(!c.budget)continue;const sp=st.byCat[c.id]||0;if(sp<c.budget*.8)continue;const D=dim(curYm()),dl=D-Number(today.slice(8))+1;
-    out.push({mov:{cat:c.id,type:'exp',label:c.name+' · questo mese'},p:sp>c.budget?1:4,tone:sp>c.budget?'bad':'warn',ic:'alert',t:`${esc(c.name)} ${sp>c.budget?'oltre il tetto':'al '+pct(sp,c.budget)+'% del tetto'}`,s:sp>c.budget?`Superato di ${eur0(sp-c.budget)}.`:`Restano ${eur0(c.budget-sp)} per ${dl} ${dl===1?'giorno':'giorni'}.`})}
-  for(const f of S.settings.funds){const x=fundStatus(f);if(x.n<=1&&x.short>0)out.push({go:'piano',p:2,tone:'warn',ic:'alert',t:`Accantonamento "${esc(f.name)}" scoperto`,s:`Alla scadenza mancano ${eur0(x.short)}.`})}
+    out.push({c:'tetti',mov:{cat:c.id,type:'exp',label:c.name+' · questo mese'},p:sp>c.budget?1:4,tone:sp>c.budget?'bad':'warn',ic:'alert',t:`${esc(c.name)} ${sp>c.budget?'oltre il tetto':'al '+pct(sp,c.budget)+'% del tetto'}`,s:sp>c.budget?`Superato di ${eur0(sp-c.budget)}.`:`Restano ${eur0(c.budget-sp)} per ${dl} ${dl===1?'giorno':'giorni'}.`})}
+  for(const f of S.settings.funds){const x=fundStatus(f);if(x.n<=1&&x.short>0)out.push({go:'piano',sec:'pfondi',p:2,tone:'warn',ic:'alert',t:`Accantonamento "${esc(f.name)}" scoperto`,s:`Alla scadenza mancano ${eur0(x.short)}.`})}
   const A=analyze().I.filter(x=>x.sev==='alta')[0];if(A)out.push({p:5,tone:'bad',ic:'alert',t:A.title,s:'Apri il Consulente per il dettaglio.',go:'consulente'});
   return out.sort((a,b)=>a.p-b.p)}
 const ICONS={check:'<path d="M20 6L9 17l-5-5"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',alert:'<circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/>'};
-function briefingHtml(){const all=briefing(),it=S.briefAll?all:all.slice(0,3);
-  return `<section class="brief"><div class="bh"><h2>Il tuo briefing</h2><span>${all.length?all.length===1?'1 cosa per oggi':all.length+' cose per oggi':'tutto in ordine'}</span></div>
-   ${all.length?it.map(x=>`<div class="bcard ${x.tone}"${lnkA(x)}><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[x.ic]}</svg></span><div class="btx"><b>${x.t}</b><span>${x.s}</span></div>${x.btn?`<div class="bbtn">${x.btn2?`<button class="btn sm" data-act="${x.btn2[0]}">${x.btn2[2]}</button>`:''}<button class="btn sm" data-act="${x.btn[0]}" data-v="${esc(x.btn[1])}">${x.btn[2]}</button></div>`:''}</div>`).join('')
-     +(all.length>3?`<button class="lnk" data-act="briefall">${S.briefAll?'Mostra meno':'Mostra tutte ('+all.length+')'}</button>`:'')
-    :'<div class="bcard ok"><span class="bic" aria-hidden="true"><svg viewBox="0 0 24 24">'+ICONS.check+'</svg></span><div class="btx"><b>Niente da segnalare</b><span>Nessuna scadenza nei prossimi giorni e tetti sotto controllo.</span></div></div>'}</section>`}
-
 /* inserimento scritto: «pizza 18 carta», «ieri benzina 40», «entrata rimborso 25 conto» */
 const KW={spesa:['spesa','supermercato','esselunga','conad','coop','lidl','carrefour','eurospin','pam','despar','md','alimentari','frutta','macelleria','panificio'],ristoranti:['pizza','pizzeria','bar','caffè','caffe','ristorante','cena','pranzo','aperitivo','sushi','colazione','kebab','gelato','birra'],trasporti:['benzina','gasolio','diesel','treno','bus','autobus','metro','taxi','uber','parcheggio','autostrada','pedaggio','carburante'],salute:['farmacia','medico','dentista','visita','analisi','ticket','ottico'],svago:['cinema','concerto','teatro','libro','libri','giochi','museo','partita'],shopping:['vestiti','scarpe','amazon','zara','abbigliamento','elettronica'],casa:['luce','gas','acqua','bolletta','affitto','internet','condominio','mutuo','ferramenta','ikea'],abbonamenti:['netflix','spotify','abbonamento','palestra','disney','prime','dazn'],regali:['regalo','regali','compleanno']};
 function parseSay(text){let t=' '+String(text||'').trim()+' ';if(!t.trim())return null;const low=t.toLowerCase();
@@ -1819,11 +2236,11 @@ function calendarHtml(st){const ym=S.ym,D=dim(ym),first=(new Date(ym+'-01T12:00:
   const lvl=v=>!v?0:v<=q(.25)?1:v<=q(.5)?2:v<=q(.8)?3:4;let cells='';
   for(let i=0;i<first;i++)cells+='<span aria-hidden="true"></span>';
   for(let d=1;d<=D;d++){const ds=ym+'-'+pad(d),v=per[ds]||0,fut=ds>todayStr();cells+=`<button class="cd l${fut?'f':lvl(v)} ${S.mday===ds?'sel':''} ${ds===todayStr()?'td':''}" data-act="mday" data-v="${ds}" ${fut?'disabled':''} aria-label="${d} ${MONTHS[Number(ym.slice(5))-1]}: ${v?eur(v):'nessuna spesa'}">${d}</button>`}
-  return fold('mcal','Spesa giorno per giorno <small>tocca un giorno</small>',`<div class="cal"><div class="cw">${['L','M','M','G','V','S','D'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cg">${cells}</div></div>`,true)}
+  return `<p class="note" style="margin:0 0 8px">Più scuro = più speso. Tocca un giorno per vederne i movimenti.</p><div class="cal"><div class="cw">${['L','M','M','G','V','S','D'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cg">${cells}</div></div>`}
 
 /* scadenze + calendario del telefono (.ics) */
 function icsDate(d){return d.replace(/-/g,'')}
-function icsEsc(s){return String(s||'').replace(/[\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n')}
+function icsEsc(s){return String(s||'').replace(/[\\;,]/g,m=>'\\'+m).replace(/\r\n?|\n/g,'\\n')}
 function icsDownload(name,events,quiet){const now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Atlas//IT','CALSCALE:GREGORIAN'].concat(...events.map(e=>['BEGIN:VEVENT','UID:'+e.uid+'@budget','DTSTAMP:'+now,...e.lines,'SUMMARY:'+icsEsc(e.title),e.desc?'DESCRIPTION:'+icsEsc(e.desc):null,...(e.triggers||[e.trigger||'PT0M']).flatMap(tr=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.title),'TRIGGER:'+tr,'END:VALARM']),'END:VEVENT'].filter(Boolean))).concat(['END:VCALENDAR']).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/calendar'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);if(!quiet)toast('Apri il file e scegli "Aggiungi al calendario"')}
@@ -1831,10 +2248,13 @@ function icsDaily(kind,time){const [hh,mm]=time.split(':');const start=addDays(t
   const t=kind==='sera'?{title:'Atlas: registra le spese di oggi',desc:'Apri l\'app e chiudi la giornata.'}:{title:'Atlas: il tuo briefing',desc:'Apri l\'app per vedere cosa ti aspetta oggi.'};
   icsDownload('budget-'+kind+'.ics',[{uid:'daily-'+kind,title:t.title,desc:t.desc,lines:['DTSTART:'+icsDate(start)+'T'+hh+mm+'00','DURATION:PT5M','RRULE:FREQ=DAILY']}])}
 function nextDate(d,rep){if(rep==='monthly'){const [y,m,dd]=d.split('-').map(Number);const nm=addM(y+'-'+pad(m),1);return nm+'-'+pad(Math.min(dd,dim(nm)))}if(rep==='yearly'){const [y,m,dd]=d.split('-').map(Number);const ym=(y+1)+'-'+pad(m);return ym+'-'+pad(Math.min(dd,dim(ym)))}return null}
+/* chiude una scadenza (o la sposta alla prossima ricorrenza): restituisce la nuova data, null se era l'ultima */
+function dlClose(id){const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return undefined;const nx=nextDate(x.date,x.repeat);
+  mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});return nx||null}
 function deadlinesBody(){const l=[...(S.settings.deadlines||[])].sort((a,b)=>a.date.localeCompare(b.date));
   return (l.length?l.map(x=>{const n=Math.round((new Date(x.date+'T12:00:00')-new Date(todayStr()+'T12:00:00'))/864e5);
     return `<div class="goal"><div class="gh"><span>${esc(x.name)}</span><span class="num">${x.amount?eur0(x.amount):''}</span></div><p style="${n<0?'color:var(--bad);font-weight:700':''}">${n<0?'Scaduta il ':n===0?'Oggi, ':''}${esc(dLabel(x.date).toLowerCase())}${n>1?` · tra ${n} giorni`:''}${x.repeat==='monthly'?' · ogni mese':x.repeat==='yearly'?' · ogni anno':''}</p>
-     <div class="btns"><button class="btn sm pri" data-act="dldone" data-v="${x.id}">Fatto</button>${x.amount?`<button class="btn sm" data-act="dlpay" data-v="${x.id}">Registra pagamento</button>`:''}<button class="btn sm" data-act="form" data-k="dl" data-id="${x.id}">Modifica</button></div></div>`}).join(''):'<p class="empty">Bollo, tasse, rinnovi, revisione auto, assicurazioni: il briefing te le ricorda 7 giorni prima.</p>')
+     <div class="btns">${x.amount?`<button class="btn sm pri" data-act="dlpay" data-v="${x.id}">Pagata</button><button class="btn sm" data-act="dldone" data-v="${x.id}">Già registrata</button>`:`<button class="btn sm pri" data-act="dldone" data-v="${x.id}">Fatto</button>`}<button class="btn sm" data-act="form" data-k="dl" data-id="${x.id}">Modifica</button></div></div>`}).join(''):'<p class="empty">Bollo, tasse, rinnovi, revisione auto, assicurazioni: il briefing te le ricorda 7 giorni prima.</p>')
    +`<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="form" data-k="dl">+ Nuova scadenza</button>${l.length?'<button class="btn sm" data-act="dlics">Aggiungi al calendario</button>':''}</div>`}
 
 /* ================= consulente finanziario ================= */
@@ -1929,64 +2349,58 @@ function analyze(){
   return {score:Math.round(score),comp,I,income,exp,need,want,saving,rate,partial,cm6,emMonths,proj12,avoidM,hidden}}
 
 
-/* Consulente compatto: "In breve" in cima (punteggio + 3 azioni), tutto il resto a scomparsa */
-function advisorCompact(){const A=analyze(),sc=A.score;
+/* Consulente: punteggio e tre cose da fare, complete di perché e pulsanti; il resto a scomparsa, senza ripetere le prime tre */
+const ADV_SEV={alta:'Priorità',media:'Attenzione',info:'Spunto',ok:'Bene'};
+function advItem(x,n){return `<div class="ins"><div class="h"><span class="pill ${x.sev}">${n||ADV_SEV[x.sev]}</span><span>${x.title}</span></div><p>${x.why}</p><div class="act">${x.action}${x.impact>0?`<br><span class="mut" style="font-size:13px">Impatto stimato: ${eur0(x.impact)} l'anno</span>`:''}</div>
+  ${x.sev!=='ok'?`<div class="btns advb">${advLink(x)}<button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="30">Fatto</button><button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="90" aria-label="Ignora per 90 giorni">Ignora</button></div>`:''}</div>`}
+/* categorie a confronto col mese prima: sul mese in corso conta solo lo stesso numero di giorni, altrimenti il confronto inganna */
+function catCompare(){const cur=S.ym===curYm(),pv=addM(S.ym,-1),day=cur?Number(todayStr().slice(8)):31,lim=pv+'-'+pad(Math.min(day,dim(pv))),x=stats(S.ym).byCat,y={};
+  for(const t of S.byM[pv]||[])if(t.type==='exp'&&!isGiro(t)&&t.date<=lim)y[t.cat]=(y[t.cat]||0)+t.amount;
+  const l=[...new Set([...Object.keys(x),...Object.keys(y)])].map(k=>({c:catById(k),a:x[k]||0,b:y[k]||0})).filter(o=>o.a||o.b).sort((p,q)=>Math.abs(q.a-q.b)-Math.abs(p.a-p.b)),d=l.reduce((s,o)=>s+o.a-o.b,0);
+  return {l,d,pv,note:cur?`Fino al giorno ${day} di ciascun mese.`:'Mesi interi.'}}
+function advisorCompact(){const A=analyze(),sc=A.score,col=sc>=75?'var(--good)':sc>=50?'var(--warn)':'var(--bad)';
   const verdict=sc>=75?'Situazione solida':sc>=50?'Buona base, margini di miglioramento':sc>=30?'Da sistemare':'Situazione fragile';
-  const top=A.I.filter(x=>x.sev!=='ok').slice(0,3);
-  const tpl=document.createElement('template');tpl.innerHTML=advisorView();
-  tpl.content.querySelectorAll('.comp > div').forEach(r=>{const v=r.querySelector('.num');if(v&&/^-?\d+%$/.test(v.textContent.trim())&&Math.abs(parseInt(v.textContent))>100){v.textContent='n.d.';v.title='Dati insufficienti: registra le entrate del mese'}});
-  let i=0;for(const sec of [...tpl.content.children].filter(e=>e.matches('section.panel'))){const h=[...sec.children].find(e=>e.tagName==='H2');if(!h)continue;const key='adv'+(i++);
-    const d=document.createElement('details');d.className='panel fold';d.dataset.fold=key;if(ls.get('fold.'+key)==='1')d.open=true;
-    const sm=document.createElement('summary');sm.appendChild(h);const fb=document.createElement('div');fb.className='fb';while(sec.firstChild)fb.appendChild(sec.firstChild);d.append(sm,fb);sec.replaceWith(d)}
-  const box=document.createElement('div');box.appendChild(tpl.content.cloneNode(true));
-  const col=sc>=75?'var(--good)':sc>=50?'var(--warn)':'var(--bad)';
-  return `<section class="panel adv-top"><div class="adv-h"><span class="adv-sc num" style="border-color:${col};color:${col}">${sc}</span><div><em>Salute finanziaria</em><b>${verdict}</b></div></div>
-    ${top.length?`<p class="adv-k">Le ${top.length===1?'cosa':top.length+' cose'} da fare questo mese</p>`+top.map((x,j)=>`<div class="ins adv-i"><div class="h"><span class="pill ${x.sev}">${j+1}</span><span>${x.title}</span></div><div class="act">${x.action}</div>${advLink(x)}</div>`).join(''):'<p class="adv-k">Niente di urgente: continua così.</p>'}
-    <p class="note" style="margin:6px 0 0">I dettagli e il perché di ogni consiglio sono qui sotto, a scomparsa.</p></section>`+box.innerHTML}
-function advisorView(){const A=analyze();const sc=A.score;const R=54,C=2*Math.PI*R;const col=sc>=75?'var(--good)':sc>=50?'var(--warn)':'var(--bad)';
-  const verdict=sc>=75?'Situazione solida':sc>=50?'Buona base, margini di miglioramento':sc>=30?'Da sistemare':'Situazione fragile';
+  const todo=A.I.filter(x=>x.sev!=='ok'),top=todo.slice(0,3),rest=[...todo.slice(3),...A.I.filter(x=>x.sev==='ok')];
   const ms=[];for(let i=5;i>=0;i--)ms.push(stats(addM(S.ym,-i)));const mx=Math.max(1,...ms.map(d=>Math.max(d.inc,d.exp)));
-  const lbl={alta:'Priorità',media:'Attenzione',info:'Spunto',ok:'Bene'};
-  const split=A.income?[{v:A.need,c:'var(--sage)',n:'Essenziali'},{v:A.want,c:'var(--clay)',n:'Discrezionali'},{v:Math.max(0,A.saving),c:'var(--blush)',n:'Risparmio'}]:null;
-  return `${A.partial?`<div class="alert info"><span><b>Primo periodo</b>: il consulente lavora sul mese in corso proiettato a fine mese, con lo stipendio preso dalle voci ricorrenti. Punteggio e avvisi diventano affidabili dopo il primo mese completo.</span></div>`:''}<section class="panel"><h2>Salute finanziaria${A.partial?' <span class="tag">provvisoria</span>':''} <small>${A.partial?'mese in corso, proiettato a fine mese':'media ultimi '+Math.min(3,completeMonths(3).length)+' mesi'}</small></h2>
-   <div class="score"><div class="ring"><svg viewBox="0 0 132 132"><circle r="${R}" cx="66" cy="66" fill="none" stroke="var(--soft)" stroke-width="14"/><circle r="${R}" cx="66" cy="66" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(C*sc/100).toFixed(2)} ${C.toFixed(2)}"/></svg><div class="c"><b class="num">${sc}</b><span>su 100</span></div></div>
-   <div><p style="margin:0 0 8px;font-weight:800">${verdict}</p><div class="comp">${A.comp.map(c=>`<div><span>${c.n}</span><span class="num">${c.v}</span><div class="bar"><div style="width:${(c.p/c.m*100).toFixed(0)}%;background:${c.p/c.m>=.75?'var(--good)':c.p/c.m>=.4?'var(--warn)':'var(--bad)'}"></div></div></div>`).join('')}</div></div></div></section>
-  <section class="panel"><h2>Piano d'azione <small>in ordine di importanza</small></h2>${A.I.length?A.I.map(x=>`<div class="ins"><div class="h"><span class="pill ${x.sev}">${lbl[x.sev]}</span><span>${x.title}</span></div><p>${x.why}</p><div class="act">${x.action}${x.impact>0?`<br><span class="mut" style="font-size:13px">Impatto stimato: ${eur0(x.impact)} l'anno</span>`:''}</div>${x.sev!=='ok'?advLink(x):''}${x.sev!=='ok'?`<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="30">Fatto</button><button class="btn sm" data-act="dismiss" data-k="${esc(x.key)}" data-v="90">Ignora per 90 giorni</button></div>`:''}</div>`).join(''):'<p class="empty">Nessun avviso aperto.</p>'}${A.hidden?`<p class="note">${A.hidden} ${A.hidden===1?'avviso nascosto':'avvisi nascosti'} · <button class="lnk" data-act="undismiss">mostra tutti</button></p>`:''}</section>
-  ${split?`<section class="panel"><h2>Regola 50/30/20 <small>sulle entrate medie</small></h2><div class="split">${split.map(s=>`<div style="width:${Math.min(100,pct(s.v,A.income))}%;background:${s.c}"></div>`).join('')}</div>
-   <table class="sumtable">${split.map((s,i)=>`<tr><td><span class="dot" style="display:inline-block;background:${s.c};margin-right:8px"></span>${s.n} <small style="color:var(--muted)">obiettivo ${['≤50%','≤30%','≥20%'][i]}</small></td><td class="num">${eur0(s.v)} · ${pct(s.v,A.income)}%</td></tr>`).join('')}</table></section>`:''}
-  <section class="panel"><h2>Proiezione</h2><p style="margin:0;font-size:15px">${A.saving>0?`Mantenendo il ritmo attuale, tra 12 mesi avrai messo da parte circa <b class="num">${eur0(A.proj12)}</b>.`:A.income?`Al ritmo attuale in 12 mesi perderesti circa <b class="num">${eur0(-A.proj12)}</b> di risparmi.`:'Servono le entrate per una proiezione.'}</p></section>
-  <section class="panel"><h2>Entrate e uscite <small>6 mesi</small></h2><div class="chart">${ms.map(d=>`<div class="col ${d.ym===S.ym?'cur':''}"><div class="bars"><div class="bi" style="height:${(d.inc/mx*100).toFixed(1)}%"></div><div class="be" style="height:${(d.exp/mx*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(d.ym,true)}</div></div>`).join('')}</div>
-   <div class="legend"><span><i style="background:var(--blush)"></i>Entrate</span><span><i style="background:var(--sage)"></i>Uscite</span></div>
-   <table class="sumtable" style="margin-top:12px">${ms.slice().reverse().map(d=>{const s=d.inc-d.exp;return `<tr><td>${mLabel(d.ym,true)} ${d.ym.slice(0,4)}</td><td class="num">${d.tx.length?`<span style="${s<0?'color:var(--bad)':''}">${eur(s)}</span> <small style="color:var(--muted)">${d.inc?pct(s,d.inc)+'%':''}</small>`:'<span style="color:var(--muted)">nessun dato</span>'}</td></tr>`}).join('')}</table></section>
-  <section class="panel"><h2>Categorie: questo mese e il precedente</h2>${(()=>{const a=ms[5],b=ms[4];const r=cats('exp').map(c=>({c,x:a.byCat[c.id]||0,y:b.byCat[c.id]||0})).filter(o=>o.x||o.y).sort((p,q)=>(q.x-q.y)-(p.x-p.y));
-    return r.length?r.map(({c,x,y})=>{const d=x-y;return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num"><b>${eur0(x)}</b> <small class="mut">prima ${eur0(y)}</small> <span class="delta ${d>0?'up':d<0?'dn':''}">${d>0?'▲':d<0?'▼':'='}${d?' '+eur0(Math.abs(d)):''}</span></div></div>`}).join(''):'<p class="empty">Nessun dato da confrontare.</p>'})()}</section>
-  ${yearPanel()}${netWorthPanel()}${detrPanel()}
-  <p class="note" style="padding:0 6px">Indicazioni automatiche basate su regole di pianificazione diffuse (risparmio ≥20%, fondo emergenza 3–6 mesi di spese essenziali, 50/30/20). Non sono consulenza finanziaria regolamentata né consigli di investimento.</p>`}
+  const split=A.income?[{v:A.need,c:'var(--sage)',n:'Essenziali'},{v:A.want,c:'var(--clay)',n:'Discrezionali'},{v:Math.max(0,A.saving),c:'var(--blush)',n:'Risparmio'}]:null,K=catCompare();
+  const nd=v=>/^-?\d+%$/.test(v)&&Math.abs(parseInt(v))>100?'n.d.':v;
+  return `<section class="panel adv-top"><div class="adv-h"><span class="adv-sc num" style="border-color:${col};color:${col}">${sc}</span><div><em>${A.partial?'Punteggio provvisorio':'Salute finanziaria'}</em><b>${verdict}</b></div></div>
+    ${top.length?`<p class="adv-k">${top.length===1?'La cosa da fare':'Le '+top.length+' cose da fare'}</p>`+top.map((x,j)=>advItem(x,j+1)).join(''):'<p class="adv-k">Niente di urgente: continua così.</p>'}</section>`
+   +(rest.length||A.hidden?fold('cons-altri',`Altri consigli <small>${rest.length}</small>`,rest.map(x=>advItem(x)).join('')+(A.hidden?`<p class="note">${A.hidden} ${A.hidden===1?'avviso nascosto':'avvisi nascosti'} · <button class="lnk" data-act="undismiss">mostra tutti</button></p>`:''),false):'')
+   +fold('cons-punti',`Come nasce il punteggio <small>${sc} su 100</small>`,`${A.partial?'<p class="note" style="margin:0 0 10px">Primo periodo: calcolo sul mese in corso proiettato a fine mese. Diventa affidabile dopo il primo mese completo.</p>':`<p class="note" style="margin:0 0 10px">Media degli ultimi ${Math.min(3,completeMonths(3).length)} mesi completi.</p>`}<div class="comp">${A.comp.map(c=>`<div><span>${c.n}</span><span class="num">${nd(c.v)}</span><div class="bar"><div style="width:${(c.p/c.m*100).toFixed(0)}%;background:${c.p/c.m>=.75?'var(--good)':c.p/c.m>=.4?'var(--warn)':'var(--bad)'}"></div></div></div>`).join('')}</div>
+     ${split?`<h3 class="fh3">Regola 50/30/20</h3><div class="split">${split.map(s=>`<div style="width:${Math.min(100,pct(s.v,A.income))}%;background:${s.c}"></div>`).join('')}</div><table class="sumtable">${split.map((s,i)=>`<tr><td><span class="dot" style="display:inline-block;background:${s.c};margin-right:8px"></span>${s.n} <small style="color:var(--muted)">${['≤50%','≤30%','≥20%'][i]}</small></td><td class="num">${eur0(s.v)} · ${pct(s.v,A.income)}%</td></tr>`).join('')}</table>`:''}`,false)
+   +fold('cons-cat',`Rispetto a ${MONTHS[Number(K.pv.slice(5))-1].toLowerCase()} <small class="num">${K.l.length?(K.d>0?'+':'−')+eur0(Math.abs(K.d)):''}</small>`,K.l.length?`<p class="note" style="margin:0 0 6px">${K.note} Tocca una categoria per i movimenti.</p>`+K.l.map(({c,a,b})=>`<button class="mcmp"${lnkA({mov:{cat:c.id,ym:S.ym,type:'exp',label:c.name}})}><span class="nm"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span><b class="num ${a>b?'neg':'pos'}">${a===b?'=':(a>b?'+':'−')+eur0(Math.abs(a-b))}</b></button>`).join(''):'<p class="empty">Nessun dato da confrontare.</p>',false)
+   +fold('cons-mesi','Entrate e uscite <small>6 mesi</small>',`<p style="margin:0 0 10px;font-size:15px">${A.saving>0?`Al ritmo attuale, tra 12 mesi avrai messo da parte circa <b class="num">${eur0(A.proj12)}</b>.`:A.income?`Al ritmo attuale in 12 mesi perderesti circa <b class="num">${eur0(-A.proj12)}</b> di risparmi.`:'Servono le entrate per una proiezione.'}</p><div class="chart">${ms.map(d=>`<div class="col ${d.ym===S.ym?'cur':''}"><div class="bars"><div class="bi" style="height:${(d.inc/mx*100).toFixed(1)}%"></div><div class="be" style="height:${(d.exp/mx*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(d.ym,true)}</div></div>`).join('')}</div>
+     <div class="legend"><span><i style="background:var(--blush)"></i>Entrate</span><span><i style="background:var(--sage)"></i>Uscite</span></div>
+     <table class="sumtable" style="margin-top:12px">${ms.slice().reverse().map(d=>{const s=d.inc-d.exp;return `<tr><td>${mLabel(d.ym,true)} ${d.ym.slice(0,4)}</td><td class="num">${d.tx.length?`<span style="${s<0?'color:var(--bad)':''}">${eur(s)}</span> <small style="color:var(--muted)">${d.inc?pct(s,d.inc)+'%':''}</small>`:'<span style="color:var(--muted)">nessun dato</span>'}</td></tr>`}).join('')}</table>`,false)
+   +yearPanel()+netWorthPanel()+detrPanel()
+   +'<p class="note" style="padding:0 6px">Indicazioni automatiche da regole di pianificazione diffuse. Non sono consulenza finanziaria regolamentata né consigli di investimento.</p>'}
 
 function yearPanel(){const y=S.ym.slice(0,4),ms=[];for(let m=1;m<=12;m++){const ym=y+'-'+pad(m);if(ym>curYm())break;ms.push(stats(ym))}
   const inc=ms.reduce((s,x)=>s+x.inc,0),exp=ms.reduce((s,x)=>s+x.exp,0),sav=inc-exp,byCat={};for(const x of ms)for(const [k,v] of Object.entries(x.byCat))byCat[k]=(byCat[k]||0)+v;
   const top=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).slice(0,6);const mx=Math.max(1,...ms.map(x=>Math.max(x.inc,x.exp)));
-  return `<section class="panel"><h2>Anno ${y} <small>da gennaio a oggi</small></h2>
+  return fold('cons-anno',`Anno ${y} <small class="num">${eurS(Math.round(sav/100)*100).replace(',00','')}</small>`,`
    <table class="sumtable"><tr><td>Entrate</td><td class="num">${eur(inc)}</td></tr><tr><td>Uscite</td><td class="num">−${eur(exp)}</td></tr><tr class="tot"><td>Risparmiato</td><td class="num" style="${sav<0?'color:var(--bad)':''}">${eur(sav)} <small class="mut">${inc?pct(sav,inc)+'%':''}</small></td></tr></table>
    <div class="chart y12" role="img" aria-label="Entrate e uscite per mese del ${y}" style="grid-template-columns:repeat(${ms.length},minmax(0,1fr))">${ms.map(d=>`<div class="col"><div class="bars"><div class="bi" style="height:${(d.inc/mx*100).toFixed(1)}%"></div><div class="be" style="height:${(d.exp/mx*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(d.ym,true).slice(0,3)}</div></div>`).join('')}</div>
-   ${top.length?`<p class="note" style="margin:12px 0 4px">Dove sono andati i soldi</p>`+top.map(([k,v])=>{const c=catById(k);return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num">${eur0(v)} <small>${pct(v,exp)}%</small></div></div>`}).join(''):''}</section>`}
+   ${top.length?`<p class="note" style="margin:12px 0 4px">Dove sono andati i soldi</p>`+top.map(([k,v])=>{const c=catById(k);return `<div class="row"><div class="nm"><span class="dot" style="background:${c.color}"></span><span>${esc(c.name)}</span></div><div class="vl num">${eur0(v)} <small>${pct(v,exp)}%</small></div></div>`}).join(''):''}`,false)}
 function netWorthPanel(){const nw=S.settings.nw||{},ks=Object.keys(nw).sort().slice(-12);const now=netWorthNow();if(now===null&&!ks.length)return '';
   const vals=ks.map(k=>nw[k]),mn=Math.min(0,...vals),mx=Math.max(1,...vals),first=vals[0];
-  return `<section class="panel"><h2>Patrimonio <small>conti − debiti</small></h2><p style="margin:0;font:600 28px Fraunces,Georgia,serif;${(now??0)<0?'color:var(--bad)':''}" class="num">${now===null?'—':eur(now)}</p>
-   ${ks.length>1?`<p class="note" style="margin:2px 0 8px">Da ${mLabel(ks[0]).toLowerCase()}: <b class="num" style="color:${vals[vals.length-1]>=first?'var(--good)':'var(--bad)'}">${eurS(vals[vals.length-1]-first)}</b></p><div class="chart" role="img" aria-label="Patrimonio mese per mese" style="height:110px;grid-template-columns:repeat(${ks.length},minmax(0,1fr))">${ks.map(k=>`<div class="col"><div class="bars"><div class="be" style="height:${Math.max(2,(nw[k]-mn)/(mx-mn)*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(k,true).slice(0,3)}</div></div>`).join('')}</div>`:'<p class="note">Il grafico si riempie mese dopo mese: ogni mese salvo una fotografia del patrimonio.</p>'}</section>`}
+  return fold('cons-patr',`Patrimonio <small class="num">${now===null?'conti − debiti':eur0(now)}</small>`,`<p style="margin:0;font:600 28px Fraunces,Georgia,serif;${(now??0)<0?'color:var(--bad)':''}" class="num">${now===null?'—':eur(now)}</p>
+   ${ks.length>1?`<p class="note" style="margin:2px 0 8px">Da ${mLabel(ks[0]).toLowerCase()}: <b class="num" style="color:${vals[vals.length-1]>=first?'var(--good)':'var(--bad)'}">${eurS(vals[vals.length-1]-first)}</b></p><div class="chart" role="img" aria-label="Patrimonio mese per mese" style="height:110px;grid-template-columns:repeat(${ks.length},minmax(0,1fr))">${ks.map(k=>`<div class="col"><div class="bars"><div class="be" style="height:${Math.max(2,(nw[k]-mn)/(mx-mn)*100).toFixed(1)}%"></div></div><div class="ml">${mLabel(k,true).slice(0,3)}</div></div>`).join('')}</div>`:'<p class="note">Il grafico si riempie mese dopo mese: ogni mese salvo una fotografia del patrimonio.</p>'}`,false)}
 function detrPanel(){const y=S.ym.slice(0,4),set=new Set(S.settings.detr||[]);const list=[...S.tx.values()].filter(t=>set.has(t.id)&&t.date.slice(0,4)===y).sort((a,b)=>a.date.localeCompare(b.date));
   const tot=list.reduce((s,t)=>s+t.amount,0);
-  return `<section class="panel"><h2>Spese detraibili ${y} <small>per il 730</small></h2><p style="margin:0;font:600 24px Fraunces,Georgia,serif" class="num">${eur(tot)}</p>
+  return fold('cons-730',`Detraibili ${y} <small class="num">${eur0(tot)}</small>`,`<p style="margin:0;font:600 24px Fraunces,Georgia,serif" class="num">${eur(tot)}</p>
    <p class="note">${list.length?list.length+' '+plur(list.length,'spesa segnata','spese segnate')+'. Conserva scontrini e fatture: servono al CAF o al commercialista.':'Quando registri una spesa medica, sportiva dei figli, veterinaria o simile, spunta "Detraibile (730)" nei dettagli.'}</p>
-   ${list.length?`<button class="btn sm" data-act="showdetr">Vedi l'elenco</button>`:''}</section>`}
+   ${list.length?`<button class="btn sm" data-act="showdetr">Vedi l'elenco</button>`:''}`,false)}
 
 /* collegamento di ogni consiglio: specifico quando c'è (categoria, conto), altrimenti la scheda dove si agisce */
 const ADV_LINKS=[[/Mancano le entrate|abbonamenti/i,{go:'xric'}],[/Spese evitabili/,{mov:{avoid:true,per:'d90',label:'spese evitabili · 90 giorni'}}],
+  [/^Accantonamento|spese annuali/,{go:'piano',sec:'pfondi'}],[/rata non copre|^Rate |costa il .*l'anno$|^Accelera/,{go:'piano',sec:'pdebiti2'}],
   [/negativo/,{go:'oggi'}],[/Liquidità|liquidità/,{go:'xconti'}],[/Rivaluta|senza incassi|vale il tuo tempo|stima delle tasse/,{go:'opportunita'}],
-  [/tetto|Risparmi|risparmio|Spendi più|Fondo|fondo|Obiettiv|Dai un nome|Accantonamento|spese annuali|Rate|rata|costa il|Accelera|Mensilità|discrezionale|essenziali/,{go:'piano'}]];
-const ADV_LBL={piano:'Apri il Piano',xric:'Voci ricorrenti',xconti:'Apri i conti',oggi:'Apri il Riepilogo',opportunita:'Apri l\'opportunità'};
+  [/[Ff]ondo emergenza/,{go:'piano',sec:'pemer'}],[/Obiettiv|Dai un nome|^Risparmi /,{go:'piano',sec:'pobi'}],[/tetto|Spendi più|discrezionale|essenziali/,{go:'piano',sec:'ptetti'}],[/Mensilità/,{go:'piano'}]];
+const ADV_LBL={piano:'Apri il Piano',pfondi:'Apri la quota',pdebiti2:'Apri i debiti',pemer:'Apri il fondo',pobi:'Apri gli obiettivi',ptetti:'Apri i tetti',xric:'Voci ricorrenti',xconti:'Apri i conti',oggi:'Apri il Riepilogo',opportunita:'Apri l\'opportunità'};
 function advLink(x){const l=x.link||(ADV_LINKS.find(([re])=>re.test(String(x.title).replace(/<[^>]+>/g,'')))||[])[1];if(!l)return '';
-  return `<button class="btn sm advgo"${lnkA(l)}>${l.mov?'Vedi i movimenti':ADV_LBL[l.go]||'Apri'}</button>`}
+  return `<button class="btn sm advgo"${lnkA(l)}>${l.mov?'Vedi i movimenti':ADV_LBL[l.sec]||ADV_LBL[l.go]||'Apri'}</button>`}
 /* ================= inserimento rapido ================= */
 let E=null,F=null;
 function usage(){const n={};for(const t of S.tx.values())n[t.cat]=(n[t.cat]||0)+1;return n}
@@ -2039,7 +2453,8 @@ function quickHtml(){const q=E.ql=quickList(E.accSel?E.acc:null),A=S.settings.ac
   return `<div class="quick"><span class="note" style="margin:0">Un tocco e registri${A.length>1?', pagando con:':':'}</span>${A.length>1?`<div class="chips scroll" id="qaccs">${acc('','Abituale')}${A.map(a=>acc(a.id,a.name)).join('')}</div>`:''}
    ${q.map((x,i)=>`<button class="qk" data-e="quick" data-v="${i}"><span class="dot" style="background:${catById(x.t.cat).color}"></span><span class="qt"><span>${esc(quickName(x.t))}</span><small>${esc(accName(x.acc))}</small></span><b class="num">${eur(x.t.amount)}</b></button>`).join('')}</div>`}
 function quickSave(x){if(!x)return;const q=x.t,t={id:nid(),date:todayStr(),amount:q.amount,type:'exp',cat:q.cat,acc:x.acc,note:q.note||'',avoid:!!q.avoid,rec:null,ts:Date.now()};closeSheet();saveRows([t],[]).then(ok=>{if(ok)toast('Registrata: '+eur(t.amount)+' · '+quickName(t)+' · '+accName(t.acc),()=>saveRows([],[t]))})}
-function closeSheet(){sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
+/* un foglio chiuso non resta nella pagina: può contenere importi, frasi o codici */
+function closeSheet(){sheet.innerHTML='';S.bioPending=null;S.newToken=null;sheet.classList.remove('entry');ov.classList.remove('open');document.body.style.overflow='';document.body.classList.remove('sheet-open');E=null;F=null}
 async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));const stale=(prevRows||[]).filter(p=>!keep.has(p.id));
   for(const p of prevRows||[])S.tx.delete(p.id);for(const r of rows)S.tx.set(r.id,r);reindex();draw();
   const undo=()=>{for(const r of rows)S.tx.delete(r.id);for(const p of prevRows||[])S.tx.set(p.id,p);reindex();draw()};
@@ -2060,12 +2475,12 @@ function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   const t={id:prev?prev.id:nid(),date:E.date,amount,type:E.type,cat:E.cat,acc:E.acc,note:E.note.trim(),avoid:E.type==='exp'&&E.avoid,rec:E.rec||null,ts:mode==='edit'?(E.ts||Date.now()):Date.now()};
   if(prev&&prev.chk&&prev.amount===t.amount&&prev.date===t.date&&prev.acc===t.acc)t.chk=prev.chk; // la verifica resta solo se il movimento non cambia
   if(t.type==='exp'&&t.note&&!t.rec)learnCat(t.note,t.cat);
-  const E_detr=E.detr;ls.set('lastAcc',E.acc);closeSheet();
+  const E_detr=E.detr,E_dl=E.type==='exp'&&mode!=='edit'?E.dl:null;ls.set('lastAcc',E.acc);closeSheet();
   const c=catById(t.cat),ym=t.date.slice(0,7);let msg=(mode==='edit'?'Modificata: ':'Registrata: ')+eur(amount)+' · '+c.name;
   if(t.type==='exp'&&c.budget&&!c.fund&&!c.debt&&ym===curYm()){const sp=(stats(ym).byCat[c.id]||0)-(prev&&prev.cat===c.id&&prev.date.slice(0,7)===ym?prev.amount:0)+amount;if(sp>=c.budget)msg+=' — tetto superato';else if(sp>=c.budget*.8)msg+=' — '+pct(sp,c.budget)+'% del tetto'}
   {const ac=accById(t.acc);if(ac&&ac.since&&!counts(ac,t.date,t.ts,t.id))msg+=' · saldo di '+ac.name+' invariato: data precedente all\'allineamento'}
   const wasDetr=(S.settings.detr||[]).includes(t.id),wantDetr=t.type==='exp'&&!!E_detr;
-  saveRows([t],prevRows).then(ok=>{if(!ok)return;toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
+  saveRows([t],prevRows).then(ok=>{if(!ok)return;if(E_dl){const nx=dlClose(E_dl);msg+=nx?' · prossima scadenza '+shortDate(nx):' · scadenza chiusa'}toast(msg);if(S.payQ&&S.payQ.length&&mode!=='edit')setTimeout(()=>openPay(S.payQ.shift()),700);if(wasDetr!==wantDetr)mutateSettings(st=>{st.detr=(st.detr||[]).filter(x=>x!==t.id);if(wantDetr)st.detr.push(t.id)})})}
 function delEntry(){const rows=E.prevRows||[];closeSheet();if(!rows.length)return;
   const same=rows.filter(t=>{const a=accById(t.acc);return a&&a.since&&!counts(a,t.date,t.ts,t.id)}).map(t=>accName(t.acc));
   saveRows([],rows).then(ok=>{if(ok)toast((rows.length>1?'Giroconto eliminato':'Movimento eliminato')+(same.length?' · il saldo di '+same.join(' e ')+' non cambia: era già incluso nell\'allineamento':''),()=>saveRows(rows,[]))})}
@@ -2140,7 +2555,7 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     closeSheet();return}
   if(k==='opph'){const m=parseHours(v('f1'));if(isNaN(m)||m>24*60){toast('Ore non valide: usa es. 1,5 o 1:30');return}const d=v('f2')||todayStr(),n=v('f3').trim();
     mutateSettings(st=>{const o=st.opps.find(x=>x.id===id);(o.hours=o.hours||[]).push({d,m,n})});closeSheet();toast('Registrate '+fmtH(m));return}
-  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Almeno 14 caratteri');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
+  if(k==='vpass'){const o=v('f1'),n1=v('f2'),n2=v('f3');if(!Vault.passOk(n1)){toast('Troppo debole: meglio 4-5 parole a caso');return}if(n1.trim()!==n2.trim()){toast('Le due frasi non coincidono');return}
     let nk;try{nk=await Vault.rewrap(S.keys,'pass',o,n1)}catch(e){toast('Frase attuale non corretta');return}
     const {error}=await sb.from('vault_keys').update({salt:nk.salt,iter:nk.iter,wrapped:nk.wrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'frase');return}
     S.keys=nk;storeKeys(nk);closeSheet();ls.set('atlas.lastPass',todayStr());logEvent('frase');toast('Frase segreta cambiata');return}
@@ -2149,8 +2564,9 @@ async function saveForm(){if(AF[F.k])return AF[F.k].save(F);const {k,id}=F;
     if(sv)sv.disabled=true;try{const r=await bioEnable(v('f1'));if(r==='confirm'){document.getElementById('bioconf').innerHTML='<p class="note"><b>Ultimo passo:</b> tocca "Conferma" per verificare Face ID una seconda volta.</p>';if(sv){sv.disabled=false;sv.textContent='Conferma'}return}
       closeSheet();draw();toast('Face ID attivo')}catch(e){if(sv)sv.disabled=false;toast(e.name==='NotAllowedError'?'Face ID annullato':e.name==='InvalidStateError'?'Esiste già una chiave Atlas: riprova':(e.message||'Face ID non disponibile'))}return}
   if(k==='vcode'){const out=document.getElementById('vcodeout');if(out&&out.dataset.done){closeSheet();return}let r;try{r=await Vault.newCode(S.keys,v('f1'))}catch(e){toast('Frase non corretta');return}
+    if(!out.isConnected)return; /* foglio chiuso nel frattempo: il codice nuovo non si potrebbe leggere, resta valido il vecchio */
     const {error}=await sb.from('vault_keys').update({rsalt:r.keys.rsalt,riter:r.keys.riter,rwrapped:r.keys.rwrapped,updated_at:new Date().toISOString()}).eq('user_id',S.uid);if(error){dbFail(error,'codice');return}
-    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
+    S.keys=r.keys;storeKeys(r.keys);out.dataset.done='1';logEvent('codice');if(!out.isConnected){toast('Foglio chiuso prima di mostrare il codice: generane un altro');return}out.innerHTML='<p class="note">Nuovo codice, scrivilo su carta:</p><div class="secret big">'+esc(r.code)+'</div>';const sv=document.querySelector('#sheet [data-e=fsave]');if(sv)sv.textContent='Fatto, l\'ho scritto';return}
   if(k==='opprate'){const r=parseEur(v('f1'));if(!r||isNaN(r)){toast('Valore non valido');return}mutateSettings(st=>{st.oppRate=r});closeSheet();return}
   if(k==='dl'){const name=v('f1').trim(),date=v('f2'),amount=parseEur(v('f3'))||0,repeat=v('f4')||'none',cat=v('f5')||null;
     if(!name||!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Servono nome e data');return}const did=id||nid();
@@ -2207,12 +2623,12 @@ function delForm(){if(AF[F.k])return delAF(F);const {k,id}=F;const s=S.settings;
   mutateSettings(st=>{st[key]=st[key].filter(x=>x.id!==id)});closeSheet();
   toast('Eliminato',()=>mutateSettings(st=>{if(!st[key].some(x=>x.id===id))st[key].splice(idx,0,item)}))}
 async function openFactors(){E=null;F={k:'factors'};sheet.classList.remove('entry');sheet.innerHTML='<p>Carico…</p>';ov.classList.add('open');
-  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');
+  const {data}=await sb.auth.mfa.listFactors();const fs=(data?.totp||[]).filter(f=>f.status==='verified');if(!F||F.k!=='factors')return;
   sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Dispositivi 2FA</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
    ${fs.map(f=>`<div class="row"><div class="nm"><span>${esc(f.friendly_name||'Dispositivo')}</span></div><div class="vl">${fs.length>1?`<button class="btn sm del" data-e="unenroll" data-v="${f.id}">Rimuovi</button>`:'<small>unico</small>'}</div></div>`).join('')}
    <div id="enr"></div><button class="btn pri" data-e="addfactor">+ Aggiungi dispositivo</button>`}
 async function addFactor(){const box=document.getElementById('enr');const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Dispositivo '+todayStr()+' '+nid().slice(-4)});
-  if(error){toast(authErr(error));return}F.enroll=data.id;
+  if(error){toast(authErr(error));return}if(!F||!box.isConnected)return;F.enroll=data.id;
   box.innerHTML=`<img class="qr" src="${esc(data.totp.qr_code)}" alt="Codice QR"><div class="secret" style="margin:10px 0">${esc(data.totp.secret)}</div>${fld('fcode','Codice a 6 cifre dal nuovo dispositivo','inputmode="numeric" maxlength="6"')}<button class="btn pri" style="margin-top:10px" data-e="verifyfactor">Conferma</button>`}
 
 /* ================= CSV ================= */
@@ -2249,22 +2665,30 @@ let tt=0;function toast(msg,undo,label){const el=document.getElementById('toast'
   b.textContent=label||'Annulla';b.hidden=!undo;b.onclick=undo?()=>{undo();el.classList.remove('open')}:null;el.classList.add('open');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('open'),undo?6000:3200)}
 
 /* ================= eventi ================= */
-function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;if(view===S.view){window.scrollTo({top:0,behavior:'smooth'});return}
+/* conti, ricorrenti e categorie stanno in Altro ma servono a Finanze: aperti da lì, «indietro» riporta lì */
+Object.setPrototypeOf(V,null); /* #toString o #constructor nell'indirizzo non sono schede */
+const FIN_SET=['xconti','xric','xcat'];
+const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-80))};
+/* entrando in Agenda (o uscendone) si riparte da oggi, salvo che si chieda un giorno preciso */
+const agReset=(from,to,day)=>{if((from==='ag')!==(to==='ag')){S.agDay=day||null;S.agYm=null}};
+function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;const sec=opt&&opt.sec;if(sec)ls.set('fold.'+sec,'1');
+  if(view===S.view){if(sec){draw();secShow(sec)}else window.scrollTo({top:0,behavior:'smooth'});return}
   const prev=S.view,from=areaOf(prev),to=areaOf(view);
-  const run=()=>{S.view=view;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);draw();window.scrollTo(0,0)};
+  const run=()=>{S.view=view;agReset(from,to,opt&&opt.day);if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'||from==='casa'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
   if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
   if(opt&&opt.from&&from==='home'&&to!=='home'){portal(opt.from,to,run);return}
   run();if(from===to&&to!=='home'){const d=Math.sign(tabIdx(view)-tabIdx(prev))||1;animateMain('tab',d)}else animateMain(to==='home'?'out':'in')}
 document.addEventListener('submit',e=>{e.preventDefault();if(!main.contains(e.target))return;if(e.target.id==='fTask'){quickTask();return}if(['fUnlock','fSetup','fRec','fCode'].includes(e.target.id))onVaultSubmit(e.target.id);else onAuthSubmit(e.target.id)});
 document.addEventListener('click',e=>{
   const au=e.target.closest('[data-auth]');
-  if(au){const k=au.dataset.auth;if(k==='logout'){logout('local');return}
+  if(au){const k=au.dataset.auth;if(k==='logout'){pushQuit().then(()=>logout('local'));return}
     if(k==='bio'){bioUnlock();return}
     if(k==='vrec'){S.phase='vaultrec';S.auth.err='';draw();return}if(k==='vunlock'){S.phase='unlock';S.auth.err='';draw();return}
     if(k==='retry'){S.auth.retry=false;S.auth.err='';if(Vault.ready())afterUnlock();else{S.phase='boot';route()}return}
     if(k==='copysecret'){navigator.clipboard?.writeText(S.enroll.secret).then(()=>toast('Chiave copiata'),()=>{});return}
     S.auth.mode=k;S.auth.err='';S.auth.msg='';draw();return}
-  const g=e.target.closest('[data-go]');if(g&&!sheet.contains(g)){go(g.dataset.go,{from:g.dataset.portal?g:null});return}
+  const g=e.target.closest('[data-go]'),inner=e.target.closest('[data-act],[data-g]'); /* un pulsante dentro una scheda cliccabile vince sulla scheda */
+  if(g&&!sheet.contains(g)&&!(inner&&inner!==g&&g.contains(inner))){go(g.dataset.go,{from:g.dataset.portal?g:null,sec:g.dataset.sec});return}
   const a=e.target.closest('[data-act]');
   if(a&&AREA_ACTS.has(a.dataset.act)&&(main.contains(a)||sheet.contains(a))){areaAct(a.dataset.act,a.dataset.v,a);return}
   if(a&&main.contains(a)){const act=a.dataset.act;
@@ -2276,8 +2700,8 @@ document.addEventListener('click',e=>{
     else if(act==='acct'){const ac=accById(a.dataset.id);if(ac&&ac.since){openMov({acc:ac.id,label:ac.name})}else openForm('acc',a.dataset.id)}
     else if(act==='export')exportCsv();
     else if(act==='factors')openFactors();
-    else if(act==='logout')logout('local');
-    else if(act==='logoutall')logout('global');
+    else if(act==='logout')pushQuit().then(()=>logout('local'));
+    else if(act==='logoutall')pushQuit().then(()=>logout('global'));
     else if(act==='oppst'){const st=a.dataset.v,oid=a.dataset.id;mutateSettings(x=>{const o=x.opps.find(y=>y.id===oid);o.status=st;if(st==='attiva'&&!o.review){const d=new Date();d.setDate(d.getDate()+60);o.review=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}});
       toast(st==='attiva'?'Attiva: revisione tra 60 giorni (modificabile)':st==='pausa'?'In pausa':'Archiviata')}
     else if(act==='oppinc'||act==='oppcost'){const o=oppById(a.dataset.id);if(o)openEntry(null,act==='oppinc'?{type:'inc',cat:o.incCat,note:''}:{type:'exp',cat:o.expCat,note:''})}
@@ -2287,15 +2711,13 @@ document.addEventListener('click',e=>{
     else if(act==='newgiro')openEntry(null,{type:'giro'});
     else if(act==='quick0')quickSave(quickList()[0]);
     else if(act==='zero'){const d=a.dataset.v;mutateSettings(st=>{st.zeroDays=[...(st.zeroDays||[]).filter(x=>x>=addDays(todayStr(),-60)),d]});toast('Segnato: nessuna spesa il '+dLabel(d).toLowerCase())}
-    else if(act==='briefall'){S.briefAll=!S.briefAll;draw()}
     else if(act==='mday'){const v=a.dataset.v;S.mday=S.mday===v||!v?null:v;draw()}
     else if(MOV_ACTS.has(act))movAct(act,a)
     else if(TEO_ACTS.has(act))teoAct(act,a)
-    else if(act==='dldone'){const id=a.dataset.v;const x=(S.settings.deadlines||[]).find(y=>y.id===id);if(!x)return;const nx=nextDate(x.date,x.repeat);
-      mutateSettings(st=>{const y=st.deadlines.find(z=>z.id===id);if(!y)return;if(nx)y.date=nx;else st.deadlines=st.deadlines.filter(z=>z.id!==id)});toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
-    else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false})}
+    else if(act==='dldone'){const nx=dlClose(a.dataset.v);if(nx!==undefined)toast(nx?'Fatto: prossima il '+dLabel(nx).toLowerCase():'Scadenza completata')}
+    else if(act==='dlpay'){const x=(S.settings.deadlines||[]).find(y=>y.id===a.dataset.v);if(x)openEntry(null,{type:'exp',cat:x.cat||null,note:x.name,buf:x.amount?toIn(x.amount).replace(/,00$/,''):'',more:false,dl:x.id})}
     else if(act==='dlics')calAdd(calEntries().filter(e=>e.kind==='dl').map(e=>e.uid),true);
-    else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');icsDaily(k,t)}
+    else if(act==='icsday'){const k=a.dataset.v,t=document.getElementById('t-'+k)?.value||(k==='sera'?'21:30':'08:00');ls.set('ics.'+k,t);icsDaily(k,t)}
     else if(act==='fundpay'){const f=S.settings.funds.find(x=>x.id===a.dataset.id);if(f)openEntry(null,{type:'exp',cat:f.cat,note:f.name,more:true})}
     else if(act==='debtpay'){const d=S.settings.debts.find(x=>x.id===a.dataset.id);if(d)openEntry(null,{type:'exp',cat:d.cat,note:'Rata '+d.name,buf:d.payment?toIn(d.payment).replace(/,00$/,''):''})}
     else if(act==='goalgiro'){const g=S.settings.goals.find(x=>x.id===a.dataset.id);if(g){const from=S.settings.accounts.find(x=>x.id!==g.acc&&kindOf(x)==='conto')||S.settings.accounts.find(x=>x.id!==g.acc);openEntry(null,{type:'giro',to:g.acc,acc:from?.id,note:g.name,buf:goalQuota(g)?toIn(goalQuota(g)).replace(/,00$/,''):''})}}
@@ -2340,7 +2762,7 @@ ov.addEventListener('click',e=>{if(e.target===ov)closeSheet()});
 sheet.addEventListener('change',e=>{if(E&&e.target.id==='edate'){keepExtra();refreshHint()}if(F&&F.k==='acc'&&e.target.id==='f2'){const b=document.getElementById('ccbox');if(b)b.hidden=e.target.value!=='credito'}});
 document.getElementById('nav').addEventListener('click',e=>{if(!e.target.closest('[data-plus]'))return;e.stopPropagation();const ar=areaOf(S.view);
   if(ar==='ag'){if(S.view==='agtodo')openForm('task',null,{});else openForm('ev',null,{date:S.agDay||todayStr()})}
-  else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?'util':'maint',null,{})}
+  else if(ar==='casa'){openForm(S.view==='cdom'?'dev':S.view==='cinv'?'inv':S.view==='cute'?(itemsOf('util').length?'bill':'util'):'maint',null,{})}
   else if(ar==='cre'){if(S.view==='coach'||S.view==='crescita'){if(fitP()&&anaOf(fitP())){growthAct('wkstart',fitNextLetter()).then(()=>{if(S.view!=='coach')go('coach')})}else{toast('Completa prima l\'anamnesi');go('coach')}}else if(S.view==='salute'){growthAct('hkrun')}else{const ek=EDU_VIEW[S.view],s=eduState(ek);if(s.next)growthAct('lesopen',ek+'|'+s.next.id);else if(s.testReady)growthAct('lesopen',ek+'|test');else toast('Niente da aprire')}}
   else if(ar==='home')quickSheet();else openEntry()});
 function quickSheet(){F=null;E=null;sheet.classList.remove('entry');sheet.innerHTML=`<div class="shead"><h2 style="margin:0">Aggiungi</h2><button class="ib" data-e="close" aria-label="Chiudi">×</button></div>
@@ -2353,25 +2775,28 @@ main.addEventListener('input',e=>{if(S.view==='movimenti'&&movInput(e))return;
   if(e.target.id==='code'&&e.target.value.replace(/\D/g,'').length===6)e.target.form?.requestSubmit()});
 main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('vrate',t.value);speak('Velocità aggiornata.');return}
   if(t.dataset.step){const [oid,sid]=t.dataset.step.split('|');const on=t.checked;t.blur();mutateSettings(st=>{const o=st.opps.find(x=>x.id===oid);const s2=o&&o.steps.find(x=>x.id===sid);if(s2)s2.done=on});return}
+  if(t.dataset.push&&t.type==='checkbox'){const k=t.dataset.push;t.blur();pushSet(k,k==='am'||k==='pm'?(t.checked?{am:'08:00',pm:'20:30'}[k]:''):t.checked);return}
   if(t.dataset.sec){const k=t.dataset.sec,on=t.checked;t.blur();mutateSettings(st=>{st.secChecks=st.secChecks||{};st.secChecks[k]=on});return}
   else if(t.id==='imp'&&t.files[0]){importCsv(t.files[0]);t.value=''}
   else if(t.id==='icsimp'&&t.files[0]){importIcs(t.files[0]);t.value=''}
   else if(t.id==='bkimp'&&t.files[0]){backupImport(t.files[0]);t.value=''}
   else if(t.dataset.bud){const val=parseEur(t.value);if(isNaN(val)){toast('Importo non valido');t.value='';return}const id=t.dataset.bud;
     if((catById(id).budget||0)!==val)mutateSettings(s=>{s.cats.find(c=>c.id===id).budget=val})}});
+/* l'orario si salva quando lasci il campo: a ogni scatto della rotella si chiuderebbe */
+main.addEventListener('focusout',e=>{const t=e.target;if(t.dataset.push&&t.type==='time'&&t.value)pushSet(t.dataset.push,t.value)});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
-window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){S.view=h;draw()}});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){agReset(areaOf(S.view),areaOf(h));S.view=h;draw()}});
 {let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h))S.view=h}
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
-  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
+  try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}pushWake();squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
 
 Object.assign(V,AGV,CASAV,{home:homeView});
 /* ================= blocco automatico ================= */
 function lockH(){const v=Number(ls.get('lockH'));return [1,8,24,168].includes(v)?v:24}
 function touch(){ls.set('lastActive',String(Date.now()))}
-async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;S.auth.err=msg||'';S.auth.msg='';closeSheet();draw()}
+async function logout(scope,msg){try{await sb.auth.signOut({scope})}catch(e){}wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';S.auth.err=msg||'';S.auth.msg='';draw()}
 async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
   if(last&&Date.now()-last>lockH()*3600e3){const {data:{session}}=await sb.auth.getSession();if(session){await logout('local','Sessione chiusa per inattività: accedi di nuovo.');return true}}
   touch();return false}
@@ -2379,7 +2804,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2026.12.26-3';
+const APP_V='2026.12.29-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -2397,7 +2822,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.service
   navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
-  else if(ev==='SIGNED_OUT'){Vault.lock();S.keys=undefined;clearSnap();S.phase='login';S.tx=new Map();S.settings=null;draw()}});}
+  else if(ev==='SIGNED_OUT'){wipePlain(true);S.keys=undefined;clearSnap();S.phase='login';draw()}});}
 /* ===================== CRESCITA: coach fitness e studio =====================
    Tutto sul telefono, nessuna IA esterna: programmi scritti in growth.js, progressione con regole.
    Record cifrati: fitp (profilo coach), wlog (allenamenti), body (peso e misure), daylog (passi, sonno),
@@ -2508,12 +2933,12 @@ function coachNotes(){const p=fitP();if(!p||!anaOf(p))return [];const out=[],t=t
   else if(wd>=3&&done+plan<tg)out.push(['warn','Sei indietro con gli allenamenti',`${done} su ${tg} e mancano ${7-wd} ${plur(7-wd,'giorno','giorni')}: pianificane ${tg-done-plan} qui sotto.`]);
   const rd=readiness();if(rd&&rd.lvl!=='ok')out.push([rd.lvl==='low'?'warn':'info',rd.label,`${cap(rd.why.join(', '))}. ${rd.tip}`]);
   const w=weightTrend();if(w){const lim=-0.01*w.last;
-    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Alimentazione puoi aggiornare la stima delle calorie.`]);
+    if(g==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=13)out.push(['warn','Il peso è fermo',`Da ${shortDate(w.since)} ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana. In Nutrizione puoi aggiornare la stima delle calorie.`]);
     else if(w.per<lim)out.push(['info','Stai scendendo molto in fretta',`${fmt1(w.per)} kg a settimana, oltre l'1% del peso: rischi di perdere muscolo. Mangia le proteine indicate e non saltare i pasti.`]);
     else if(g==='grasso'&&w.per<=-0.15)out.push(['ok','Peso in discesa al ritmo giusto',`${fmt1(w.per)} kg a settimana: è il ritmo sostenibile.`])}
-  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`]);
-  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`]);
-  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.']);
+  const st=avgLast('steps',7),sg=stepsGoal();if(st!==null&&st<sg*0.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${sg.toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`,'salute']);
+  const sl=avgLast('sleep',7);if(sl!==null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`,'salute']);
+  const lb=bodyLogs().filter(x=>x.weight).pop();if(!lb||-daysTo(lb.date)>=7)out.push(['info','Check-in settimanale','In Progressi: peso al mattino a digiuno e vita all\'ombelico. Bastano 30 secondi.','check']);
   return out}
 /* ---------- briefing e risposte ---------- */
 Object.assign(AREA_SAY,{
@@ -2536,11 +2961,11 @@ V.coach=function(){const p=fitP();if(S.ana&&S.ana.auto&&anaOf(p))S.ana=null;
   const tab=S.coachTab||'train';
   return creHead('Crescita','Il tuo coach')+`<div class="seg3 rise ctabs">${[['train','Allenamento'],['food','Nutrizione'],['prog','Progressi']].map(([k,l])=>`<button class="${tab===k?'on':''}" data-g="ctab" data-v="${k}">${l}</button>`).join('')}</div>`
     +(tab==='food'?foodHtml(p):tab==='prog'?progHtml(p):trainHtml(p))};
-function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes(),G=FX().GOALS[fitGoal(p)];
-  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><em>Ciclo ${c.n} · settimana ${Math.min(c.week,4)} di 4${c.deload?' · scarico':''}</em><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b></div>${rd?`<span class="rdy ${rd.lvl}">${rd.label}</span>`:''}</div>
-   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${ses.ex.length} esercizi · ${ses.sets} serie · fatica ${ses.rpe} su 10 · ${fitDur(p)} minuti</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
-   <ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
-   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p></section>
+function trainHtml(p){const tg=fitFreq(p),d=fitWeekDone(),letter=fitNextLetter(),rd=readiness(),ses=fitSession(p,letter,{light:rd&&rd.lvl==='low'}),c=ses.cyc,planned=fitPlannedThisWeek(),sug=d+planned.length<tg?fitSuggestSlots(tg-d-planned.length):[],notes=coachNotes().filter(n=>n[3]!=='salute'&&n[3]!=='check').sort((a,b)=>(a[0]==='ok')-(b[0]==='ok')),G=FX().GOALS[fitGoal(p)];
+  return `<section class="panel rise" style="--i:0"><div class="cw"><div class="cw-ring">${[...Array(tg)].map((_,i)=>`<i class="${i<d?'on':''}"></i>`).join('')}</div><div><b>${d} su ${tg} ${plur(tg,'allenamento','allenamenti')}</b><span>Ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4${c.deload?', scarico':''}</span></div>${rd&&rd.lvl==='ok'?`<span class="rdy ok">${rd.label}</span>`:''}</div>
+   <div class="nextw"><div><em>Prossima</em><b>${esc(ses.name)}</b><span>${fitDur(p)} minuti · fatica ${ses.rpe} su 10</span></div><button class="btn pri" data-g="wkstart" data-v="${letter}">Inizia</button></div>
+   ${subFold('cosed','Gli esercizi',`<ul class="sesl">${ses.ex.map(x=>`<li><b>${esc(x.n)}</b><span>${x.sets} × ${x.r[0]}-${x.r[1]}${x.time?' s':''}${x.uni?' per lato':''}</span></li>`).join('')}<li><b>${esc(ses.cond.n)}</b><span>${ses.cond.min} min</span></li></ul>
+   <p class="note" style="margin:8px 0 0">${esc(FX().SPLITS[tg].n)} · ${esc(G.n.toLowerCase())}: ${esc(G.focus)}</p>`,ses.ex.length+' esercizi, '+ses.sets+' serie')}</section>
   ${notes.length?`<section class="panel rise" style="--i:1"><h2>Il coach dice</h2>${notes.map(([tone,t,s])=>`<div class="cnote ${tone}"><b>${esc(t)}</b><span>${esc(s)}</span></div>`).join('')}</section>`:''}
   <section class="panel rise" style="--i:2"><h2>Questa settimana</h2>
    ${planned.map(x=>`<div class="crow"><span>${ico('cal')}</span><b>${cap(dayName(x.d))}${x.e.time?' alle '+x.e.time:''}</b><em>in agenda</em></div>`).join('')}
@@ -2601,43 +3026,46 @@ function workoutHtml(){const W=S.wk,ex=W.ex;
 /* ---------- alimentazione ---------- */
 function foodHtml(p){const a=anaOf(p),T=nutTargets(p),N=nutState(p),FD=GR.food||{},t=todayStr(),trainDay=dayEvents(t).some(e=>/^Allenamento/i.test(e.title))||wlogs().some(x=>x.date===t),w=weightTrend();
   const tip=FD.TIPS[Math.floor(Date.parse(t)/864e5)%FD.TIPS.length];
-  return `<section class="panel rise" style="--i:0"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
-   ${T?`<div class="ngrid"><div><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno · circa ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', mezzo in più oggi':''}</span></div></div>
-    <p class="note" style="margin:10px 0 0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>
-    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
-    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
-  <section class="panel rise" style="--i:1"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
+  return `<section class="panel rise" style="--i:0"><h2>Abitudine ${N.i+1} di ${N.H.length}</h2><div class="habit"><b>${esc(N.cur.t)}</b><span>${esc(N.cur.w)}</span></div>
    <ul class="clist">${N.cur.how.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
    <div class="flab">${esc(N.cur.q)}</div><div class="chips">${ach('hab','1','Sì',N.today===true)}${ach('hab','0','Non oggi',N.today===false)}</div>
    <div class="hdots" aria-label="Ultimi 14 giorni">${N.marks.map(m=>`<i class="${m===true?'y':m===false?'n':''}"></i>`).join('')}</div>
    <p class="note" style="margin:6px 0 0">${N.yes} su 14 giorni. Si passa alla prossima quando la rispetti almeno 5 giorni su 7 per due settimane.</p>
    ${N.ready?`<button class="btn pri" data-g="hnext">Passa alla prossima abitudine</button>`:''}</section>
+  <section class="panel rise" style="--i:1"><h2>I tuoi numeri guida <small>stima indicativa</small></h2>
+   ${T?`<div class="ngrid"><div class="wide"><em>Calorie al giorno</em><b>${T.kcal[0].toLocaleString('it-IT')}–${T.kcal[1].toLocaleString('it-IT')}</b><span>kcal</span></div><div><em>Proteine</em><b>${T.prot[0]}–${T.prot[1]}</b><span>g al giorno, ${T.palms} ${plur(T.palms,'palmo','palmi')} a pasto</span></div><div><em>Acqua</em><b>${fmt1(T.water)}</b><span>litri${trainDay?', +0,5 oggi':''}</span></div></div>
+    ${subFold('conum','Come sono calcolati',`<p class="note" style="margin:0">Calcolata su peso, altezza, età, lavoro e allenamenti (consumo stimato ${T.tdee.toLocaleString('it-IT')} kcal). Per l'obiettivo «${esc(FX().GOALS[T.goal].n.toLowerCase())}» ${T.goal==='grasso'?'c\'è un taglio moderato, mai sotto il metabolismo di base':'resta vicina al consumo'}. Non è una dieta: è un punto di partenza che il coach corregge guardando il peso.</p>`)}
+    ${w&&T.goal==='grasso'&&w.per>-0.15&&-daysTo(w.since)>=20?`<div class="cnote warn"><b>Il peso è fermo da 3 settimane</b><span>Abbassa la stima di 150 kcal: di solito basta un condimento o uno spuntino in meno.</span></div><button class="btn sm" data-g="nadj" data-v="-150">Aggiorna la stima</button>`:''}
+    ${T.adj?`<p class="note">Correzione applicata: ${T.adj} kcal. <button class="lnk" data-g="nadj" data-v="0">Annulla</button></p>`:''}`:'<p class="note">Completa l\'anamnesi con altezza, età e peso per vedere i numeri.</p>'}</section>
   <section class="panel rise" style="--i:2"><h2>${trainDay?'Oggi ti alleni':'Oggi riposo'}</h2>
    ${trainDay?`<p style="margin:0 0 8px">${esc(FD.TRAIN_FOOD.pre)}</p><p style="margin:0">${esc(FD.TRAIN_FOOD.post)}</p>`:`<p style="margin:0">${esc(FD.TRAIN_FOOD.rest)}</p>`}
-   <div class="flab" style="margin-top:12px">Le tue fonti di proteine</div><p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>
-   ${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>Consiglio del giorno</h2><p style="margin:0">${esc(tip)}</p></section>
+   <p class="note" style="margin:10px 0 0"><b>Consiglio del giorno.</b> ${esc(tip)}</p></section>
+  ${fold('coprot','Le tue fonti di proteine',`<p style="margin:0">${esc(FD.PROTEIN[(a&&a.diet)||'onnivoro'])}</p>${a&&a.al?`<p class="note">Escludi sempre: ${esc(a.al)}.</p>`:''}`,false)}
   <p class="note" style="padding:0 6px">Indicazioni generali per persone sane. Con una malattia, in gravidanza o se assumi farmaci, il riferimento è il medico o un nutrizionista.</p>`}
+/* riquadro richiudibile dentro un pannello, e misure registrate con la possibilità di togliere quella sbagliata */
+const subFold=(key,title,body,n)=>`<details class="fold sub" data-fold="${key}"${ls.get('fold.'+key)==='1'?' open':''}><summary><h2>${title}${n?` <small>${n}</small>`:''}</h2></summary>${body}</details>`;
+const logRows=(l,txt)=>l.map(x=>`<div class="crow lgrow"><b>${txt(x)}<em>${shortDate(x.date)}${x.time?' alle '+x.time:''}</em></b><button class="btn sm" data-g="logdel" data-v="${x.id}" aria-label="Togli la misura del ${shortDate(x.date)}">Togli</button></div>`).join('');
 /* ---------- progressi ---------- */
 function progHtml(p){const a=anaOf(p),tests=p.tests||[],first=tests[0],last=tests[tests.length-1],c=fitCycle(p),cs=cycleStats(p,c.n),lb=bodyLogs().filter(x=>x.weight).pop(),w=weightTrend(),F=FX();
   const pats=['squat','cerniera','spinta','tirata','spalle','core','core2'];
-  return `<section class="panel rise" style="--i:0"><h2>Test <small>${tests.length?shortDate(last.date):'da fare'}</small></h2>
-   ${tests.length?`<table class="tbl"><tr><th></th><th>Inizio</th>${tests.length>1?'<th>Ultimo</th><th></th>':''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
-     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
-   <button class="btn${c.over?' pri':''}" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':'Ripeti i test'}</button></section>
+  const due=!lb||-daysTo(lb.date)>=7,bl=bodyLogs().filter(x=>x.weight),kg=x=>String(x).replace('.',',')+' kg';
+  const form=`<div class="grid2" style="margin-top:12px"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div><button class="btn${due?' pri':''}" style="margin-top:10px" data-g="bodysave">Registra check-in</button>`;
+  return `<section class="panel rise" style="--i:0" data-fold="cocheck"><h2>Peso e misure <small>${due?'check-in da fare':'prossimo '+dayName(addDays(lb.date,7))}</small></h2>
+   ${lb?`<p class="cbig num">${kg(lb.weight)}${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
+   ${bl.length>1?`<div class="wspark">${(()=>{const b=bl.slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}
+   ${due?form:subFold('coform','Nuovo check-in',form)}
+   ${bl.length?subFold('cobody','Misure registrate',logRows(bl.slice(-8).reverse(),x=>`${kg(x.weight)}${x.waist?` · ${String(x.waist).replace('.',',')} cm`:''}`),bl.length):''}</section>
   <section class="panel rise" style="--i:1"><h2>Ciclo ${c.n} <small>settimana ${Math.min(c.week,4)} di 4</small></h2>
-   <p style="margin:0">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?` · fatica media ${fmt1(cs.rpe)} su 10`:''}.</p></section>
-  <section class="panel rise" style="--i:2"><h2>Peso e misure <small>una volta a settimana</small></h2>
-   ${lb?`<p class="cbig num">${String(lb.weight).replace('.',',')} kg${lb.waist?` · vita ${String(lb.waist).replace('.',',')} cm`:''}</p><p class="note" style="margin:0 0 10px">${shortDate(lb.date)}${w?` · ${w.per>=0?'+':''}${fmt1(w.per)} kg a settimana`:''}</p>`:''}
-   <div class="grid2"><label class="field">Peso (kg)<input type="text" inputmode="decimal" id="gw" placeholder="es. 98,4"></label><label class="field">Vita (cm)<input type="text" inputmode="decimal" id="gwa" placeholder="facoltativo"></label></div>
-   <button class="btn" data-g="bodysave">Registra check-in</button>
-   ${bodyLogs().filter(x=>x.weight).length>1?`<div class="wspark">${(()=>{const b=bodyLogs().filter(x=>x.weight).slice(-12),mn=Math.min(...b.map(x=>x.weight)),mx=Math.max(...b.map(x=>x.weight)),r=Math.max(.5,mx-mn);return b.map(x=>`<i title="${x.weight}" style="height:${20+(x.weight-mn)/r*60}%"></i>`).join('')})()}</div>`:''}</section>
-  <section class="panel rise" style="--i:3"><h2>I tuoi livelli</h2>${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
-   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p></section>
+   <p style="margin:0 0 10px">${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target} previste${cs.rpe?`, fatica media ${fmt1(cs.rpe)} su 10`:''}.</p>
+   ${tests.length?`<table class="tbl"><tr><th>Test</th><th>${shortDate(first.date)}</th>${tests.length>1?`<th>${shortDate(last.date)}</th><th></th>`:''}</tr>${F.TESTS.map(t=>{const f=first[t.k],l=last[t.k];if(f==null&&l==null)return '';const dlt=f!=null&&l!=null?l-f:null,better=t.k==='rhr'?dlt<0:dlt>0;
+     return `<tr><td>${t.n}</td><td class="num">${f??'—'}</td>${tests.length>1?`<td class="num">${l??'—'}</td><td class="num ${dlt?better?'up':'dn':''}">${dlt?(dlt>0?'+':'')+dlt:''}</td>`:''}</tr>`}).join('')}</table>`:''}
+   <button class="btn${c.over?' pri':''}" style="margin-top:12px" data-g="rtopen">${c.over?'Ciclo finito: ripeti i test':tests.length?'Ripeti i test':'Fai i test'}</button></section>
+  ${fold('colev','I tuoi livelli',`${pats.map(k=>{const ce=curEx(p,k);return ce.e?`<div class="crow lvrow"><span class="lvl">${ce.idx+1}/${ce.lad.length}</span><b>${esc(ce.e.n)}<em>${esc(F.PAT_N[k])}${ce.load?' · '+String(ce.load).replace('.',',')+' kg':''}</em></b></div>`:''}).join('')}
+   <p class="note">Si sale quando completi il massimo delle ripetizioni in tutte le serie con fatica fino a 8. Con dolore si scende di un livello.</p>`,false)}
   <section class="panel rise" style="--i:4"><h2>La tua anamnesi</h2>
    <p style="margin:0 0 6px">${esc(F.GOALS[fitGoal(p)].n)} · ${fitFreq(p)} × ${fitDur(p)} min ${fitPlace(p)==='casa'?'a casa':'in palestra'}${(a.pains||[]).length?' · attenzione a '+a.pains.map(x=>(F.PAINS.find(y=>y[0]===x)||[0,x])[1].toLowerCase()).join(', '):''}</p>
    ${a.why?`<p class="note" style="margin:0 0 8px">Il tuo perché: «${esc(a.why)}»</p>`:''}
-   <button class="btn" data-g="aedit">Modifica anamnesi</button></section>`}
+   <button class="btn" style="margin-top:10px" data-g="aedit">Modifica anamnesi</button></section>`}
 /* ---------- anamnesi: lettura e salvataggio ---------- */
 function anaRead(){const A=S.ana&&S.ana.a;if(!A)return;const num=id=>{const el=document.getElementById(id);if(!el)return undefined;const x=parseFloat(String(el.value).replace(',','.'));return x>0?x:null};const txt=id=>{const el=document.getElementById(id);return el?el.value.trim():undefined};
   for(const [id,k] of [['a_by','by'],['a_h','h'],['a_w','w'],['a_wa','wa'],['a_sl','sl']]){const x=num(id);if(x!==undefined)A[k]=x}
@@ -2666,15 +3094,17 @@ async function hkImport(txt){if(!/ATLAS-SALUTE/i.test(txt||'')&&!/(passi|riposo|
   const t=todayStr(),y=addDays(t,-1),by={};for(const [k,v] of Object.entries(r.vals)){if(k==='weight')continue;const d=r.date||(['steps','kcal','exm'].includes(k)?y:t);(by[d]=by[d]||{})[k]=v}
   const items=Object.entries(by).map(([d,vals])=>({...(dayLog(d)||{_k:'daylog',id:nid(),date:d}),...vals,src:'watch'}));
   if(r.vals.weight){const d=r.date||t,cur=bodyLogs().find(x=>x.date===d);items.push({...(cur||{_k:'body',id:nid(),date:d}),weight:r.vals.weight,waist:(cur&&cur.waist)||null})}
-  S.hkWait=false;S.hkManual=false;try{ls.set('hkLast',String(Date.now()))}catch(e){}
+  ls.set('hkWait','');S.hkManual=false;try{ls.set('hkLast',String(Date.now()))}catch(e){}
   if(await saveItems(items))toast(`Importati ${r.n} ${plur(r.n,'valore','valori')} dall'Apple Watch`)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.hkWait&&S.view==='salute'){toast('Tocca «Importa i dati copiati» per salvarli');draw()}});
+/* il comando si apre fuori da Atlas: al ritorno, anche se l'app è ripartita, il pulsante diventa «Importa» per 10 minuti */
+const hkPending=()=>Date.now()-(Number(ls.get('hkWait'))||0)<6e5;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&hkPending()&&(S.view==='salute'||S.view==='crescita')){toast('Tocca «Importa» per salvare i dati copiati');draw()}});
 /* ---------- salute: andamenti e segnali ---------- */
 function bpClass(s,d){return s>=140||d>=90?['bad','Alta']:s>=120||d>=70?['warn','Elevata']:['ok','Nella norma']}
 function healthNotes(){const out=[],t=todayStr(),rb=hkBase('rhr');
   if(rb){const l=hkSeries('rhr',3).filter(x=>x.date>addDays(t,-3));if(l.length===3&&l.every(x=>x.rhr>=rb+7))out.push(['warn','Battito a riposo alto da 3 giorni',`Circa ${Math.round(l[2].rhr-rb)} battiti sopra il tuo solito. Può essere stanchezza, stress, alcol o un malanno in arrivo: riposa di più e alleggerisci gli allenamenti. Se continua o hai altri sintomi, senti il medico.`])}
-  const sl=avgLast('sleep',7);if(sl!=null&&sl<6)out.push(['info','Dormi meno di 6 ore',`Media ${fmt1(sl)} ore negli ultimi 7 giorni. Il sonno è il primo strumento di recupero: prova orari regolari e niente schermi nell'ultima mezz'ora.`]);
-  const st=avgLast('steps',7);if(st!=null&&st<4000)out.push(['info','Poco movimento',`Media ${Math.round(st).toLocaleString('it-IT')} passi. Due camminate di 10 minuti al giorno fanno già la differenza.`]);
+  const sl=avgLast('sleep',7);if(sl!=null&&sl<6)out.push(['info','Dormi meno di 6 ore',`Media ${fmt1(sl)} ore negli ultimi 7 giorni. Il sonno è il primo strumento di recupero: prova orari regolari e niente schermi nell'ultima mezz'ora.`]);else if(sl!=null&&sl<7)out.push(['info','Dormi poco',`Media ${fmt1(sl)} ore: sotto le 7 il recupero e la fame peggiorano. Prova ad andare a letto 30 minuti prima.`]);
+  const st=avgLast('steps',7);if(st!=null&&st<4000)out.push(['info','Poco movimento',`Media ${Math.round(st).toLocaleString('it-IT')} passi. Due camminate di 10 minuti al giorno fanno già la differenza.`]);else if(st!=null&&st<stepsGoal()*.85)out.push(['info','Passi sotto l\'obiettivo',`Media ${Math.round(st).toLocaleString('it-IT')} al giorno, obiettivo ${stepsGoal().toLocaleString('it-IT')}. Una camminata di 15 minuti dopo pranzo vale circa 1.500 passi.`]);
   const bp=itemsOf('bp').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(-3),hi=bp.filter(x=>x.sys>=140||x.dia>=90).length;
   if(hi>=2)out.push(['warn','Pressione alta in più misurazioni','Due o più misurazioni recenti sopra 140/90: parlane con il tuo medico.']);else if(hi===1)out.push(['info','Una misurazione alta','Rimisurala dopo 5 minuti seduto e tranquillo, alla stessa ora per qualche giorno.']);
   return out}
@@ -2685,24 +3115,26 @@ function hkTile(label,field,unit,mode){const l=hkSeries(field,7);if(!l.length)re
   let sub=mode==='avg'?`media ${l.length} ${plur(l.length,'giorno','giorni')}`:shortDate(last.date);
   if(field==='steps')sub+=` · obiettivo ${stepsGoal().toLocaleString('it-IT')}`;else if(base!=null&&mode!=='avg'){const dlt=v-base;sub+=` · di solito ${f(base)}`;if(Math.abs(dlt)>=1)sub+=` (${dlt>0?'+':''}${f(dlt)})`}
   return `<div class="htile"><em>${label}</em><b>${f(v)} <small>${unit}</small></b><span>${sub}</span>${hkSpark(field)}</div>`}
-V.salute=function(){const t=todayStr(),rd=readiness(),last=Number(ls.get('hkLast'))||0,notes=healthNotes(),H=GR.health||{steps:[]},bp=itemsOf('bp').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)),d=dayLog(t)||{},lb=bp[0],bc=lb?bpClass(lb.sys,lb.dia):null;
+V.salute=function(){const t=todayStr(),rd=readiness(),lw=itemsOf('daylog').filter(x=>x.src==='watch').map(x=>x.date).sort().pop(),hl=Number(ls.get('hkLast'))||0,last=[hl?isoOf(new Date(hl)):'',lw||''].sort().pop(),wait=hkPending(),notes=healthNotes(),H=GR.health||{steps:[]},bp=itemsOf('bp').sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)),d=dayLog(t)||{},lb=bp[0],bc=lb?bpClass(lb.sys,lb.dia):null;
+  const paste=`<button class="${wait?'btn pri':'lnk'}" data-g="hkpaste">Importa i dati copiati</button>`,run=`<button class="${wait?'lnk':'btn pri'}" data-g="hkrun">${wait?'Ripeti il comando':'Aggiorna da Apple Watch'}</button>`;
+  const bform=`<div class="grid3"><label class="field">Massima<input type="number" inputmode="numeric" id="bps" placeholder="120"></label><label class="field">Minima<input type="number" inputmode="numeric" id="bpd" placeholder="80"></label><label class="field">Battito<input type="number" inputmode="numeric" id="bph" placeholder="64"></label></div>
+   <button class="btn" style="margin-top:10px" data-g="bpsave">Registra pressione</button><p class="note" style="margin:8px 0 0">Misurala seduto, dopo 5 minuti di riposo, braccio all'altezza del cuore. Sopra 140/90 in più misurazioni parlane con il medico.</p>`;
+  const how=`<p class="note" style="margin:0 0 8px">Il comando legge i dati sul telefono e li copia; qui li importi e Atlas li cifra. Non passano da nessun altro servizio.</p><ol class="hsteps">${H.steps.map(([a,b])=>`<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ol><p class="note">${esc(H.note)}</p>`;
   return creHead('Crescita','Salute')+`
-  <section class="panel rise" style="--i:0"><h2>Apple Watch <small>${last?'aggiornato '+dayName(isoOf(new Date(last))):'mai aggiornato'}</small></h2>
-   <div class="hkbtns"><button class="btn pri" data-g="hkrun">Aggiorna da Apple Watch</button><button class="btn${S.hkWait?' pri':''}" data-g="hkpaste">Importa i dati copiati</button></div>
-   <p class="note" style="margin:8px 0 0">Il comando «${esc(H.shortcut)}» legge i dati sul telefono e li copia; qui li importi e Atlas li cifra. Non passano da nessun altro servizio.</p>
-   ${S.hkManual?`<label class="field" style="margin-top:10px">Incolla il testo del comando<textarea id="hktxt" rows="3" placeholder="ATLAS-SALUTE passi=8123 riposo=58 …"></textarea></label><button class="btn" data-g="hktext">Importa</button>`:''}
-   ${fold('hkhow','Come creare il comando «'+esc(H.shortcut)+'»',`<ol class="hsteps">${H.steps.map(([a,b])=>`<li><b>${esc(a)}</b><span>${esc(b)}</span></li>`).join('')}</ol><p class="note">${esc(H.note)}</p>`,!last)}</section>
-  ${rd?`<section class="panel rise" style="--i:1"><h2>Prontezza di oggi</h2><div class="rdbig ${rd.lvl}"><b>${rd.label}</b><span>${esc(cap(rd.why.join(', ')))}.</span></div><p class="note" style="margin:8px 0 0">${esc(rd.tip)} Calcolata confrontando battito a riposo, HRV e sonno con i tuoi valori delle ultime settimane.</p></section>`:''}
+  <section class="panel rise" style="--i:0"><h2>Apple Watch <small>${last?'aggiornato '+dayName(last):'mai aggiornato'}</small></h2>
+   <div class="hkbtns">${wait?paste+run:run+paste}</div>
+   ${S.hkManual?`<label class="field" style="margin-top:10px">Incolla il testo del comando<textarea id="hktxt" rows="3" placeholder="ATLAS-SALUTE passi=8123 riposo=58 …"></textarea></label><button class="btn" data-g="hktext">Importa</button>`:''}</section>
+  ${last?'':`<section class="panel"><h2>Prima volta: crea il comando «${esc(H.shortcut)}»</h2>${how}</section>`}
+  ${rd?`<section class="panel rise" style="--i:1"><h2>Prontezza di oggi</h2><div class="rdbig ${rd.lvl}"><b>${rd.label}</b><span>${esc(cap(rd.why.join(', ')))}. ${esc(rd.tip)}</span></div></section>`:''}
   ${notes.length?`<section class="panel rise" style="--i:2"><h2>Da tenere d'occhio</h2>${notes.map(([tone,a,b])=>`<div class="cnote ${tone}"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</section>`:''}
-  <section class="panel rise" style="--i:3"><h2>Ultimi 7 giorni</h2><div class="hgrid">
+  ${lw||d.steps!=null||d.sleep!=null||d.rhr!=null?`<section class="panel rise" style="--i:3"><h2>Ultimi 7 giorni</h2><div class="hgrid">
    ${hkTile('Passi','steps','','avg')}${hkTile('Sonno','sleep','ore','avg')}${hkTile('Battito a riposo','rhr','bpm')}${hkTile('HRV','hrv','ms')}${hkTile('VO2 max','vo2','')}${hkTile('Energia attiva','kcal','kcal','avg')}</div>
-   <p class="note" style="margin:8px 0 0">«Di solito» è la tua mediana delle ultime 4 settimane: conta il confronto con te stesso, non con le tabelle.</p></section>
+   <p class="note" style="margin:8px 0 0">«Di solito» è la tua mediana delle ultime 4 settimane: la prontezza si calcola su quella.</p></section>`:''}
   <section class="panel rise" style="--i:4"><h2>Pressione <small>misurata a mano</small></h2>
-   ${lb?`<p class="cbig num">${lb.sys}/${lb.dia}${lb.hr?` <small>· ${lb.hr} bpm</small>`:''}</p><p class="note" style="margin:0 0 10px"><span class="tag ${bc[0]==='ok'?'good':bc[0]}">${bc[1]}</span> ${shortDate(lb.date)} alle ${lb.time}</p>`:''}
-   <div class="grid3"><label class="field">Massima<input type="number" inputmode="numeric" id="bps" placeholder="120"></label><label class="field">Minima<input type="number" inputmode="numeric" id="bpd" placeholder="80"></label><label class="field">Battito<input type="number" inputmode="numeric" id="bph" placeholder="facolt."></label></div>
-   <button class="btn" data-g="bpsave">Registra pressione</button>
-   <p class="note">Misurala seduto, dopo 5 minuti di riposo, braccio all'altezza del cuore. Sopra 140/90 in più misurazioni parlane con il medico.</p></section>
-  ${fold('hkday','Inserisci a mano, senza orologio',`<div class="grid3"><label class="field">Passi<input type="number" inputmode="numeric" id="gsteps" value="${d.steps??''}" placeholder="6500"></label><label class="field">Sonno (ore)<input type="text" inputmode="decimal" id="gsleep" value="${d.sleep!=null?String(d.sleep).replace('.',','):''}" placeholder="7"></label><label class="field">Riposo (bpm)<input type="number" inputmode="numeric" id="grhr" value="${d.rhr??''}" placeholder="60"></label></div><button class="btn" data-g="daysave">Salva oggi</button>`,false)}
+   ${lb?`<p class="cbig num">${lb.sys}/${lb.dia}${lb.hr?` <small>· ${lb.hr} bpm</small>`:''}</p><p class="note" style="margin:0"><span class="tag ${bc[0]==='ok'?'good':bc[0]}">${bc[1]}</span> ${shortDate(lb.date)} alle ${lb.time}</p>
+   ${subFold('hkbp','Nuova misurazione',bform)}${subFold('hkbpl','Misurazioni registrate',logRows(bp.slice(0,8),x=>`${x.sys}/${x.dia}${x.hr?` · ${x.hr} bpm`:''}`),bp.length)}`:bform}</section>
+  ${fold('hkday','Inserisci a mano, senza orologio',`<div class="grid3"><label class="field">Passi<input type="number" inputmode="numeric" id="gsteps" value="${d.steps??''}" placeholder="6500"></label><label class="field">Sonno (ore)<input type="text" inputmode="decimal" id="gsleep" value="${d.sleep!=null?String(d.sleep).replace('.',','):''}" placeholder="7"></label><label class="field">Battito<input type="number" inputmode="numeric" id="grhr" value="${d.rhr??''}" placeholder="60"></label></div><button class="btn" style="margin-top:10px" data-g="daysave">Salva oggi</button>`,false)}
+  ${last?fold('hkcmd','Come creare il comando «'+esc(H.shortcut)+'»',how,false):''}
   <p class="note" style="padding:0 6px">Atlas mostra andamenti e segnali generali, non fa diagnosi. Per sintomi o valori che ti preoccupano, il riferimento è il medico.</p>`};
 /* ---------- Crescita: panoramica di oggi ----------
    Un nucleo stile Atlas con un arco per area (coach, salute, piano, chitarra, inglese),
@@ -2710,17 +3142,22 @@ V.salute=function(){const t=todayStr(),rd=readiness(),last=Number(ls.get('hkLast
 const CRE_COL={coach:'#E8A065',salute:'#E58A9A',piano:'#D9B77C',chitarra:'#7FBF95',inglese:'#8FADDE'};
 const EDU_VIEW_OF={piano:'pianoforte',chitarra:'chitarra',inglese:'inglese'};
 function eduToday(k){const r=eduRec(k),t=todayStr();return Object.values(r.done||{}).includes(t)||Object.values(r.checks||{}).some(v=>v&&(v.d===t||v===t))}
+/* sessione d'inglese da fare adesso: la tappa in corso, oppure il ripasso quando sono tutte finite */
+const duoCur=r=>duoSkills().findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
+const duoNextAct=r=>{const i=duoCur(r);return i>=0?'duostart|'+i:duoDue(r).length?'duorev|':'duostart|'+Math.max(0,duoSkills().length-1)};
 function creData(){const t=todayStr(),p=fitP(),A=p&&anaOf(p),d=dayLog(t)||{},y=dayLog(addDays(t,-1))||{},rd=A?readiness():null,dr=duoRec(),xp=dr.days[t]||0,goal=dr.goal||20,streak=duoStreak(dr);
   const trainToday=dayEvents(t).find(e=>/^Allenamento/i.test(e.title)),trained=wlogs().some(x=>x.date===t),N=A?nutState(p):null,lb=bodyLogs().filter(x=>x.weight).pop(),hk=itemsOf('daylog').filter(x=>x.src==='watch').sort((a,b)=>a.date.localeCompare(b.date)).pop();
   const edu={};for(const k of EDU_KEYS){const s=eduState(k),a=eduNextAppt(k),r=eduRec(k),last=Object.values(r.done||{}).sort().pop();edu[k]={s,a,today:!!(a&&a.d===t),done:eduToday(k),gap:last?-daysTo(last):null}}
   const day=[];
+  if(!A)day.push({k:'coach',t:'Anamnesi e programma',s:'Qualche domanda e il coach costruisce il programma.',done:false,act:['crego','coach|train','Inizia']});
+  if(A&&fitCycle(p).over)day.push({k:'coach',t:'Test di fine ciclo',s:'Misurano i progressi e aprono il ciclo nuovo.',done:false,act:['growth','rtopen|','Inizia']});
   if(A){if(trainToday||trained)day.push({k:'coach',t:trained?'Allenamento fatto':`${FX().SES_N[fitNextLetter()]}${trainToday&&trainToday.time?' alle '+trainToday.time:''}`,s:trained?'Ottimo: registrato.':rd&&rd.lvl==='low'?'Recupero basso: il coach l\'ha già alleggerita.':'Fatica obiettivo '+fitSession(p,fitNextLetter()).rpe+' su 10.',done:trained,act:trained?null:['growth','wkstart|'+fitNextLetter(),'Inizia']});
     else day.push({k:'coach',t:'Giorno senza allenamento',s:'Recupero attivo: una camminata di 20 minuti a passo svelto.',done:(d.steps||0)>=stepsGoal(),act:null});
-    if(N)day.push({k:'coach',t:N.cur.t,s:N.cur.q,done:N.today===true,no:N.today===false,act:N.today==null?['hab','1','Fatto']:null,act2:N.today==null?['hab','0','Non oggi']:null});
-    if(!lb||-daysTo(lb.date)>=7)day.push({k:'coach',t:'Check-in settimanale',s:'Peso al mattino a digiuno e vita: 30 secondi.',done:false,act:['crego','coach|prog','Registra']})}
-  day.push({k:'salute',t:'Dati dell\'Apple Watch',s:hk&&hk.date>=addDays(t,-1)?'Aggiornati: prontezza e andamenti sono precisi.':'Un tocco per importare sonno, battito e passi.',done:!!(hk&&hk.date===t),act:hk&&hk.date===t?null:['hkrun','','Aggiorna']});
-  for(const k of ['piano','chitarra']){const e=edu[k];if(!e||!(e.today||e.done))continue;day.push({k,t:`${GR.edu[k].n}${e.a&&e.a.d===t?' alle '+e.a.time:''}`,s:e.s.next?'Lezione: '+e.s.next.t:'Ripasso e verifica del modulo',done:e.done,act:e.done?null:['go',EDU_VIEW_OF[k],'Apri']})}
-  if(EDU_KEYS.includes('inglese'))day.push({k:'inglese',t:`Inglese: ${Math.min(xp,goal)} su ${goal} XP`,s:streak?`Serie di ${streak} ${plur(streak,'giorno','giorni')}: non interromperla.`:'Una sessione da 5 minuti basta per partire.',done:xp>=goal,act:xp>=goal?null:['go','inglese','Sessione']});
+    if(N)day.push({k:'coach',t:N.cur.t,s:N.cur.q,done:N.today===true,no:N.today===false,act:N.today==null?['growth','hab|1','Sì']:null,act2:N.today==null?['growth','hab|0','No']:null});
+    if(!lb||-daysTo(lb.date)>=7)day.push({k:'coach',t:'Check-in settimanale',s:'Peso al mattino a digiuno e vita: 30 secondi.',done:false,act:['crego','coach|prog|cocheck','Registra']})}
+  day.push({k:'salute',t:'Dati dell\'Apple Watch',s:hkPending()?'Il comando li ha copiati: ora importali.':'Sonno, battito e passi per la prontezza.',done:!!(hk&&hk.date===t),act:hk&&hk.date===t?null:hkPending()?['growth','hkpaste|','Importa']:['hkrun','','Aggiorna']});
+  for(const k of ['piano','chitarra']){const e=edu[k];if(!e||!(e.today||e.done))continue;day.push({k,t:`${GR.edu[k].n}${e.a&&e.a.d===t?' alle '+e.a.time:''}`,s:e.s.next?e.s.next.t:e.s.testReady?'Verifica del modulo':'Ripasso libero',done:e.done,act:e.done?null:e.s.next||e.s.testReady?['growth',`lesopen|${k}|${e.s.next?e.s.next.id:'test'}`,'Inizia']:['go',EDU_VIEW_OF[k],'Apri']})}
+  if(EDU_KEYS.includes('inglese'))day.push({k:'inglese',t:`Inglese: ${Math.min(xp,goal)} su ${goal} XP`,s:streak?`Serie di ${streak} ${plur(streak,'giorno','giorni')}: non interromperla.`:'Una sessione da 5 minuti basta per partire.',done:xp>=goal,act:xp>=goal?null:['growth',duoNextAct(dr),'Inizia']});
   return {t,p,A,d,y,rd,dr,xp,goal,streak,trainToday,trained,N,lb,hk,edu,day}}
 function creBrief(D){D=D||creData();const out=[],h=new Date().getHours(),left=D.day.filter(x=>!x.done&&!x.no);
   if(!D.A)out.push('Il coach aspetta la tua anamnesi: dieci minuti e il programma è su misura.');
@@ -2732,46 +3169,27 @@ function creBrief(D){D=D||creData();const out=[],h=new Date().getHours(),left=D.
   out.push(left.length?`Ti ${plur(left.length,'manca','mancano')} ${left.length} ${plur(left.length,'cosa','cose')} per chiudere la giornata.`:'Giornata di crescita completata.');
   return out.join(' ')}
 const creArc=(r,frac,col,delay)=>{const C=2*Math.PI*r,f=Math.max(0.002,Math.min(1,frac||0));return `<circle class="trk" cx="110" cy="110" r="${r}"/><circle class="arc" cx="110" cy="110" r="${r}" style="stroke:${col};--c:${C.toFixed(1)};--o:${(C*(1-f)).toFixed(1)};animation-delay:${delay}ms;filter:drop-shadow(0 0 3px ${col}88)" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}"/>`};
-V.crescita=function(){const D=creData(),t=D.t,doneN=D.day.filter(x=>x.done).length,tot=D.day.length,p=D.p,A=D.A;
-  const fr={coach:A?Math.min(1,fitWeekDone()/fitFreq(p)):0,salute:D.rd?({ok:1,mid:.6,low:.3})[D.rd.lvl]:(D.hk?.5:0),piano:D.edu.piano?D.edu.piano.s.modDone/Math.max(1,D.edu.piano.s.ls.length):0,chitarra:D.edu.chitarra?D.edu.chitarra.s.modDone/Math.max(1,D.edu.chitarra.s.ls.length):0,inglese:Math.min(1,D.xp/D.goal)};
-  const keys=['coach','salute',...EDU_KEYS],R={coach:98,salute:86,piano:74,chitarra:62,inglese:50},brief=creBrief(D);
-  const nodes=[['coach','Coach','fit'],['salute','Salute','heart'],['pianoforte','Piano','music','piano'],['chitarra','Chitarra','music','chitarra'],['inglese','Inglese','book','inglese']];
-  const card=(k,go,ic,name,st,lines,pct,acts)=>`<section class="panel ccard rise" style="--i:${keys.indexOf(k)+3};--cc:${CRE_COL[k]}"><button class="cch" data-go="${go}"><span class="cci">${ico(ic)}</span><b>${name}</b>${st?`<span class="ccs">${st}</span>`:''}<span class="cca">›</span></button>
-    ${lines.filter(Boolean).map(l=>`<p class="ccl">${l}</p>`).join('')}${pct!=null?`<div class="ccbar"><i style="width:${Math.round(Math.max(0,Math.min(1,pct))*100)}%"></i></div>`:''}${acts?`<div class="btns" style="margin-top:10px">${acts}</div>`:''}</section>`;
-  let coachC;if(!A)coachC=card('coach','coach','fit','Coach','da configurare',['Anamnesi, test e programma su misura: è il primo passo.'],null,'<button class="btn sm pri" data-go="coach">Inizia l\'anamnesi</button>');
-  else{const c=fitCycle(p),d=fitWeekDone(),tg=fitFreq(p),pl=fitPlannedThisWeek().filter(x=>x.d>=t)[0],cs=cycleStats(p,c.n),notes=coachNotes().filter(x=>x[0]!=='ok'),reg=[];
-    if(!D.lb||-daysTo(D.lb.date)>=7)reg.push('peso e vita');if(D.N&&D.N.today==null)reg.push('l\'abitudine di oggi');if(c.over)reg.push('i test di fine ciclo');
-    coachC=card('coach','coach','fit','Coach',c.over?'ritest':c.deload?'scarico':`${d}/${tg}`,[
-      `<b>Prossimo:</b> ${esc(FX().SES_N[fitNextLetter()])}${pl?' · '+cap(dayName(pl.d))+(pl.e.time?' alle '+pl.e.time:''):' · da mettere in agenda'}`,
-      `<b>Avanzamento:</b> ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4 · ${cs.done} ${plur(cs.done,'seduta','sedute')} su ${cs.target}${cs.rpe?' · fatica media '+fmt1(cs.rpe):''}`,
-      notes.length?`<b>Stato:</b> ${esc(notes[0][1])}`:'<b>Stato:</b> tutto in linea con il programma',
-      reg.length?`<b>Da registrare:</b> ${reg.join(', ')}`:''],cs.done/Math.max(1,cs.target),`<button class="btn sm pri" data-act="growth" data-v="wkstart|${fitNextLetter()}">Inizia la seduta</button><button class="btn sm" data-act="crego" data-v="coach|prog">Progressi</button>`)}
-  const hs=hkSeries('steps',7),stAvg=hs.length?Math.round(hs.reduce((s,x)=>s+x.steps,0)/hs.length):null,sl=D.d.sleep??null,bp=itemsOf('bp').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).pop();
-  const salC=card('salute','salute','heart','Salute',D.rd?D.rd.label.toLowerCase():'',[
-    D.rd?`<b>Prontezza:</b> ${esc(cap(D.rd.why.join(', ')))}`:'<b>Prontezza:</b> servono qualche giorno di dati dell\'orologio',
-    `<b>Passi:</b> ${stAvg!=null?stAvg.toLocaleString('it-IT')+' al giorno (media 7 giorni) · obiettivo '+stepsGoal().toLocaleString('it-IT'):'nessun dato'}`,
-    `<b>Sonno:</b> ${sl!=null?fmt1(sl)+' ore stanotte':'—'}${D.d.rhr!=null?' · <b>battito a riposo</b> '+Math.round(D.d.rhr):''}${D.d.hrv!=null?' · <b>HRV</b> '+Math.round(D.d.hrv)+' ms':''}`,
-    bp?`<b>Pressione:</b> ${bp.sys}/${bp.dia} · ${esc(shortDate(bp.date))}`:'',
-    `<b>Tracciamento:</b> ${D.hk?'ultimo import '+esc(dayName(D.hk.date)):'non ancora collegato'}`],D.rd?fr.salute:null,`<button class="btn sm pri" data-act="hkrun">Aggiorna da Apple Watch</button>`);
-  const eduC=k=>{const e=D.edu[k];if(!e)return '';const s=e.s,T=s.C.teacher,go=EDU_VIEW_OF[k];
-    if(k==='inglese')return card(k,go,'book','Inglese',D.streak?D.streak+' 🔥':'',[
-      `<b>Oggi:</b> ${Math.min(D.xp,D.goal)} su ${D.goal} XP${D.streak?' · serie di '+D.streak+' '+plur(D.streak,'giorno','giorni'):''}`,
-      `<b>Corso con ${esc(T.name)}:</b> modulo ${s.m+1}, ${s.modDone} ${plur(s.modDone,'lezione','lezioni')} su ${s.ls.length||'—'}${s.next?' · prossima «'+esc(s.next.t)+'»':''}`,
-      e.a?`<b>Appuntamento:</b> ${esc(cap(dayName(e.a.d)))} alle ${e.a.time}`:''],D.xp/D.goal,`<button class="btn sm pri" data-act="crego" data-v="inglese">Sessione</button>`);
-    return card(k,go,'music',s.C.n,s.locked?'in arrivo':s.testReady?'verifica':`${s.modDone}/${s.ls.length}`,[
-      `<b>Prossima:</b> ${s.locked?'modulo in preparazione':s.testReady?'verifica del modulo '+(s.m+1):'«'+esc(s.next.t)+'»'}${e.a?' · '+esc(cap(dayName(e.a.d)))+' alle '+e.a.time:''}`,
-      `<b>Progressi:</b> modulo ${s.m+1} «${esc(s.mod.t)}» · corso al ${s.pct}%`,
-      e.gap!=null&&e.gap>=5?`<b>Stato:</b> ultima lezione ${e.gap} giorni fa: ${esc(T.name)} ti aspetta`:e.gap!=null?`<b>Stato:</b> ultima lezione ${e.gap===0?'oggi':e.gap===1?'ieri':e.gap+' giorni fa'}`:''],s.ls.length?s.modDone/s.ls.length:null,`<button class="btn sm pri" data-act="crego" data-v="${go}">${s.testReady?'Fai la verifica':'Apri la lezione'}</button>`)};
-  return `<header class="top"><span style="width:44px"></span><h1><span class="kick">Crescita</span>Oggi</h1><button class="ib" data-act="crespeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
-   <section class="crehero rise" style="--i:0"><div class="crecore"><div class="hx-glow"></div><div class="hx-ring r1"></div><div class="hx-ring r2"></div><div class="hx-ring r3"></div>
-     <svg class="hx-arcs" viewBox="0 0 220 220" aria-hidden="true"><circle class="ticks" cx="110" cy="110" r="108"/>${keys.map((k,i)=>creArc(R[k],fr[k],CRE_COL[k],150+i*140)).join('')}</svg>
-     <div class="crec"><b class="num">${doneN}<small>/${tot}</small></b><span>${doneN>=tot?'giornata chiusa':'fatte oggi'}</span></div></div>
-    <div class="crenodes">${nodes.filter(n=>!n[3]||EDU_KEYS.includes(n[3])).map((n,i)=>{const k=n[3]||n[0];return `<button class="cnode" data-go="${n[0]}" style="--cc:${CRE_COL[k]};--d:${400+i*90}ms"><i>${ico(n[2])}</i><span>${n[1]}</span><em class="num">${Math.round(fr[k]*100)}%</em></button>`}).join('')}</div>
-    <p class="cresay">${esc(brief)}</p></section>
-   <section class="panel rise" style="--i:1"><h2>La giornata di crescita <small>${doneN} su ${tot}</small></h2>${D.day.map(x=>`<div class="cday${x.done?' ok':''}${x.no?' no':''}" style="--cc:${CRE_COL[x.k]}"><span class="cdk">${x.done?'✓':x.no?'–':''}</span><span class="cdt"><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span>${x.act2?`<button class="btn sm" data-act="${x.act2[0]==='hab'?'growth':x.act2[0]}" data-v="${x.act2[0]==='hab'?'hab|'+x.act2[1]:x.act2[1]}">${x.act2[2]}</button>`:''}${x.act?`<button class="btn sm pri" data-act="${x.act[0]==='hab'?'growth':x.act[0]==='growth'?'growth':x.act[0]}" data-v="${x.act[0]==='hab'?'hab|'+x.act[1]:x.act[1]}">${x.act[2]}</button>`:''}</div>`).join('')}
-    <p class="note" style="margin:8px 0 0">Le voci si spuntano da sole quando registri quello che hai fatto.</p></section>
-   ${coachC}${salC}${EDU_KEYS.map(eduC).join('')}`};
-
+/* prossimi appuntamenti che non sono di oggi: uno per area, aprono il punto dove si gestiscono */
+function creNext(D){const t=D.t,out=[];
+  if(D.A){const pl=fitPlannedThisWeek().find(x=>x.d>t),miss=fitFreq(D.p)-fitWeekDone()-fitPlannedThisWeek().length;
+    if(pl)out.push({k:'coach',go:'coach',t:'Allenamento',w:pl.d,h:pl.e.time});else if(miss>0)out.push({k:'coach',go:'coach',t:'Allenamento',no:`${miss} da pianificare`})}
+  for(const k of EDU_KEYS){const r=eduRec(k),e=D.edu[k];if(!(r.sched||[]).length)continue;const go=EDU_VIEW_OF[k],sec='esched_'+k;
+    if(!(r.evIds||[]).length){out.push({k,go,sec,t:GR.edu[k].n,no:'da mettere in agenda'});continue}
+    let b=null;for(const s of r.sched)for(let i=1;i<=7;i++){const d=addDays(t,i);if(new Date(d+'T12:00:00').getDay()===Number(s.wd)){if(!b||d+s.time<b.d+b.time)b={d,time:s.time};break}}
+    if(b)out.push({k,go,sec,t:GR.edu[k].n,w:b.d,h:b.time,gap:e.gap>=5&&!e.today?e.gap:0})}
+  return out.sort((a,b)=>(a.w||'9').localeCompare(b.w||'9'))}
+V.crescita=function(){const D=creData(),doneN=D.day.filter(x=>x.done).length,tot=D.day.length,p=D.p,A=D.A,c=A&&fitCycle(p),wd=A?fitWeekDone():0,rdN=D.rd?{ok:'buono',mid:'medio',low:'basso'}[D.rd.lvl]:'—';
+  const edu=k=>{const s=D.edu[k]&&D.edu[k].s;return s&&{go:EDU_VIEW_OF[k],label:k==='piano'?'Piano':GR.edu[k].n,ic:'music',col:CRE_COL[k],frac:s.modDone/Math.max(1,s.ls.length),val:s.testReady?'verifica':s.ls.length?s.modDone+'/'+s.ls.length:'in arrivo',aria:'lezioni del modulo '+(s.m+1)}};
+  const head=!A?'Comincia dal coach':c.over?'Ciclo '+c.n+' finito':`Ciclo ${c.n}, settimana ${Math.min(c.week,4)} di 4${c.deload?' · scarico':''}`,next=creNext(D);
+  const btn=(a,pri)=>a?`<button class="btn sm${pri?' pri':''}" data-act="${a[0]}" data-v="${esc(a[1])}">${a[2]}</button>`:'';
+  return `<header class="hm-top"><p class="hm-date">${head}</p><button class="hx-spk" data-act="crespeak" aria-label="Ascolta il brief">${ico('vol')}</button></header>
+   ${hubHtml({area:'cre',mini:true,big:String(doneN),small:'/'+tot,label:doneN>=tot?'giornata chiusa':'fatte oggi',nodes:[
+     {go:'coach',label:'Coach',ic:'fit',col:CRE_COL.coach,frac:A?wd/fitFreq(p):0,val:A?wd+'/'+fitFreq(p):'inizia',aria:'allenamenti della settimana'},
+     {go:'salute',label:'Recupero',ic:'heart',col:CRE_COL.salute,frac:D.rd?{ok:1,mid:.6,low:.3}[D.rd.lvl]:0,val:rdN,aria:'prontezza di oggi'},
+     edu('piano'),edu('chitarra'),
+     EDU_KEYS.includes('inglese')?{go:'inglese',label:'Inglese',ic:'book',col:CRE_COL.inglese,frac:D.xp/D.goal,val:D.xp+' XP',aria:'su '+D.goal+' di oggi'}:null]})}
+   <section class="panel rise" style="--i:1"><h2>La giornata di crescita</h2>${[...D.day].sort((a,b)=>!!(a.done||a.no)-!!(b.done||b.no)).map(x=>`<div class="cday${x.done?' ok':''}${x.no?' no':''}" style="--cc:${CRE_COL[x.k]}"><span class="cdk">${x.done?'✓':x.no?'–':''}</span><span class="cdt"><b>${esc(x.t)}</b>${x.done||x.no?'':`<em>${esc(x.s)}</em>`}</span>${btn(x.act2)}${btn(x.act,true)}</div>`).join('')}</section>
+   ${next.length?`<section class="panel rise" style="--i:2"><h2>Prossimi giorni</h2>${next.map(x=>`<button class="cnx" data-go="${x.go}"${x.sec?` data-sec="${x.sec}"`:''} style="--cc:${CRE_COL[x.k]}"><i></i><span><b>${esc(x.t)}</b>${x.gap?`<em>ultima lezione ${x.gap} giorni fa</em>`:''}</span><strong${x.no?' class="no"':''}>${x.no||esc(cap(dayName(x.w)))+(x.h?', '+x.h:'')}</strong></button>`).join('')}</section>`:''}`};
 /* ---------- studio: i corsi con i maestri ---------- */
 const EDU_DEF={piano:[[1,'21:15'],[4,'21:15']],chitarra:[[2,'21:15'],[0,'10:30']],inglese:[[3,'21:15'],[5,'21:15'],[0,'17:00']]};
 const NOTE_IT={C:'Do',D:'Re',E:'Mi',F:'Fa',G:'Sol',A:'La',B:'Si'};
@@ -3015,15 +3433,15 @@ function duoCheck(e,pick,text){if(e.type==='tiles_en'||e.type==='listen'){return
   if(e.type==='fill')return fillOk({fill:e.fill},text);
   return false}
 /* ---------- viste ---------- */
-function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=sk.findIndex((s,i)=>duoUnlocked(i,r)&&(r.sk[s.id]||0)<3);
-  const ring=Math.min(1,xt/r.goal);
-  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>🔥 ${st===1?'giorno':'giorni'} di fila</em></span>
-    <span class="xpring" style="--p:${ring}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+function duoPathHtml(){const r=duoRec(),sk=duoSkills(),st=duoStreak(r),xt=r.days[todayStr()]||0,due=duoDue(r).length,cur=duoCur(r),S0=sk[cur],full=sk.filter(s=>(r.sk[s.id]||0)>=3).length;
+  return `<section class="panel duo-top rise" style="--i:0"><div class="dstat"><span class="flame${st?' on':''}"><b>${st}</b><em>${st===1?'giorno':'giorni'} di fila</em></span>
+    <span class="xpring" style="--p:${Math.min(1,xt/r.goal)}"><b>${xt}</b><em>XP oggi su ${r.goal}</em></span><span class="xptot"><b>${r.xp}</b><em>XP totali</em></span></div>
+    ${S0?`<button class="cont" data-g="duostart" data-v="${cur}"><span>${ico('play')}</span><div><em>Tappa ${cur+1} · livello ${(r.sk[S0.id]||0)+1} di 3</em><b>${esc(S0.t)}</b><i>Sessione da 5 minuti</i></div></button>`:''}
     ${due?`<button class="cont" data-g="duorev"><span>${ico('spark')}</span><div><em>Ripasso del giorno</em><b>${due} ${plur(due,'frase o parola','frasi e parole')} da ripassare</b><i>Rinfresca prima che le dimentichi</i></div></button>`:''}</section>
-  <div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
+  ${fold('duopath',`Tutte le tappe <small>${full}/${sk.length}</small>`,`<div class="dpath">${sk.map((s,i)=>{const n=r.sk[s.id]||0,open=duoUnlocked(i,r),now=i===cur;return `<div class="dnode${open?'':' lock'}${n>=3?' done':''}${now?' now':''}" style="--x:${[0,1,2,1][i%4]}">
       <button ${open?`data-g="duosk" data-v="${i}"`:'disabled'} aria-label="${esc(s.t)}"><span>${n>=3?ico('check'):open?(i+1):ico('lock')}</span><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16" style="stroke-dashoffset:${100-Math.min(3,n)/3*100}"/></svg></button>
       <b>${esc(s.t)}</b>${now?`<em>${n?'Livello '+(n+1)+' di 3':'Inizia qui'}</em>`:''}</div>`}).join('')}</div>
-  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`}
+  <p class="note" style="text-align:center">Ogni tappa si completa con 3 sessioni da 5 minuti. La teoria è nelle lezioni con Emma.</p>`,false)}`}
 function duoSkillSheet(i){const r=duoRec(),s=duoSkills()[i],n=r.sk[s.id]||0,L=GR.edu.inglese.modules[0].lessons.find(l=>l.id===s.lesson);
   return `<section class="panel duo-sk"><div class="tbub in"><span class="tav big">E</span><div><em>Emma</em><p>Tappa ${i+1}: <b>${esc(s.t)}</b>. ${n>=3?'Completata: puoi rifarla quando vuoi per tenerla fresca.':`Livello ${n+1} di 3: ${['capire le frasi in inglese','comporle e riconoscerle ascoltando','scriverle e dirle da solo'][n]}. Ogni sessione dura circa 5 minuti e non ripete le frasi già viste.`}</p></div></div>
    <div class="btns"><button class="btn pri" data-g="duostart" data-v="${i}">Inizia la sessione</button>${L?`<button class="btn" data-g="lesopen" data-v="inglese|${L.id}" aria-label="Teoria: ${esc(L.t)}">Rivedi la teoria</button>`:''}<button class="btn" data-g="duoskclose">Chiudi</button></div></section>`}
@@ -3050,7 +3468,7 @@ function duoEndHtml(){const D=S.duo,r=duoRec(),acc=Math.round(D.ok/Math.max(1,D.
 let duoMic=null,duoMicT=null;const DUO_MIC_MS=8000;
 function duoMicStop(){clearTimeout(duoMicT);try{duoMic&&duoMic.abort()}catch(e){}duoMic=null}
 async function duoAct(g,v,el){const D=S.duo;
-  if(g==='duosk'){S.duoSk=Number(v);draw();return}
+  if(g==='duosk'){S.duoSk=Number(v);draw();main.querySelector('.duo-sk')?.scrollIntoView({block:'center'});return}
   if(g==='duoskclose'){S.duoSk=null;draw();return}
   if(g==='duostart'||g==='duorev'){const s=duoSession(Number(v),g==='duorev');if(!s){toast('Niente da ripassare oggi');return}S.duo=s;S.duoSk=null;draw();scrollTo(0,0);return}
   if(g==='duoquit'){duoMicStop();D&&(D.rec=false);if(confirm('Uscire dalla sessione? I progressi di questa sessione non vengono salvati.')){S.duo=null;draw()}return}
@@ -3113,11 +3531,12 @@ function eduBody(k,s,C,r,a){
   return `
   <section class="panel rise tcard" style="--i:0"><div class="tbub in"><span class="tav big">${esc(C.teacher.name[0])}</span><div><em>${esc(C.teacher.name)} · ${esc(C.teacher.role)}</em><p>${mdl(teacherSays(k,s))}</p></div></div>
     ${cont?`<button class="cont" data-g="lesopen" data-v="${k}|${cont.id}"><span>${cont.id==='test'?ico('check'):ico('play')}</span><div><em>${cont.id==='test'?'Verifica':'Continua · lezione '+(s.ls.indexOf(cont)+1)}</em><b>${esc(cont.t)}</b>${cont.min?`<i>${cont.min} minuti</i>`:''}</div></button>`:''}
-    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a?` · prossimo appuntamento ${dayName(a.d)} alle ${a.time}`:''}</p></section>
-  ${C.modules.map((M,mi)=>{const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
+    <div class="ebar"><i style="width:${s.pct}%"></i></div><p class="note" style="margin:6px 0 0">Corso completato al ${s.pct}%${a&&(r.evIds||[]).length?`, prossima lezione ${dayName(a.d)} alle ${a.time}`:''}</p></section>
+  ${C.modules.map((M,mi)=>{if(!M.lessons&&mi!==s.m)return '';const cur=mi===s.m,past=mi<s.m;const body=M.lessons?M.lessons.map((L,li)=>{const d=r.done[L.id],open=d||(past||cur)&&(li===0||r.done[M.lessons[li-1].id]);
       return `<button class="lrow${d?' done':''}${open?'':' lock'}" ${open?`data-g="lesopen" data-v="${k}|${L.id}"`:'disabled'}><span>${d?ico('check'):open?ico('play'):ico('lock')}</span><b>${li+1}. ${esc(L.t)}</b><em>${d?shortDate(d):L.min+' min'}</em></button>`}).join('')+`<button class="lrow test${r.tests['m'+mi]&&r.tests['m'+mi].pass?' done':''}${(cur&&s.testReady)||past?'':' lock'}" ${cur&&s.testReady?`data-g="lesopen" data-v="${k}|test"`:'disabled'}><span>${r.tests['m'+mi]&&r.tests['m'+mi].pass?ico('check'):ico('star')}</span><b>Verifica del modulo</b><em>${r.tests['m'+mi]?(r.tests['m'+mi].pass?'superata':'da ripetere'):''}</em></button>`
       :`<p class="note" style="margin:0">${esc(M.g)}</p><p class="note">${C.teacher.name} sta preparando le lezioni: arriveranno prima che tu ci arrivi.</p>`;
-    return fold('emod_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur)}).join('')}
+    return fold('elez_'+k+'_'+mi,`<span class="mnum">${mi+1}</span><span class="mt">${esc(M.t)}${M.lessons?'':'<i class="msub">in arrivo</i>'}</span>${M.lessons?`<small>${M.lessons.filter(L=>r.done[L.id]).length}/${M.lessons.length}</small>`:''}`,(M.lessons?`<p class="note" style="margin:0 0 8px">${esc(M.g)}</p>`:'')+body,cur&&!M.lessons)}).join('')}
+  ${(()=>{const L=C.modules.map((M,mi)=>[M,mi]).filter(([M,mi])=>!M.lessons&&mi!==s.m);return L.length?fold('enext_'+k,`Moduli in arrivo <small>${L.length}</small>`,L.map(([M,mi])=>`<div class="crow lgrow"><span class="mnum">${mi+1}</span><b>${esc(M.t)}<em>${esc(M.g)}</em></b></div>`).join(''),false):''})()}
   ${fold('esched_'+k,'Appuntamenti settimanali',`${(r.sched||[]).map((x,i)=>`<div class="grid2 sch"><label class="field">Giorno<select data-ge="wd" data-k="${k}" data-i="${i}">${WDN.map((n,j)=>`<option value="${j}"${j===Number(x.wd)?' selected':''}>${n}</option>`).join('')}</select></label><label class="field">Ora<input type="time" data-ge="time" data-k="${k}" data-i="${i}" value="${x.time}"></label></div>`).join('')}
     <p class="note">${C.perWeek} ${plur(C.perWeek,'sessione','sessioni')} da ${C.dur} minuti. «Metti in agenda» li trasforma in impegni che si ripetono ogni settimana.</p>
     <button class="btn pri" data-g="eduagenda" data-v="${k}">${(r.evIds||[]).length?'Aggiorna gli appuntamenti':'Metti in agenda'}</button>`,!(r.evIds||[]).length)}`}
@@ -3181,13 +3600,14 @@ async function growthAct(g,v,el){const t=todayStr();
   if(g==='bodysave'){const w=parseFloat(String(document.getElementById('gw').value).replace(',','.')),wa=parseFloat(String(document.getElementById('gwa').value).replace(',','.'));if(!(w>30)){toast('Inserisci il peso');return}
     const cur=bodyLogs().find(x=>x.date===t);await saveItems([{...(cur||{_k:'body',id:nid(),date:t}),weight:w,waist:wa>40?wa:(cur&&cur.waist)||null}]);toast('Check-in registrato');return}
   /* ---------- salute ---------- */
-  if(g==='hkrun'){S.hkWait=true;location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
+  if(g==='hkrun'){ls.set('hkWait',String(Date.now()));location.href='shortcuts://run-shortcut?name='+encodeURIComponent(GR.health.shortcut);return}
   if(g==='hkpaste'){let txt='';try{txt=await navigator.clipboard.readText()}catch(e){}
     if(!txt){S.hkManual=true;draw();toast('Non riesco a leggere gli appunti: incolla qui sotto');return}await hkImport(txt);return}
   if(g==='hktext'){await hkImport(document.getElementById('hktxt').value);return}
   if(g==='hkman'){S.hkManual=!S.hkManual;draw();return}
   if(g==='daysave'){const f=id=>{const x=parseFloat(String(document.getElementById(id)?.value||'').replace(',','.'));return x>0?x:null};const st=f('gsteps'),sl=f('gsleep'),rh=f('grhr');
     if(!st&&!sl&&!rh){toast('Inserisci almeno un valore');return}const cur=dayLog(t)||{_k:'daylog',id:nid(),date:t};await saveItems([{...cur,steps:st?Math.round(st):cur.steps??null,sleep:sl??cur.sleep??null,rhr:rh??cur.rhr??null}]);toast('Salvato');return}
+  if(g==='logdel'){const x=getItem(v);if(!x||!confirm('Togliere questa misura?'))return;await saveItems([],[v]);toast('Misura tolta');return}
   if(g==='bpsave'){const s=parseInt(document.getElementById('bps').value),d=parseInt(document.getElementById('bpd').value),h=parseInt(document.getElementById('bph').value);
     if(!(s>=70&&s<=250&&d>=40&&d<=150&&s>d)){toast('Controlla i valori: massima e minima');return}await saveItems([{_k:'bp',id:nid(),date:t,time:nowHM(),sys:s,dia:d,hr:h>=30&&h<=200?h:null}]);toast('Pressione registrata');return}
   if(g==='lgo'){lisStart(v);return}
