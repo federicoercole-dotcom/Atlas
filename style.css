@@ -616,6 +616,7 @@ nav#nav{overflow:visible}
 nav#nav .navplus span{width:60px;height:60px;margin-top:-30px;border-radius:50%;font-size:36px;box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 0 5px var(--bg),0 0 22px color-mix(in srgb,var(--acc) 45%,transparent)}
 /* i blocchi fuori schermo non vengono impaginati finché non ci arrivi */
 main > section.panel,main > details.panel,main > .brief{content-visibility:auto;contain-intrinsic-size:auto 320px}
+main.misura > *{content-visibility:visible!important}
 main{will-change:auto}
 /* ===== V8 Crescita ===== */
 nav#nav{grid-template-columns:1fr 1fr 1fr 70px 1fr 1fr 1fr}

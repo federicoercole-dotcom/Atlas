@@ -55,13 +55,12 @@ function tRhy(durs,ts){const B=44;let x=ts?40:12,s=ts?`<text x="18" y="34" class
   return `<svg class="teo-rh" viewBox="0 0 ${x+8} 64" role="img" aria-label="Ritmo">${s}</svg>`}
 
 /* ---------- suono: note, accordi e ritmi con un piccolo sintetizzatore ---------- */
-let TAC=null;const tAC=()=>{try{TAC=TAC||new (window.AudioContext||window.webkitAudioContext)();if(TAC.state==='suspended')TAC.resume()}catch(e){TAC=null}return TAC};
 function tTone(ctx,midi,t,dur,vol){const f=440*Math.pow(2,(midi-69)/12),g=ctx.createGain(),o1=ctx.createOscillator(),o2=ctx.createOscillator(),g2=ctx.createGain();
   o1.type='triangle';o1.frequency.value=f;o2.type='sine';o2.frequency.value=f*2;g2.gain.value=.25;o1.connect(g);o2.connect(g2);g2.connect(g);g.connect(ctx.destination);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.015);g.gain.exponentialRampToValueAtTime(vol*.35,t+.25);g.gain.exponentialRampToValueAtTime(.0008,t+dur);
   o1.start(t);o2.start(t);o1.stop(t+dur+.05);o2.stop(t+dur+.05)}
 function tClick(ctx,t,acc){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=acc?1600:1100;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.06)}
-function tPlay(p){const ctx=tAC();if(!ctx||!p)return;const t0=ctx.currentTime+.05;
+function tPlay(p,tap){const ctx=audioOut(tap);if(!ctx||!p)return;const t0=ctx.currentTime+.05;
   if(p.rhythm){const beat=60/(p.bpm||80);for(let i=0;i<4;i++)tClick(ctx,t0+i*beat,i===0);let t=t0+4*beat;for(let i=0;i<4;i++)tClick(ctx,t+i*beat,i===0);for(const d of p.rhythm){tTone(ctx,72,t,Math.max(.12,d*beat*.85),.3);t+=d*beat}return}
   if(p.harm){p.notes.forEach(m=>tTone(ctx,m,t0,1.6,.22/Math.sqrt(p.notes.length)*1.4));if(p.arp)p.notes.forEach((m,i)=>tTone(ctx,m,t0+1.9+i*.45,.6,.25));return}
   p.notes.forEach((m,i)=>tTone(ctx,m,t0+i*.75,.7,.3))}
@@ -190,12 +189,12 @@ async function teoAct(act,el){const v=el.dataset.v;
   if(act==='teoback'){if(S.teo&&!S.teo.end){S.teo=null}else if(S.teo){S.teo=null;S.teoU=null}else if(S.teoU!=null)S.teoU=null;else{go(S.teoFrom||'crescita');return}draw();scrollTo(0,0);return}
   if(act==='teounit'){S.teoU=Number(v);S.teo=null;draw();scrollTo(0,0);return}
   if(act==='teostart'||act==='teomix'){const ui=act==='teomix'?-1:Number(v);S.teo={ui,qs:teoQuestions(ui),i:0,sel:null,ok:0,wrong:[],t0:Date.now(),played:false};draw();scrollTo(0,0);teoAuto();return}
-  if(act==='teoplay'){tPlay(S.teo.qs[S.teo.i].play);if(!S.teo.played){S.teo.played=true;draw()}return}
+  if(act==='teoplay'){tPlay(S.teo.qs[S.teo.i].play,true);if(!S.teo.played){S.teo.played=true;draw()}return}
   if(act==='teoans'){const T=S.teo;if(T.sel!==null)return;T.sel=Number(v);const e=T.qs[T.i];if(e.o[T.sel]===e.ans)T.ok++;else T.wrong.push(e.q.replace(/\?$/,'')+' → '+(e.ansTxt||(e.html?'ascolta di nuovo il ritmo':e.ans)));draw();return}
   if(act==='teonext'){const T=S.teo;if(T.i+1<T.qs.length){T.i++;T.sel=null;T.played=false;draw();teoAuto()}else await teoFinish();scrollTo(0,0);return}
   if(act==='teoclose'){S.teo=null;S.teoU=null;draw();scrollTo(0,0);return}}
 /* le domande d'ascolto partono da sole quando l'audio è già stato sbloccato da un tocco */
-function teoAuto(){const e=S.teo&&S.teo.qs[S.teo.i];if(e&&e.play&&TAC&&TAC.state==='running')setTimeout(()=>tPlay(e.play),250)}
+function teoAuto(){const e=S.teo&&S.teo.qs[S.teo.i];if(e&&e.play&&AC&&AC.state==='running')setTimeout(()=>tPlay(e.play),250)}
 async function teoFinish(){const T=S.teo,U=TEO().units,r=teoRec(),t=todayStr(),min=Math.max(1,Math.round((Date.now()-T.t0)/60000));T.end=true;const u={...r.u};
   if(T.ui>=0){const id=U[T.ui].id,o=u[id]||{};u[id]={...o,best:Math.max(o.best||0,T.ok),n:(o.n||0)+1,done:!!o.done||T.ok>=16,last:t}}
   S.quiet=true;await saveItems([{...r,u,days:{...r.days,[t]:(r.days[t]||0)+min}}]);S.quiet=false;draw()}
