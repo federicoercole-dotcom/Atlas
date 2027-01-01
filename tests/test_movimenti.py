@@ -1,5 +1,23 @@
 """Movimenti V13: collegamenti diretti da ogni segnalazione, filtri, «Da controllare», categoria e verifica al volo."""
-from conftest import iso
+import datetime
+from zoneinfo import ZoneInfo
+import pytest
+from conftest import today
+
+# i dati sono «N giorni fa» e l'app mostra il mese corrente: a inizio mese finirebbero nel mese prima. Il giorno 20 ci stanno sempre
+OGGI = today().replace(day=20)
+
+
+def iso(days=0):
+    return (OGGI + datetime.timedelta(days=days)).isoformat()
+
+
+@pytest.fixture
+def app(app):
+    app.pg.clock.set_fixed_time(datetime.datetime(OGGI.year, OGGI.month, OGGI.day, 12, tzinfo=ZoneInfo('Europe/Rome')))
+    app.js('__t.draw()')
+    return app
+
 
 SEED = """()=>{const S=__t.S;S.settings.home={setup:true};const acc=S.settings.accounts[0].id;S.settings.accounts[0].since='2026-01-01';
   const set=(id,b)=>{const c=S.settings.cats.find(x=>x.id===id);if(c)c.budget=b};set('altro',2000);set('ristoranti',10000);

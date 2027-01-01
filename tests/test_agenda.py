@@ -32,7 +32,8 @@ def test_scadenza_e_bolletta_passate_restano_su_oggi(app):
     app.seed([{**BOL, 'due': iso(-3)}], deadlines=[{**DL, 'date': iso(-2)}]); app.go('agenda')
     assert app.pg.locator('.ag-day .pl-row.late').count() == 2
     app.go('home'); app.click('.hm-more') if app.pg.locator('.hm-more').count() else None
-    assert app.text('main').count('Internet') == 1 and app.text('main').count('Bollo auto') == 1
+    elenchi = app.text('main').replace(app.text('.hm-main'), '', 1)        # il dato in cima annuncia la voce, gli elenchi la riportano una volta sola
+    assert elenchi.count('Internet') == 1 and elenchi.count('Bollo auto') == 1
 
 
 def test_attivita_nata_da_manutenzione_la_chiude(app):

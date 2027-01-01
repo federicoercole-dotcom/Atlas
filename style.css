@@ -881,7 +881,6 @@ textarea#hktxt{width:100%;border-radius:12px;border:1px solid var(--line);backgr
 .teo-u .tx{align-items:flex-start;text-align:left}.teo-u .tx b{font-size:15.5px}
 
 /* ---------- Home essenziale ---------- */
-body[data-area=home] main{background:radial-gradient(120% 340px at 50% 0,rgba(47,107,72,.3),transparent 75%)}
 .hm-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
 .hm-date{margin:0;display:flex;align-items:center;font:800 11.5px/1.3 Manrope,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#D9B77C}
 .hm-date i{flex:none;width:7px;height:7px;border-radius:50%;margin-right:9px;background:#7FBF95}.hm-date i.off{background:#E8836B}
@@ -962,3 +961,32 @@ body[data-area=set] .goal .gh{align-items:center}
 /* tengo d'occhio */
 .k-wait .pl-dot{color:#9CC7B4}.hm-wait .hm-more{width:100%}.hm-wait .pl+.hm-more{margin-top:8px}.ag-wait .pl-row.past{opacity:.6}
 .hm-wait .bh span{font-size:13px;color:rgba(233,239,233,.6)}
+/* ---------- Home: gerarchia ----------
+   Un dato grande (cosa viene adesso), lo stato, poi elenchi tenui. Un solo colore d'accento: l'oro. Nessuna scheda, nessun gradiente. */
+body[data-area=home]{background:var(--bg);--dim:rgba(233,239,233,.62);--rule:rgba(233,239,233,.09)}
+.hm-main{margin:0;padding-bottom:0;font:600 clamp(36px,11.3vw,44px)/1.1 Fraunces,Georgia,serif;letter-spacing:-.02em;color:#F4F0E8}
+.hm-main,.hm-main button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;-webkit-hyphens:auto;hyphens:auto}
+.hm-main button{width:100%;min-height:44px;padding:0 0 .14em;border:0;background:none;font:inherit;letter-spacing:inherit;color:inherit;text-align:left}
+.hm-line{margin-bottom:4px}.hm-day{margin:0 0 14px;font-size:14px;color:var(--dim)}
+.hm-nums{grid-template-columns:minmax(0,1fr);gap:0}
+.hm-nums button{display:flex;align-items:baseline;gap:6px;min-height:44px;padding:8px 0;border:0;border-top:1px solid var(--rule);border-radius:0;background:none;color:var(--dim)}
+.hm-nums em{flex:1;font-style:normal;font-size:15px}.hm-nums b{color:inherit}.hm-nums span{flex:none;color:inherit}
+.hm-nums i,.hm-nums i.hot,.hm-nums i.na{order:1;flex:none;align-self:center;background:none;color:inherit}.hm-nums i.hot{color:#D9B77C}
+body[data-area=home] .hx-cmd{background:none;border-color:rgba(233,239,233,.16);box-shadow:none}
+body[data-area=home] .hx-cmd>svg,body[data-area=home] .hx-cmd .go{color:var(--dim)}body[data-area=home] .hx-cmd .go{background:none}
+body[data-area=home] .bcard{background:none;border:0;border-top:1px solid var(--rule);border-radius:0;padding-left:0;padding-right:0}
+body[data-area=home] .bcard::before{display:none}
+body[data-area=home] .bcard .btx b,body[data-area=home] .pl-x b,body[data-area=home] .pl-t b{color:rgba(238,242,236,.84);font-weight:600}
+body[data-area=home] .bcard .ap{color:var(--dim)}
+body[data-area=home] .hm-todo .bcard .bbtn .btn,body[data-area=home] .hm-todo .bcard .bbtn .btn.pri{min-height:44px;padding-left:0;padding-right:12px;background:none!important;border-color:transparent!important;color:var(--dim)!important}
+body[data-area=home] .hm-todo .bh+.bcard .bbtn .btn.pri,body[data-area=home] .hm-todo .bh+.bcard:not(.br) .bbtn .btn:last-child{color:#D9B77C!important}
+body[data-area=home] .hm-more{border:0;border-top:1px solid var(--rule);border-radius:0;padding-left:0;padding-right:0;color:rgba(238,242,236,.84)}
+body[data-area=home] .pl{background:none;border:0;border-radius:0;padding-left:0;padding-right:0}
+body[data-area=home] .pl-dot,body[data-area=home] .pl-row.late .pl-dot,body[data-area=home] .pl-row.now .pl-dot{background:none;color:var(--dim);box-shadow:none}
+body[data-area=home] .pl-row.late .pl-x span,body[data-area=home] .pl-x .prio{color:#D9B77C}
+body[data-area=home] .pl-nowline{border-top-color:var(--rule);box-shadow:none}body[data-area=home] .pl-nowline span{background:var(--bg);color:var(--dim)}
+body[data-area=home] .hx-plan .bh .lnk{color:var(--dim)}
+/* il «+» resta al suo posto ma non è più la macchia più forte della pagina */
+body[data-area=home] nav#nav .navplus span{background:#13221A;color:#D9B77C;box-shadow:0 0 0 5px var(--bg)}
+body[data-area=home] nav#nav{background:#09120D!important}
+body[data-area=home] .pl-empty{background:none;border:0;padding-left:0;padding-right:0;color:var(--dim)}body[data-area=home] .pl-tom{margin-left:0;margin-right:0}

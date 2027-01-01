@@ -41,7 +41,7 @@ def test_impegni_passati_richiusi(app):
     app.pg.clock.set_fixed_time(iso() + 'T14:00:00+01:00')
     app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '08:00', 'end': '09:00', 'title': 'Colazione di lavoro'},
               {'_k': 'ev', 'id': 'e2', 'date': iso(), 'time': '18:00', 'end': '19:00', 'title': 'Palestra'}])
-    assert 'Palestra alle 18:00' in app.text('.hm-line')
+    assert app.text('.hm-main') == '18:00 Palestra' and app.text('.hm-line') == 'Tra 4 h.'
     assert 'Colazione' not in app.text('.hm-plan')
     app.click('[data-act=planpast]')
     assert 'Colazione' in app.text('.hm-plan')
@@ -121,7 +121,7 @@ def test_sera_chiude_la_giornata_e_mostra_domani(app):
     alle(app, '10:30')
     assert 'Intanto' not in app.text('.hm-line')                            # manca meno di un'ora
     alle(app, '21:00')
-    assert 'Per oggi è finita. Domani Sopralluogo alle 09:30.' in app.text('.hm-line')
+    assert app.text('.hm-main') == 'Domani 09:30 Sopralluogo' and app.text('.hm-line') == 'Per oggi è finita.'
     assert app.pg.locator('.hm-plan').count() == 1 and 'Sopralluogo' in app.text('.hm-tom')
     assert app.text('main').count('Mandare il preventivo') == 1
     app.click('.hm-todo .btn.pri', 700)
@@ -135,7 +135,7 @@ def test_sera_con_un_impegno_ancora_da_fare(app):
     app.go('home')
     app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '21:30', 'end': '22:30', 'title': 'Cinema'}])
     alle(app, '20:30')
-    assert 'Cinema alle 21:30' in app.text('.hm-line')
+    assert app.text('.hm-main') == '21:30 Cinema'
     assert app.pg.locator('.hm-plan').count() == 2 and 'Cinema' in app.text('.hm-plan')
 
 
@@ -151,4 +151,36 @@ def test_impaginazione_aree_e_controlli(browser, width, height, ora):
         assert not app.overflow() + app.overlap(), k
         app.js('__t.closeSheet()')
     assert not app.errors, app.errors
+    app.ctx.close()
+
+
+def test_dato_principale(app):
+    """In cima c'è una cosa sola: in corso, poi prossimo orario di oggi, poi ciò che è da chiudere, poi i giorni dopo."""
+    app.go('home'); alle(app, '10:00')
+    assert app.text('.hm-main') == 'Niente in vista' and app.pg.locator('.hm-main button').count() == 0
+    app.seed([{'_k': 'ev', 'id': 'e3', 'date': iso(3), 'time': '09:00', 'end': '10:00', 'title': 'Revisione auto'}])
+    assert app.text('.hm-main').endswith('09:00 Revisione auto') and app.text('.hm-line') == 'Oggi niente orari.'
+    app.seed([{'_k': 'task', 'id': 't1', 'title': 'Spedire la raccomandata', 'due': iso(-1), 'created': 1}])
+    assert app.text('.hm-main') == 'Spedire la raccomandata' and 'In ritardo' in app.text('.hm-line') and '1 in ritardo' in app.text('.hm-day')
+    app.seed([{'_k': 'ev', 'id': 'e2', 'date': iso(), 'time': '12:00', 'end': '13:00', 'title': 'Pranzo di lavoro'}])
+    assert app.text('.hm-main') == '12:00 Pranzo di lavoro'
+    app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '09:30', 'end': '11:00', 'title': 'Riunione'}])
+    assert app.text('.hm-main') == 'Riunione' and app.text('.hm-line') == 'In corso, fino alle 11:00. Poi Pranzo di lavoro alle 12:00.'
+    app.click('.hm-main button')
+    assert app.pg.input_value('#sheet input') == 'Riunione'                 # toccandolo si apre la voce
+
+
+@pytest.mark.parametrize('width,height', [(390, 844), (320, 693)])
+def test_dato_principale_il_piu_grande_e_un_solo_accento(browser, width, height):
+    app = open_app(browser, width=width, height=height); giornata(app)
+    app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '12:00', 'end': '13:00', 'title': 'Presentazione della documentazione definitiva al condominio di via Inventata con tutti i presenti'}])
+    alle(app, '10:00')
+    assert not app.overflow() + app.overlap()
+    g = app.js("()=>{const f=e=>parseFloat(getComputedStyle(e).fontSize),m=document.querySelector('.hm-main');return [f(m),Math.max(...[...main.querySelectorAll('*')].filter(e=>!m.contains(e)).map(f)),m.getBoundingClientRect().top]}")
+    assert g[0] > 1.5 * g[1] and g[2] < 60, g
+    # ogni testo della Home è grigio, bianco oppure oro
+    col = app.js("()=>[...new Set([...main.querySelectorAll('*')].filter(e=>e.getClientRects().length&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())).map(e=>getComputedStyle(e).color))]")
+    for c in col:
+        r, v, b = [int(float(x)) for x in c[c.index('(') + 1:-1].split(',')[:3]]
+        assert (r, v, b) == (217, 183, 124) or max(r, v, b) - min(r, v, b) < 20, col
     app.ctx.close()
