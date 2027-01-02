@@ -111,9 +111,9 @@ class App:
         self.pg.wait_for_timeout(300)
 
 
-def open_app(browser, width=390, height=844, args=None, init=None):
+def open_app(browser, width=390, height=844, args=None, init=None, moto='reduce'):
     ctx = browser.new_context(ignore_https_errors=True, viewport={'width': width, 'height': height}, accept_downloads=True,
-                              timezone_id='Europe/Rome', locale='it-IT', reduced_motion='reduce')
+                              timezone_id='Europe/Rome', locale='it-IT', reduced_motion=moto)   # moto='no-preference' = iPhone normale, animazioni accese
     pg = ctx.new_page(); app = App(ctx, pg)
     if init: pg.add_init_script(init)   # da eseguire prima dell'app
     pg.on('dialog', lambda d: d.accept())
