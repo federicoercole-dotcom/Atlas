@@ -93,3 +93,39 @@ def test_impaginazione(browser, width, height, vetro):
     app.click('[data-act=scrivi]'); assert not app.overflow() + app.overlap()
     assert not app.errors, app.errors
     app.ctx.close()
+
+
+FASI = {'accesso': "S.phase='login';S.auth.mode='login'", 'registrazione': "S.phase='login';S.auth.mode='signup'", 'codice': "S.phase='mfa';S.auth.err='Codice non valido o scaduto: riprova con quello nuovo.'",
+        'sblocco': "S.phase='unlock';S.auth.err='Frase non corretta.'", 'frase': "S.phase='vaultsetup'", 'recupero': "S.phase='vaultcode';S.newCode='ABCD-EFGH-JKLM-NPQR-STUV-WXYZ'", 'usa': "S.phase='vaultrec'",
+        'secondo': "S.phase='enroll';S.enroll={id:'x',qr:'icon.svg',secret:'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',uri:'#'}", 'errore': "S.phase='error';S.auth.err='Serve la connessione.';S.auth.retry=true"}
+
+
+@pytest.mark.parametrize('width,height', [(390, 844), (320, 568)])
+def test_schermate_di_accesso(browser, width, height):
+    app = open_app(browser, width=width, height=height); bad = {}
+    for nome, js in FASI.items():
+        app.js("()=>{const S=__t.S;S.auth.err='';" + js + ";__t.draw()}"); app.pg.wait_for_timeout(150)
+        o = app.overflow() + app.overlap()
+        if app.js("document.querySelector('#jar').scrollWidth>innerWidth"): o.append('più larga dello schermo')
+        if o: bad[nome] = o
+        assert app.pg.is_visible('.jsfera') and not app.pg.is_visible('#nav')
+    app.js("()=>{__t.S.phase='mfa';__t.draw()}"); app.pg.fill('#code', '1234')
+    assert app.pg.locator('#jpunti .on').count() == 4
+    assert not bad, bad
+    assert not app.errors, app.errors
+    app.ctx.close()
+
+
+def test_vetro_allineato_anche_se_la_tastiera_sposta_la_pagina(browser):
+    """Con la tastiera l'iPhone sposta anche gli elementi fissi: le lastre devono restare sotto i loro testi."""
+    app = open_app(browser); app.go('home'); dati(app)
+    app.click('[data-act=scrivi]')
+    assert not app.pg.is_visible('.jsfera') and app.pg.locator('#say2').bounding_box()['y'] < 120
+    misura = "()=>{const c=document.querySelector('.jvetri'),x=c.getContext('2d'),e=document.querySelector('.jdom').getBoundingClientRect(),o=c.getBoundingClientRect(),k=c.width/o.width,a=(px,py)=>x.getImageData(Math.round((px-o.left)*k),Math.round((py-o.top)*k),1,1).data[3];return [a(e.left+e.width/2,e.top+4),a(e.left+e.width/2,e.bottom-4)]}"
+    if app.js("document.body.classList.contains('jfisso')"):
+        pytest.skip('WebGL assente')
+    dritto = app.js(misura)
+    app.js("()=>{for(const e of [document.querySelector('.jar'),document.getElementById('jscena'),document.getElementById('jnav'),document.getElementById('nav')])e.style.translate='0 -180px';__t.Jar.sveglia()}")
+    app.pg.wait_for_timeout(500)
+    assert min(dritto) > 200 and min(app.js(misura)) > 200, (dritto, app.js(misura))
+    app.ctx.close()

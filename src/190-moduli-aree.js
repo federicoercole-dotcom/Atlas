@@ -162,7 +162,7 @@ async function areaAct(act,val,el){
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
   if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
-  if(act==='mic'){if(!S.chiedi)jarChiedi(true);micStart(val||'say2');return true}
+  if(act==='mic'){if(voceStop())return true;if(!S.chiedi)jarChiedi(true);micStart(val||'say2');return true}
   if(act==='scrivi'){jarChiedi(!S.chiedi,true);return true}
   if(act==='scena'){ls.set('scena',ls.get('scena')==='ferma'?'viva':'ferma');draw();return true}
   if(act==='askq'){handleSay(val);return true}

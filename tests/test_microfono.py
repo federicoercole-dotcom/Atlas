@@ -24,12 +24,12 @@ def test_si_ferma_da_solo(casa):
     tocca(casa)
     assert casa.js(ASCOLTA) is True
     casa.pg.clock.run_for(7000)
-    casa.js("__di(__r[0],'cosa ho',false)")               # sta ancora parlando: il tempo riparte
+    casa.js("__di(__r[0],'',false)")                      # un rumore: il tempo riparte
     casa.pg.clock.run_for(7000)
     assert casa.js(ASCOLTA) is True
     casa.pg.clock.run_for(1500)
     assert casa.js(ASCOLTA) is False and casa.js("__r[0].on") is False
-    assert casa.pg.input_value('#say2') == 'cosa ho'        # quello che ha capito resta nella barra
+    assert 'Non ti ho sentito' in casa.text('.jar') and not casa.js('__t.S.ans')
     tocca(casa)                                             # e si può riprovare
     assert casa.js(ASCOLTA) is True and casa.js("__r.length") == 2
 
@@ -76,3 +76,34 @@ def test_senza_riconoscimento_usa_la_tastiera(casa):
     casa.js("()=>{window.SpeechRecognition=window.webkitSpeechRecognition=undefined}")
     tocca(casa)
     assert casa.js(ASCOLTA) is False and casa.js("document.activeElement.id") == 'say2'
+
+
+def test_seconda_domanda_dopo_la_risposta(casa):
+    """Su iPhone la prima domanda andava, la seconda restava senza risposta."""
+    casa.js("""()=>{let p=false;Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{get speaking(){return p},speak(){p=true},cancel(){p=false},getVoices:()=>[]}})}""")
+    tocca(casa); casa.js("__di(__r[0],'cosa ho domani?',true)")
+    assert casa.js("document.body.classList.contains('speaking')") and 'Tocca per fermarmi' in casa.text('.jsfera')
+    tocca(casa)                                             # sta parlando: il tocco lo fa tacere, non accende il microfono
+    assert casa.js(ASCOLTA) is False and casa.js("speechSynthesis.speaking") is False and casa.js("__r.length") == 1
+    tocca(casa)
+    assert casa.js(ASCOLTA) is True and casa.js("__r.length") == 2
+    casa.js("__di(__r[1],'quanto posso spendere domani',false)")
+    casa.pg.clock.run_for(2600)                             # l'iPhone non dice mai che la frase è finita
+    assert casa.js(ASCOLTA) is False and 'saldi dei conti' in casa.js("__t.S.ans.text")
+    assert casa.pg.is_visible('#hxans') and casa.pg.input_value('#say2') == ''
+
+
+@pytest.mark.parametrize('fine', ["__r[0].onend()", "document.querySelector('[data-act=mic]').click()"])
+def test_frase_mai_confermata_vale_lo_stesso(casa, fine):
+    tocca(casa); casa.js("__di(__r[0],'cosa ho domani',false)")
+    casa.js('()=>{' + fine + '}'); casa.pg.clock.run_for(800)
+    assert 'Domani' in casa.js("__t.S.ans.text") and casa.js(ASCOLTA) is False
+
+
+def test_microfono_occupato_riprova_una_volta(casa):
+    tocca(casa); casa.js("__r[0].onerror({error:'aborted'})")
+    assert casa.js(ASCOLTA) is True                         # per chi guarda non è successo niente
+    casa.pg.clock.run_for(500)
+    assert casa.js("__r.length") == 2
+    casa.js("__r[1].onerror({error:'aborted'})"); casa.pg.clock.run_for(500)
+    assert casa.js("__r.length") == 2 and casa.js(ASCOLTA) is False and 'Non ti ho sentito' in casa.toast()

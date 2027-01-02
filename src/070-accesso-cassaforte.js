@@ -81,27 +81,37 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
   if(document.visibilityState==='hidden')return;
   else if(S.phase==='app'&&lastHidden&&Date.now()-lastHidden>=lockMin()*60e3)lockNow()});
 setInterval(()=>{if(S.phase!=='app'||document.visibilityState!=='visible')return;const last=Number(ls.get('lastActive'))||Date.now();if(Date.now()-last>Math.max(15,lockMin())*60e3)lockNow('Bloccata dopo 15 minuti senza attività.')},30000);
-function vaultView(){const a=S.auth;
-  if(S.phase==='vaultsetup')return `<div class="auth">${brand}<h1>Proteggi i tuoi dati</h1>
-    <p>Scegli una <b>frase segreta</b>: cifra tutto sul telefono prima di inviarlo. Sul server resta solo testo illeggibile, per chiunque.</p>
-    <ul class="steps"><li>Almeno 14 caratteri. Meglio 4-5 parole a caso: <i>gatto lampada ottobre fiume</i>.</li><li>Non è la password dell'account e <b>non si può recuperare</b>: scrivila su carta.</li><li>Ti verrà chiesta a ogni apertura dell'app.</li></ul>
+/* tutte le schermate prima dell'app: stesso paesaggio e stessa sfera della Home (148), nessun dato.
+   cuore: cosa c'è nella sfera; bio: la sfera diventa il pulsante di Face ID */
+const AI={lucchetto:'<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',volto:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4.5h-1M9.5 16a4 4 0 0 0 5 0"/>',chiave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3M13.5 9.5l2 2"/>'};
+const aIco=k=>`<svg class="jico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${AI[k]}</svg>`;
+function authPage({cuore,tit,sub='',corpo='',piede='',bio=false}){const c=`${anelloHtml(true)}<span class="jcuore">${cuore}</span>`;
+  return `<div class="jar jauth" id="jar"><div class="jdentro auth"><div class="jmarca">Atlas</div>
+  ${bio?`<button class="jsfera" id="bioBtn" data-auth="bio" data-vetro="sfera" aria-label="Sblocca con Face ID">${c}</button>`:`<div class="jsfera" data-vetro="sfera">${c}</div>`}
+  <div class="jtit"><h1>${tit}</h1>${sub?`<p>${sub}</p>`:''}</div>${corpo?`<section class="jmod" data-vetro="26">${corpo}</section>`:''}${piede?`<div class="jpiede">${piede}</div>`:''}</div></div>`}
+const aLnk=(k,t)=>`<button class="jdom" data-auth="${k}" data-vetro="22">${t}</button>`;
+const puntiHtml=n=>`<i class="jpunti" id="jpunti">${Array.from({length:6},(_,i)=>`<u${i<n?' class="on"':''}></u>`).join('')}</i>`;
+const codInput='<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" placeholder="000000">';
+document.addEventListener('input',e=>{if(e.target.id!=='code')return;const n=e.target.value.replace(/\D/g,'').length;document.querySelectorAll('#jpunti u').forEach((u,i)=>u.classList.toggle('on',i<n))});
+function vaultView(){const a=S.auth,err=`<p class="err">${esc(a.err)}</p>`;
+  if(S.phase==='vaultsetup')return authPage({cuore:aIco('chiave'),tit:'Proteggi i tuoi dati',sub:'Scegli una <b>frase segreta</b>: cifra tutto sul telefono prima di inviarlo.',
+    corpo:`<ul class="steps"><li>Almeno 14 caratteri. Meglio 4-5 parole a caso: <i>gatto lampada ottobre fiume</i>.</li><li>Non è la password dell'account e <b>non si può recuperare</b>: scrivila su carta.</li><li>Ti verrà chiesta a ogni apertura dell'app.</li><li>Sul server resta solo testo illeggibile, per chiunque.</li></ul>
     <form id="fSetup"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <label class="check"><input type="checkbox" id="vpaper" required>L'ho scritta su carta, in un posto sicuro</label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Crea la cassaforte</button></form><button class="lnk" data-auth="logout">Esci</button></div>`;
-  if(S.phase==='vaultcode')return `<div class="auth">${brand}<h1>Codice di recupero</h1>
-    <p>Se dimentichi la frase, questo codice è l'<b>unico</b> modo per rientrare. Scrivilo su carta insieme alla frase. Non lo mostrerò più.</p>
-    <div class="secret big">${esc(S.newCode||'')}</div>
-    <form id="fCode"><label class="check"><input type="checkbox" required>Ho scritto il codice su carta</label><button class="btn pri full">Continua</button></form></div>`;
-  if(S.phase==='vaultrec')return `<div class="auth">${brand}<h1>Usa il codice di recupero</h1><p>Inserisci il codice di 24 caratteri e scegli una nuova frase segreta.</p>
-    <form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+    ${err}<button class="btn pri full">Crea la cassaforte</button></form>`,piede:aLnk('logout','Esci')});
+  if(S.phase==='vaultcode')return authPage({cuore:aIco('chiave'),tit:'Codice di recupero',sub:'Se dimentichi la frase, è l\'<b>unico</b> modo per rientrare.',
+    corpo:`<p>Scrivilo su carta insieme alla frase. Non lo mostrerò più.</p><div class="secret big">${esc(S.newCode||'')}</div>
+    <form id="fCode"><label class="check"><input type="checkbox" required>Ho scritto il codice su carta</label><button class="btn pri full">Continua</button></form>`});
+  if(S.phase==='vaultrec')return authPage({cuore:aIco('chiave'),tit:'Usa il codice di recupero',sub:'Inserisci il codice di 24 caratteri e scegli una nuova frase segreta.',
+    corpo:`<form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-…"></label>
     <label class="field">Nuova frase segreta<input id="vpass" type="password" autocomplete="off" required></label><label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" required></label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Imposta e sblocca</button></form><button class="lnk" data-auth="vunlock">Torna alla frase</button></div>`;
-  return `<div class="auth unlock">${brand}<div class="lockring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></div><h1>Bentornato</h1>${(()=>{const b=bioGet();if(!b)return '<p>Inserisci la frase segreta per decifrare i dati su questo dispositivo.</p>';
-      if(bioPassDue())return '<p>Ogni 14 giorni ti chiedo la frase, così resta nella memoria. Poi torna Face ID.</p>';
-      return `<button class="btn pri full bio" id="bioBtn" data-auth="bio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4.5h-1M9.5 16a4 4 0 0 0 5 0"/></svg>Sblocca con Face ID</button><p class="note" style="text-align:center;margin:10px 0 2px">oppure con la frase</p>`})()}
-    <form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Sblocca</button></form><button class="lnk" data-auth="vrec">Ho perso la frase</button><button class="lnk" data-auth="logout">Esci dall'account</button></div>`}
+    ${err}<button class="btn pri full">Imposta e sblocca</button></form>`,piede:aLnk('vunlock','Torna alla frase')});
+  const b=bioGet(),due=b&&bioPassDue(),bio=!!b&&!due;
+  return authPage({bio,cuore:bio?aIco('volto')+'<span>Tocca per sbloccare</span>':aIco('lucchetto'),tit:'Bentornato',
+    sub:bio?'Tocca la sfera per usare Face ID, oppure scrivi la frase.':due?'Ogni 14 giorni ti chiedo la frase, così resta nella memoria. Poi torna Face ID.':'Inserisci la frase segreta per decifrare i dati su questo dispositivo.',
+    corpo:`<form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    ${err}<button class="btn pri full">Sblocca</button></form>`,piede:aLnk('vrec','Ho perso la frase')+aLnk('logout',"Esci dall'account")})}
 async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySelector('form button');if(btn){btn.disabled=true;btn.textContent='Un attimo…'}
   try{
     if(id==='fUnlock'){const p=document.getElementById('vpass').value;
@@ -118,29 +128,26 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
     if(id==='fCode'){S.newCode=null;await afterUnlock();return}
   }catch(e){a.err=e.message||String(e)}
   draw()}
-const brand=`<div class="brand"><img src="icon.svg" alt=""><b>Atlas</b></div>`;
-function authView(){const a=S.auth;if(['vaultsetup','vaultcode','unlock','vaultrec'].includes(S.phase))return vaultView();
-  if(S.phase==='boot'||S.phase==='loading')return `<div class="auth">${brand}<div class="loader" aria-hidden="true"></div><p>${S.phase==='loading'?esc(a.msg||'Carico i tuoi dati…'):'Avvio…'}</p></div>`;
-  if(S.phase==='error')return `<div class="auth">${brand}<h1>Qualcosa non va</h1><p>${esc(a.err)}</p>${a.retry?'<button class="btn pri full" data-auth="retry">Riprova</button>':''}<button class="lnk" data-auth="logout">Esci</button></div>`;
-  if(S.phase==='recovery')return `<div class="auth">${brand}<h1>Nuova password</h1><p>Scegli una password di almeno 12 caratteri.</p>
-    <form id="fRecover"><label class="field">Nuova password<input id="pw" type="password" autocomplete="new-password" minlength="12" required></label><p class="err">${esc(a.err)}</p><button class="btn pri full">Salva password</button></form></div>`;
-  if(S.phase==='mfa')return `<div class="auth">${brand}<h1>Codice di verifica</h1><p>Apri l'app di autenticazione e inserisci il codice a 6 cifre.</p>
-    <form id="fMfa"><input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" style="border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);width:100%">
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Verifica</button></form><button class="lnk" data-auth="logout">Esci e usa un altro account</button></div>`;
-  if(S.phase==='enroll'){const e=S.enroll;return `<div class="auth">${brand}<h1>Attiva il secondo fattore</h1>
-    <ol class="steps"><li>Installa un'app di autenticazione (Google Authenticator, Microsoft Authenticator, 1Password…).</li><li>Aggiungi un account scansionando il codice QR, oppure copia la chiave.</li><li>Inserisci qui il codice a 6 cifre che compare.</li></ol>
-    ${e?`<img class="qr" src="${esc(e.qr)}" alt="Codice QR per l'app di autenticazione"><p class="note" style="margin:12px 0 6px">Chiave manuale:</p><div class="secret">${esc(e.secret)}</div>
-    <div class="btns" style="margin:10px 0 16px"><button class="btn sm" data-auth="copysecret">Copia chiave</button><a class="btn sm" href="${esc(e.uri)}" style="text-decoration:none;display:inline-flex;align-items:center">Apri nell'app</a></div>
-    <form id="fEnroll"><input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" style="border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);width:100%"><p class="err">${esc(a.err)}</p><button class="btn pri full">Attiva e accedi</button></form>`:'<p>Preparo il codice…</p>'}
-    <button class="lnk" data-auth="logout">Esci</button></div>`}
+function authView(){const a=S.auth,err=`<p class="err">${esc(a.err)}</p>`;if(['vaultsetup','vaultcode','unlock','vaultrec'].includes(S.phase))return vaultView();
+  if(S.phase==='boot'||S.phase==='loading')return authPage({cuore:'<em class="jatt">Un attimo</em>',tit:S.phase==='loading'?esc(a.msg||'Carico i tuoi dati…'):'Avvio…'});
+  if(S.phase==='error')return authPage({cuore:aIco('lucchetto'),tit:'Qualcosa non va',sub:esc(a.err),corpo:a.retry?'<button class="btn pri full" data-auth="retry">Riprova</button>':'',piede:aLnk('logout','Esci')});
+  if(S.phase==='recovery')return authPage({cuore:aIco('chiave'),tit:'Nuova password',sub:'Scegli una password di almeno 12 caratteri.',
+    corpo:`<form id="fRecover"><label class="field">Nuova password<input id="pw" type="password" autocomplete="new-password" minlength="12" required></label>${err}<button class="btn pri full">Salva password</button></form>`});
+  if(S.phase==='mfa')return authPage({cuore:`<small>Codice</small>${puntiHtml(0)}<span>6 cifre</span>`,tit:'Codice di verifica',sub:"Apri l'app di autenticazione e inserisci il codice a 6 cifre.",
+    corpo:`<form id="fMfa">${codInput}${err}<button class="btn pri full">Verifica</button></form>`,piede:aLnk('logout','Esci e usa un altro account')});
+  if(S.phase==='enroll'){const e=S.enroll;return authPage({cuore:`<small>Codice</small>${puntiHtml(0)}<span>6 cifre</span>`,tit:'Attiva il secondo fattore',
+    corpo:`<ol class="steps"><li>Installa un'app di autenticazione (Google Authenticator, Microsoft Authenticator, 1Password…).</li><li>Aggiungi un account scansionando il codice QR, oppure copia la chiave.</li><li>Inserisci qui il codice a 6 cifre che compare.</li></ol>
+    ${e?`<img class="qr" src="${esc(e.qr)}" alt="Codice QR per l'app di autenticazione"><p>Chiave manuale:</p><div class="secret">${esc(e.secret)}</div>
+    <div class="btns"><button class="btn sm" data-auth="copysecret">Copia chiave</button><a class="btn sm" href="${esc(e.uri)}">Apri nell'app</a></div>
+    <form id="fEnroll">${codInput}${err}<button class="btn pri full">Attiva e accedi</button></form>`:'<p>Preparo il codice…</p>'}`,piede:aLnk('logout','Esci')})}
   const reg=a.mode==='signup',fg=a.mode==='forgot';
-  return `<div class="auth">${brand}<h1>${reg?'Crea il tuo account':fg?'Recupera la password':'Bentornato'}</h1>
-   <p>${reg?'Un solo account: dopo la creazione le registrazioni si chiudono. Servirà anche un codice dal telefono.':fg?'Ti mandiamo un link per scegliere una nuova password.':'Accedi con email, password e codice dal telefono.'}</p>
-   <form id="fLogin"><label class="field">Email<input id="em" type="email" autocomplete="username" required value="${esc(a.email||'')}"></label>
+  return authPage({cuore:aIco('lucchetto'),tit:reg?'Crea il tuo account':fg?'Recupera la password':'Bentornato',
+   sub:reg?'Un solo account: dopo la creazione le registrazioni si chiudono. Servirà anche un codice dal telefono.':fg?'Ti mandiamo un link per scegliere una nuova password.':'Accedi con email, password e codice dal telefono.',
+   corpo:`<form id="fLogin"><label class="field">Email<input id="em" type="email" autocomplete="username" required value="${esc(a.email||'')}"></label>
    ${fg?'':`<label class="field">Password<input id="pw" type="password" autocomplete="${reg?'new-password':'current-password'}" ${reg?'minlength="12"':''} required></label>`}
-   ${a.msg?`<p class="note" style="color:var(--good)">${esc(a.msg)}</p>`:''}<p class="err">${esc(a.err)}</p>
-   <button class="btn pri full">${reg?'Crea account':fg?'Invia il link':'Accedi'}</button></form>
-   ${a.mode==='login'?'<button class="lnk" data-auth="forgot">Password dimenticata?</button><button class="lnk" data-auth="signup">Primo accesso? Crea l\'account</button>':'<button class="lnk" data-auth="login">Torna all\'accesso</button>'}</div>`}
+   ${a.msg?`<p class="ok">${esc(a.msg)}</p>`:''}${err}
+   <button class="btn pri full">${reg?'Crea account':fg?'Invia il link':'Accedi'}</button></form>`,
+   piede:a.mode==='login'?aLnk('forgot','Password dimenticata?')+aLnk('signup',"Primo accesso? Crea l'account"):aLnk('login',"Torna all'accesso")})}
 const redirect=()=>location.origin+location.pathname;
 async function onAuthSubmit(id){const a=S.auth;a.err='';a.msg='';const btn=main.querySelector('form button');if(btn)btn.disabled=true;
   try{
