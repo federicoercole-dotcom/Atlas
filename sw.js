@@ -1,7 +1,7 @@
 /* Service worker: l'app si apre anche senza rete. I dati restano su Supabase, cifrati; qui solo i file dell'app. */
-const VERSION='2027.01.02-1';
+const VERSION='2027.01.02-2';
 const CACHE='atlas-'+VERSION;
-const ASSETS=["./index.html", "style.css?v=2027.01.02-1", "vendor/supabase.js?v=2027.01.02-1", "vault.js?v=2027.01.02-1", "config.js?v=2027.01.02-1", "growth.js?v=2027.01.02-1", "courses.js?v=2027.01.02-1", "listen.js?v=2027.01.02-1", "app.js?v=2027.01.02-1", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
+const ASSETS=["./index.html", "style.css?v=2027.01.02-2", "vendor/supabase.js?v=2027.01.02-2", "vault.js?v=2027.01.02-2", "config.js?v=2027.01.02-2", "growth.js?v=2027.01.02-2", "courses.js?v=2027.01.02-2", "listen.js?v=2027.01.02-2", "app.js?v=2027.01.02-2", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
 /* le immagini della Home (circa 600 KB) cambiano di rado: archivio a parte, non si riscaricano a ogni versione.
    Se una cambia, aumentare il numero. Se non arrivano, l'app si installa lo stesso: le prenderà dalla rete */
 const CSCENA='scena-1';

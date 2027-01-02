@@ -7,7 +7,10 @@ function pickVoice(){const vs=itVoices(),pref=ls.get('voice');itVoice=vs.find(v=
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 function speak(txt){if(!('speechSynthesis' in window)){toast('Questo telefono non supporta la lettura ad alta voce');return}speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(String(txt).replace(/€/g,' euro').replace(/«|»/g,''));u.lang='it-IT';if(itVoice)u.voice=itVoice;u.rate=Number(ls.get('vrate'))||1;u.pitch=1;
-  document.body.classList.add('speaking');u.onend=u.onerror=()=>document.body.classList.remove('speaking');speechSynthesis.speak(u)}
+  document.body.classList.add('speaking');clearTimeout(vozT);u.onend=u.onerror=()=>{clearTimeout(vozT);document.body.classList.remove('speaking')};vozT=setTimeout(u.onend,5000+u.text.length*120);speechSynthesis.speak(u)} /* il limite serve se il telefono non conferma la fine */
+let vozT=0;
+/* vero se stava parlando: il tocco è servito a farlo tacere */
+function voceStop(){if(!document.body.classList.contains('speaking')||!speechSynthesis.speaking)return false;clearTimeout(vozT);speechSynthesis.cancel();document.body.classList.remove('speaking');return true}
 const greetNow=()=>{const h=new Date().getHours();return h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera'};
 function daySay(d){const ev=dayEvents(d),tk=openTasks().filter(x=>x.due===d),lbl=dayName(d);
   if(!ev.length&&!tk.length)return `${cap(lbl)} non hai niente in programma.`;
@@ -57,7 +60,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
     if(c)return R(`${cap(p.lbl)} hai speso ${eur0(sum)} in ${c.name} (${n} ${plur(n,'movimento','movimenti')}).`);
     const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>catById(k).name+' '+eur0(v));return R(`${cap(p.lbl)} hai speso ${eur0(sum)}${top.length?'. Le voci più alte: '+top.join(', '):''}.`)}
   if(/\b(entrate|guadagnato|incassato|stipendio)\b/.test(t)){const p=periodOf(t);let sum=0;for(const x of S.tx.values())if(x.type==='inc'&&!isGiro(x)&&x.date>=p.from&&x.date<=p.to)sum+=x.amount;return R(`${cap(p.lbl)} sono entrati ${eur0(sum)}.`)}
-  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(spendToday()!==null?`Oggi puoi spendere ${eur0(spendToday())}.${TA&&!TA.incomplete?' Sui conti hai '+eur0(TA.value)+' liberi fino alla prossima entrata.':''}`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
+  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(spendToday()!==null?`Oggi puoi spendere ${eur0(spendToday())}.${w.date&&w.date>td?' Per i giorni dopo la cifra si ricalcola con quello che spendi oggi.':''}${TA&&!TA.incomplete?' Sui conti hai '+eur0(TA.value)+' liberi fino alla prossima entrata.':''}`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
   if(/\b(saldo|saldi|sul conto|conti|quanto ho)\b/.test(t)){const l=S.settings.accounts.map(a=>[a.name,balanceOf(a)]).filter(x=>x[1]!==null);return R(l.length?l.map(([n,b])=>`${n}: ${eur0(b)}`).join(', ')+'.':'Non hai ancora impostato i saldi dei conti.')}
   if(/\bquando\b/.test(t)){const f=findSay(t);if(f&&!/^Non trovo/.test(f))return R(f);if(f&&!/scadenz|scade/.test(t))return R(f)}
   if(/\b(scadenz|scade|scadono|bollett|da pagare)/.test(t)){const l=upcomingDue(30);return R(l.length?'Nei prossimi 30 giorni: '+l.slice(0,5).map(x=>deEnt(x.t)+' '+dayName(x.d)).join('; ')+'.':'Nessuna scadenza nei prossimi 30 giorni.')}
@@ -85,18 +88,23 @@ function handleSay(q,voice){S.chiesto=q;const Q=isQuestion(q),w=parseWhen(String
   if(isQuestion(q)){const a2={text:'Non ho capito la domanda. Posso risponderti su agenda, spese, saldi, attività e scadenze. Prova così:',chips:HELP_CHIPS.slice(0,4)};showAns(a2);if(voice)speak('Non ho capito. Prova a chiedermelo in un altro modo.');return}
   showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?')}
 /* microfono della barra: su iPhone il riconoscimento può accendersi e non rispondere mai (WebKit 321436), quindi ogni ascolto ha un limite.
-   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio. */
-const MIC_MS=8000,MIC_START_MS=15000;let rec=null,recT=null,recEnding=false;
+   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio.
+   iPhone può anche chiudere l'ascolto senza dire che la frase è finita: se ha sentito qualcosa (recTxt), vale come frase. */
+const MIC_MS=8000,MIC_START_MS=15000,MIC_PAUSA=2500;let rec=null,recT=null,recEnding=false,recTxt='';
 /* chiude subito, senza aspettare conferme: una risposta in ritardo di questo ascolto viene ignorata */
-function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
-function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
+function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;recTxt='';document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
+function micStart(inputId,ripresa){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
   if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');field()?.focus();return}
-  if(rec){if(recEnding){micStop();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
-    recEnding=true;clearTimeout(recT);recT=setTimeout(()=>micStop(),1500);try{rec.stop()}catch(e){micStop()}return}
-  const wait=ms=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')},ms)};
-  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
-  rec.onstart=()=>{if(!recEnding)wait(MIC_MS)};
-  rec.onresult=e=>{if(!recEnding)wait(MIC_MS);let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
-  rec.onerror=e=>{micStop();if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
-  rec.onend=()=>micStop();try{rec.start()}catch(e){micStop()}}
+  /* fine dell'ascolto: se c'è una frase si risponde, altrimenti lo si dice; zitto solo se l'ha chiuso chi parlava */
+  const chiudi=()=>{const q=recTxt.trim(),voluto=recEnding;micStop(!!q);if(q){const f=field();if(f)f.value='';handleSay(q,true)}else if(!voluto){jarMuto(true);toast('Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')}};
+  if(rec){if(recEnding){chiudi();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
+    recEnding=true;clearTimeout(recT);recT=setTimeout(chiudi,recTxt?700:1500);try{rec.stop()}catch(e){chiudi()}return}
+  const wait=ms=>{clearTimeout(recT);recT=setTimeout(chiudi,ms)};let partito=0;
+  /* subito dopo una risposta a voce l'iPhone può rifiutare il microfono, ancora occupato: si riprova una volta sola */
+  const riprova=()=>{if(ripresa||recEnding||recTxt||partito&&Date.now()-partito>1200)return false;micStop();document.body.classList.add('listening');recT=setTimeout(()=>{document.body.classList.remove('listening');if(field()&&document.visibilityState==='visible')micStart(inputId,true)},400);return true};
+  jarMuto(false);rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
+  rec.onstart=()=>{partito=Date.now();if(!recEnding)wait(MIC_MS)};
+  rec.onresult=e=>{let txt='';for(const r of e.results)txt+=r[0].transcript;recTxt=txt;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal)chiudi();else if(!recEnding)wait(txt.trim()?MIC_PAUSA:MIC_MS)};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){micStop();toast('Permesso del microfono negato: usa il microfono della tastiera')}else if(!riprova())chiudi()};
+  rec.onend=()=>{if(!riprova())chiudi()};try{rec.start()}catch(e){if(!riprova())chiudi()}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')micStop()});

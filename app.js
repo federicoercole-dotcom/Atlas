@@ -655,27 +655,37 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
   if(document.visibilityState==='hidden')return;
   else if(S.phase==='app'&&lastHidden&&Date.now()-lastHidden>=lockMin()*60e3)lockNow()});
 setInterval(()=>{if(S.phase!=='app'||document.visibilityState!=='visible')return;const last=Number(ls.get('lastActive'))||Date.now();if(Date.now()-last>Math.max(15,lockMin())*60e3)lockNow('Bloccata dopo 15 minuti senza attività.')},30000);
-function vaultView(){const a=S.auth;
-  if(S.phase==='vaultsetup')return `<div class="auth">${brand}<h1>Proteggi i tuoi dati</h1>
-    <p>Scegli una <b>frase segreta</b>: cifra tutto sul telefono prima di inviarlo. Sul server resta solo testo illeggibile, per chiunque.</p>
-    <ul class="steps"><li>Almeno 14 caratteri. Meglio 4-5 parole a caso: <i>gatto lampada ottobre fiume</i>.</li><li>Non è la password dell'account e <b>non si può recuperare</b>: scrivila su carta.</li><li>Ti verrà chiesta a ogni apertura dell'app.</li></ul>
+/* tutte le schermate prima dell'app: stesso paesaggio e stessa sfera della Home (148), nessun dato.
+   cuore: cosa c'è nella sfera; bio: la sfera diventa il pulsante di Face ID */
+const AI={lucchetto:'<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',volto:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4.5h-1M9.5 16a4 4 0 0 0 5 0"/>',chiave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3M13.5 9.5l2 2"/>'};
+const aIco=k=>`<svg class="jico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${AI[k]}</svg>`;
+function authPage({cuore,tit,sub='',corpo='',piede='',bio=false}){const c=`${anelloHtml(true)}<span class="jcuore">${cuore}</span>`;
+  return `<div class="jar jauth" id="jar"><div class="jdentro auth"><div class="jmarca">Atlas</div>
+  ${bio?`<button class="jsfera" id="bioBtn" data-auth="bio" data-vetro="sfera" aria-label="Sblocca con Face ID">${c}</button>`:`<div class="jsfera" data-vetro="sfera">${c}</div>`}
+  <div class="jtit"><h1>${tit}</h1>${sub?`<p>${sub}</p>`:''}</div>${corpo?`<section class="jmod" data-vetro="26">${corpo}</section>`:''}${piede?`<div class="jpiede">${piede}</div>`:''}</div></div>`}
+const aLnk=(k,t)=>`<button class="jdom" data-auth="${k}" data-vetro="22">${t}</button>`;
+const puntiHtml=n=>`<i class="jpunti" id="jpunti">${Array.from({length:6},(_,i)=>`<u${i<n?' class="on"':''}></u>`).join('')}</i>`;
+const codInput='<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" placeholder="000000">';
+document.addEventListener('input',e=>{if(e.target.id!=='code')return;const n=e.target.value.replace(/\D/g,'').length;document.querySelectorAll('#jpunti u').forEach((u,i)=>u.classList.toggle('on',i<n))});
+function vaultView(){const a=S.auth,err=`<p class="err">${esc(a.err)}</p>`;
+  if(S.phase==='vaultsetup')return authPage({cuore:aIco('chiave'),tit:'Proteggi i tuoi dati',sub:'Scegli una <b>frase segreta</b>: cifra tutto sul telefono prima di inviarlo.',
+    corpo:`<ul class="steps"><li>Almeno 14 caratteri. Meglio 4-5 parole a caso: <i>gatto lampada ottobre fiume</i>.</li><li>Non è la password dell'account e <b>non si può recuperare</b>: scrivila su carta.</li><li>Ti verrà chiesta a ogni apertura dell'app.</li><li>Sul server resta solo testo illeggibile, per chiunque.</li></ul>
     <form id="fSetup"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <label class="check"><input type="checkbox" id="vpaper" required>L'ho scritta su carta, in un posto sicuro</label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Crea la cassaforte</button></form><button class="lnk" data-auth="logout">Esci</button></div>`;
-  if(S.phase==='vaultcode')return `<div class="auth">${brand}<h1>Codice di recupero</h1>
-    <p>Se dimentichi la frase, questo codice è l'<b>unico</b> modo per rientrare. Scrivilo su carta insieme alla frase. Non lo mostrerò più.</p>
-    <div class="secret big">${esc(S.newCode||'')}</div>
-    <form id="fCode"><label class="check"><input type="checkbox" required>Ho scritto il codice su carta</label><button class="btn pri full">Continua</button></form></div>`;
-  if(S.phase==='vaultrec')return `<div class="auth">${brand}<h1>Usa il codice di recupero</h1><p>Inserisci il codice di 24 caratteri e scegli una nuova frase segreta.</p>
-    <form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label>
+    ${err}<button class="btn pri full">Crea la cassaforte</button></form>`,piede:aLnk('logout','Esci')});
+  if(S.phase==='vaultcode')return authPage({cuore:aIco('chiave'),tit:'Codice di recupero',sub:'Se dimentichi la frase, è l\'<b>unico</b> modo per rientrare.',
+    corpo:`<p>Scrivilo su carta insieme alla frase. Non lo mostrerò più.</p><div class="secret big">${esc(S.newCode||'')}</div>
+    <form id="fCode"><label class="check"><input type="checkbox" required>Ho scritto il codice su carta</label><button class="btn pri full">Continua</button></form>`});
+  if(S.phase==='vaultrec')return authPage({cuore:aIco('chiave'),tit:'Usa il codice di recupero',sub:'Inserisci il codice di 24 caratteri e scegli una nuova frase segreta.',
+    corpo:`<form id="fRec"><label class="field">Codice di recupero<input id="vcode" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="XXXX-XXXX-XXXX-…"></label>
     <label class="field">Nuova frase segreta<input id="vpass" type="password" autocomplete="off" required></label><label class="field">Ripeti la frase<input id="vpass2" type="password" autocomplete="off" required></label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Imposta e sblocca</button></form><button class="lnk" data-auth="vunlock">Torna alla frase</button></div>`;
-  return `<div class="auth unlock">${brand}<div class="lockring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52"/></svg><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></div><h1>Bentornato</h1>${(()=>{const b=bioGet();if(!b)return '<p>Inserisci la frase segreta per decifrare i dati su questo dispositivo.</p>';
-      if(bioPassDue())return '<p>Ogni 14 giorni ti chiedo la frase, così resta nella memoria. Poi torna Face ID.</p>';
-      return `<button class="btn pri full bio" id="bioBtn" data-auth="bio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4.5h-1M9.5 16a4 4 0 0 0 5 0"/></svg>Sblocca con Face ID</button><p class="note" style="text-align:center;margin:10px 0 2px">oppure con la frase</p>`})()}
-    <form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Sblocca</button></form><button class="lnk" data-auth="vrec">Ho perso la frase</button><button class="lnk" data-auth="logout">Esci dall'account</button></div>`}
+    ${err}<button class="btn pri full">Imposta e sblocca</button></form>`,piede:aLnk('vunlock','Torna alla frase')});
+  const b=bioGet(),due=b&&bioPassDue(),bio=!!b&&!due;
+  return authPage({bio,cuore:bio?aIco('volto')+'<span>Tocca per sbloccare</span>':aIco('lucchetto'),tit:'Bentornato',
+    sub:bio?'Tocca la sfera per usare Face ID, oppure scrivi la frase.':due?'Ogni 14 giorni ti chiedo la frase, così resta nella memoria. Poi torna Face ID.':'Inserisci la frase segreta per decifrare i dati su questo dispositivo.',
+    corpo:`<form id="fUnlock"><label class="field">Frase segreta<input id="vpass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    ${err}<button class="btn pri full">Sblocca</button></form>`,piede:aLnk('vrec','Ho perso la frase')+aLnk('logout',"Esci dall'account")})}
 async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySelector('form button');if(btn){btn.disabled=true;btn.textContent='Un attimo…'}
   try{
     if(id==='fUnlock'){const p=document.getElementById('vpass').value;
@@ -692,29 +702,26 @@ async function onVaultSubmit(id){const a=S.auth;a.err='';const btn=main.querySel
     if(id==='fCode'){S.newCode=null;await afterUnlock();return}
   }catch(e){a.err=e.message||String(e)}
   draw()}
-const brand=`<div class="brand"><img src="icon.svg" alt=""><b>Atlas</b></div>`;
-function authView(){const a=S.auth;if(['vaultsetup','vaultcode','unlock','vaultrec'].includes(S.phase))return vaultView();
-  if(S.phase==='boot'||S.phase==='loading')return `<div class="auth">${brand}<div class="loader" aria-hidden="true"></div><p>${S.phase==='loading'?esc(a.msg||'Carico i tuoi dati…'):'Avvio…'}</p></div>`;
-  if(S.phase==='error')return `<div class="auth">${brand}<h1>Qualcosa non va</h1><p>${esc(a.err)}</p>${a.retry?'<button class="btn pri full" data-auth="retry">Riprova</button>':''}<button class="lnk" data-auth="logout">Esci</button></div>`;
-  if(S.phase==='recovery')return `<div class="auth">${brand}<h1>Nuova password</h1><p>Scegli una password di almeno 12 caratteri.</p>
-    <form id="fRecover"><label class="field">Nuova password<input id="pw" type="password" autocomplete="new-password" minlength="12" required></label><p class="err">${esc(a.err)}</p><button class="btn pri full">Salva password</button></form></div>`;
-  if(S.phase==='mfa')return `<div class="auth">${brand}<h1>Codice di verifica</h1><p>Apri l'app di autenticazione e inserisci il codice a 6 cifre.</p>
-    <form id="fMfa"><input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" style="border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);width:100%">
-    <p class="err">${esc(a.err)}</p><button class="btn pri full">Verifica</button></form><button class="lnk" data-auth="logout">Esci e usa un altro account</button></div>`;
-  if(S.phase==='enroll'){const e=S.enroll;return `<div class="auth">${brand}<h1>Attiva il secondo fattore</h1>
-    <ol class="steps"><li>Installa un'app di autenticazione (Google Authenticator, Microsoft Authenticator, 1Password…).</li><li>Aggiungi un account scansionando il codice QR, oppure copia la chiave.</li><li>Inserisci qui il codice a 6 cifre che compare.</li></ol>
-    ${e?`<img class="qr" src="${esc(e.qr)}" alt="Codice QR per l'app di autenticazione"><p class="note" style="margin:12px 0 6px">Chiave manuale:</p><div class="secret">${esc(e.secret)}</div>
-    <div class="btns" style="margin:10px 0 16px"><button class="btn sm" data-auth="copysecret">Copia chiave</button><a class="btn sm" href="${esc(e.uri)}" style="text-decoration:none;display:inline-flex;align-items:center">Apri nell'app</a></div>
-    <form id="fEnroll"><input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required aria-label="Codice a 6 cifre" style="border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);width:100%"><p class="err">${esc(a.err)}</p><button class="btn pri full">Attiva e accedi</button></form>`:'<p>Preparo il codice…</p>'}
-    <button class="lnk" data-auth="logout">Esci</button></div>`}
+function authView(){const a=S.auth,err=`<p class="err">${esc(a.err)}</p>`;if(['vaultsetup','vaultcode','unlock','vaultrec'].includes(S.phase))return vaultView();
+  if(S.phase==='boot'||S.phase==='loading')return authPage({cuore:'<em class="jatt">Un attimo</em>',tit:S.phase==='loading'?esc(a.msg||'Carico i tuoi dati…'):'Avvio…'});
+  if(S.phase==='error')return authPage({cuore:aIco('lucchetto'),tit:'Qualcosa non va',sub:esc(a.err),corpo:a.retry?'<button class="btn pri full" data-auth="retry">Riprova</button>':'',piede:aLnk('logout','Esci')});
+  if(S.phase==='recovery')return authPage({cuore:aIco('chiave'),tit:'Nuova password',sub:'Scegli una password di almeno 12 caratteri.',
+    corpo:`<form id="fRecover"><label class="field">Nuova password<input id="pw" type="password" autocomplete="new-password" minlength="12" required></label>${err}<button class="btn pri full">Salva password</button></form>`});
+  if(S.phase==='mfa')return authPage({cuore:`<small>Codice</small>${puntiHtml(0)}<span>6 cifre</span>`,tit:'Codice di verifica',sub:"Apri l'app di autenticazione e inserisci il codice a 6 cifre.",
+    corpo:`<form id="fMfa">${codInput}${err}<button class="btn pri full">Verifica</button></form>`,piede:aLnk('logout','Esci e usa un altro account')});
+  if(S.phase==='enroll'){const e=S.enroll;return authPage({cuore:`<small>Codice</small>${puntiHtml(0)}<span>6 cifre</span>`,tit:'Attiva il secondo fattore',
+    corpo:`<ol class="steps"><li>Installa un'app di autenticazione (Google Authenticator, Microsoft Authenticator, 1Password…).</li><li>Aggiungi un account scansionando il codice QR, oppure copia la chiave.</li><li>Inserisci qui il codice a 6 cifre che compare.</li></ol>
+    ${e?`<img class="qr" src="${esc(e.qr)}" alt="Codice QR per l'app di autenticazione"><p>Chiave manuale:</p><div class="secret">${esc(e.secret)}</div>
+    <div class="btns"><button class="btn sm" data-auth="copysecret">Copia chiave</button><a class="btn sm" href="${esc(e.uri)}">Apri nell'app</a></div>
+    <form id="fEnroll">${codInput}${err}<button class="btn pri full">Attiva e accedi</button></form>`:'<p>Preparo il codice…</p>'}`,piede:aLnk('logout','Esci')})}
   const reg=a.mode==='signup',fg=a.mode==='forgot';
-  return `<div class="auth">${brand}<h1>${reg?'Crea il tuo account':fg?'Recupera la password':'Bentornato'}</h1>
-   <p>${reg?'Un solo account: dopo la creazione le registrazioni si chiudono. Servirà anche un codice dal telefono.':fg?'Ti mandiamo un link per scegliere una nuova password.':'Accedi con email, password e codice dal telefono.'}</p>
-   <form id="fLogin"><label class="field">Email<input id="em" type="email" autocomplete="username" required value="${esc(a.email||'')}"></label>
+  return authPage({cuore:aIco('lucchetto'),tit:reg?'Crea il tuo account':fg?'Recupera la password':'Bentornato',
+   sub:reg?'Un solo account: dopo la creazione le registrazioni si chiudono. Servirà anche un codice dal telefono.':fg?'Ti mandiamo un link per scegliere una nuova password.':'Accedi con email, password e codice dal telefono.',
+   corpo:`<form id="fLogin"><label class="field">Email<input id="em" type="email" autocomplete="username" required value="${esc(a.email||'')}"></label>
    ${fg?'':`<label class="field">Password<input id="pw" type="password" autocomplete="${reg?'new-password':'current-password'}" ${reg?'minlength="12"':''} required></label>`}
-   ${a.msg?`<p class="note" style="color:var(--good)">${esc(a.msg)}</p>`:''}<p class="err">${esc(a.err)}</p>
-   <button class="btn pri full">${reg?'Crea account':fg?'Invia il link':'Accedi'}</button></form>
-   ${a.mode==='login'?'<button class="lnk" data-auth="forgot">Password dimenticata?</button><button class="lnk" data-auth="signup">Primo accesso? Crea l\'account</button>':'<button class="lnk" data-auth="login">Torna all\'accesso</button>'}</div>`}
+   ${a.msg?`<p class="ok">${esc(a.msg)}</p>`:''}${err}
+   <button class="btn pri full">${reg?'Crea account':fg?'Invia il link':'Accedi'}</button></form>`,
+   piede:a.mode==='login'?aLnk('forgot','Password dimenticata?')+aLnk('signup',"Primo accesso? Crea l'account"):aLnk('login',"Torna all'accesso")})}
 const redirect=()=>location.origin+location.pathname;
 async function onAuthSubmit(id){const a=S.auth;a.err='';a.msg='';const btn=main.querySelector('form button');if(btn)btn.disabled=true;
   try{
@@ -749,8 +756,8 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const app=S.phase==='app';
   if(rec&&!(app&&S.view==='home'))micStop();
   document.getElementById('nav').hidden=!app;
-  if(!app||S.view!=='home'){Jar.smonta();S.chiedi=false}
-  if(!app){main.innerHTML=authView();return}
+  if(app&&S.view!=='home')Jar.smonta();if(!app||S.view!=='home')S.chiedi=S.scrivi=false
+  if(!app){main.innerHTML=authView();Jar.monta();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'||S.view==='punto'?'home':ar0==='home'?'set':ar0;
   /* stessa schermata ridisegnata (una spunta, un salvataggio): si resta dove si era. Chi vuole l'inizio pagina chiama scrollTo dopo.
@@ -1191,7 +1198,10 @@ function pickVoice(){const vs=itVoices(),pref=ls.get('voice');itVoice=vs.find(v=
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 function speak(txt){if(!('speechSynthesis' in window)){toast('Questo telefono non supporta la lettura ad alta voce');return}speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(String(txt).replace(/€/g,' euro').replace(/«|»/g,''));u.lang='it-IT';if(itVoice)u.voice=itVoice;u.rate=Number(ls.get('vrate'))||1;u.pitch=1;
-  document.body.classList.add('speaking');u.onend=u.onerror=()=>document.body.classList.remove('speaking');speechSynthesis.speak(u)}
+  document.body.classList.add('speaking');clearTimeout(vozT);u.onend=u.onerror=()=>{clearTimeout(vozT);document.body.classList.remove('speaking')};vozT=setTimeout(u.onend,5000+u.text.length*120);speechSynthesis.speak(u)} /* il limite serve se il telefono non conferma la fine */
+let vozT=0;
+/* vero se stava parlando: il tocco è servito a farlo tacere */
+function voceStop(){if(!document.body.classList.contains('speaking')||!speechSynthesis.speaking)return false;clearTimeout(vozT);speechSynthesis.cancel();document.body.classList.remove('speaking');return true}
 const greetNow=()=>{const h=new Date().getHours();return h<5?'Buonanotte':h<13?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera'};
 function daySay(d){const ev=dayEvents(d),tk=openTasks().filter(x=>x.due===d),lbl=dayName(d);
   if(!ev.length&&!tk.length)return `${cap(lbl)} non hai niente in programma.`;
@@ -1241,7 +1251,7 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
     if(c)return R(`${cap(p.lbl)} hai speso ${eur0(sum)} in ${c.name} (${n} ${plur(n,'movimento','movimenti')}).`);
     const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>catById(k).name+' '+eur0(v));return R(`${cap(p.lbl)} hai speso ${eur0(sum)}${top.length?'. Le voci più alte: '+top.join(', '):''}.`)}
   if(/\b(entrate|guadagnato|incassato|stipendio)\b/.test(t)){const p=periodOf(t);let sum=0;for(const x of S.tx.values())if(x.type==='inc'&&!isGiro(x)&&x.date>=p.from&&x.date<=p.to)sum+=x.amount;return R(`${cap(p.lbl)} sono entrati ${eur0(sum)}.`)}
-  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(spendToday()!==null?`Oggi puoi spendere ${eur0(spendToday())}.${TA&&!TA.incomplete?' Sui conti hai '+eur0(TA.value)+' liberi fino alla prossima entrata.':''}`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
+  if(/(posso spendere|budget|disponibil|mi resta|restano|quanto spendere)/.test(t))return R(spendToday()!==null?`Oggi puoi spendere ${eur0(spendToday())}.${w.date&&w.date>td?' Per i giorni dopo la cifra si ricalcola con quello che spendi oggi.':''}${TA&&!TA.incomplete?' Sui conti hai '+eur0(TA.value)+' liberi fino alla prossima entrata.':''}`:'Per dirtelo mi servono i saldi dei conti: impostali in Altro, Conti e metodi.');
   if(/\b(saldo|saldi|sul conto|conti|quanto ho)\b/.test(t)){const l=S.settings.accounts.map(a=>[a.name,balanceOf(a)]).filter(x=>x[1]!==null);return R(l.length?l.map(([n,b])=>`${n}: ${eur0(b)}`).join(', ')+'.':'Non hai ancora impostato i saldi dei conti.')}
   if(/\bquando\b/.test(t)){const f=findSay(t);if(f&&!/^Non trovo/.test(f))return R(f);if(f&&!/scadenz|scade/.test(t))return R(f)}
   if(/\b(scadenz|scade|scadono|bollett|da pagare)/.test(t)){const l=upcomingDue(30);return R(l.length?'Nei prossimi 30 giorni: '+l.slice(0,5).map(x=>deEnt(x.t)+' '+dayName(x.d)).join('; ')+'.':'Nessuna scadenza nei prossimi 30 giorni.')}
@@ -1269,20 +1279,25 @@ function handleSay(q,voice){S.chiesto=q;const Q=isQuestion(q),w=parseWhen(String
   if(isQuestion(q)){const a2={text:'Non ho capito la domanda. Posso risponderti su agenda, spese, saldi, attività e scadenze. Prova così:',chips:HELP_CHIPS.slice(0,4)};showAns(a2);if(voice)speak('Non ho capito. Prova a chiedermelo in un altro modo.');return}
   showAns({text:`Vuoi che aggiunga «${cap(q)}» alle attività?`,chips:[{act:'addtask',v:q,l:'Sì, aggiungi',cls:'pri'},{act:'askq',v:'aiuto',l:'No, era una domanda'}]});if(voice)speak('Vuoi che lo aggiunga alle attività?')}
 /* microfono della barra: su iPhone il riconoscimento può accendersi e non rispondere mai (WebKit 321436), quindi ogni ascolto ha un limite.
-   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio. */
-const MIC_MS=8000,MIC_START_MS=15000;let rec=null,recT=null,recEnding=false;
+   Prima che parta c'è più tempo, perché il telefono può chiedere il permesso; poi conta il silenzio.
+   iPhone può anche chiudere l'ascolto senza dire che la frase è finita: se ha sentito qualcosa (recTxt), vale come frase. */
+const MIC_MS=8000,MIC_START_MS=15000,MIC_PAUSA=2500;let rec=null,recT=null,recEnding=false,recTxt='';
 /* chiude subito, senza aspettare conferme: una risposta in ritardo di questo ascolto viene ignorata */
-function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
-function micStart(inputId){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
+function micStop(finito){clearTimeout(recT);const r=rec;rec=null;recEnding=false;recTxt='';document.body.classList.remove('listening');if(r){r.onstart=r.onresult=r.onerror=r.onend=null;try{finito?r.stop():r.abort()}catch(e){}}}
+function micStart(inputId,ripresa){const SR=window.SpeechRecognition||window.webkitSpeechRecognition,field=()=>document.getElementById(inputId);
   if(!SR){toast('Qui il microfono di Atlas non è disponibile: tocca il campo e usa il microfono della tastiera');field()?.focus();return}
-  if(rec){if(recEnding){micStop();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
-    recEnding=true;clearTimeout(recT);recT=setTimeout(()=>micStop(),1500);try{rec.stop()}catch(e){micStop()}return}
-  const wait=ms=>{clearTimeout(recT);recT=setTimeout(()=>{micStop();toast(field()?.value?'Mi sono fermato: controlla il testo e tocca →':'Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')},ms)};
-  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
-  rec.onstart=()=>{if(!recEnding)wait(MIC_MS)};
-  rec.onresult=e=>{if(!recEnding)wait(MIC_MS);let txt='';for(const r of e.results)txt+=r[0].transcript;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal){const q=txt.trim();micStop(true);if(!q)return;if(inp)inp.value='';handleSay(q,true)}};
-  rec.onerror=e=>{micStop();if(e.error==='not-allowed'||e.error==='service-not-allowed')toast('Permesso del microfono negato: usa il microfono della tastiera')};
-  rec.onend=()=>micStop();try{rec.start()}catch(e){micStop()}}
+  /* fine dell'ascolto: se c'è una frase si risponde, altrimenti lo si dice; zitto solo se l'ha chiuso chi parlava */
+  const chiudi=()=>{const q=recTxt.trim(),voluto=recEnding;micStop(!!q);if(q){const f=field();if(f)f.value='';handleSay(q,true)}else if(!voluto){jarMuto(true);toast('Non ti ho sentito: riprova o tocca il campo e usa il microfono della tastiera')}};
+  if(rec){if(recEnding){chiudi();return} /* secondo tocco: finisci; se il telefono non conferma, chiudi lo stesso */
+    recEnding=true;clearTimeout(recT);recT=setTimeout(chiudi,recTxt?700:1500);try{rec.stop()}catch(e){chiudi()}return}
+  const wait=ms=>{clearTimeout(recT);recT=setTimeout(chiudi,ms)};let partito=0;
+  /* subito dopo una risposta a voce l'iPhone può rifiutare il microfono, ancora occupato: si riprova una volta sola */
+  const riprova=()=>{if(ripresa||recEnding||recTxt||partito&&Date.now()-partito>1200)return false;micStop();document.body.classList.add('listening');recT=setTimeout(()=>{document.body.classList.remove('listening');if(field()&&document.visibilityState==='visible')micStart(inputId,true)},400);return true};
+  jarMuto(false);rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.maxAlternatives=1;document.body.classList.add('listening');wait(MIC_START_MS);
+  rec.onstart=()=>{partito=Date.now();if(!recEnding)wait(MIC_MS)};
+  rec.onresult=e=>{let txt='';for(const r of e.results)txt+=r[0].transcript;recTxt=txt;const inp=field();if(inp)inp.value=txt;if(e.results[e.results.length-1].isFinal)chiudi();else if(!recEnding)wait(txt.trim()?MIC_PAUSA:MIC_MS)};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){micStop();toast('Permesso del microfono negato: usa il microfono della tastiera')}else if(!riprova())chiudi()};
+  rec.onend=()=>{if(!riprova())chiudi()};try{rec.start()}catch(e){if(!riprova())chiudi()}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')micStop()});
 /* ===================== COMANDI =====================
    «sposta il dentista a venerdì», «segna fatta la spesa», «annulla la cena di domani»: agiscono su voci che esistono già.
@@ -1506,24 +1521,24 @@ function homeSay(){const t=todayStr(),hm=nowHM(),name=userName(),g=greetNow()+(n
     if(m<=45)return `${g}. ${m===1?'Manca':'Mancano'} **${durVoce(m)}**: è ora di prepararti.`;
     return (left===1?`${g}, oggi ${dopo?'ti resta':'hai'} un solo impegno, fra **${durVoce(m)}**.`:`${g}, oggi ti ${dopo?'restano':'aspettano'} **${left} impegni**. Il ${dopo?'prossimo':'primo'} è fra **${durVoce(m)}**.`)+(fr?` Intanto: «${fr.title.length>40?cut(fr.title,39)+'…':fr.title}».`:'')}
   const sera=dayPhase()==='sera',fine=sera||ev.length?'per oggi hai finito':'oggi niente orari';
-  return nx?`${g}, ${fine}. ${nx.d===addDays(t,1)?`Domani si comincia alle **${nx.e.time}**.`:`Il prossimo impegno è **${shortDate(nx.d)}** alle ${nx.e.time}.`}`:`${g}, ${fine}. Niente in vista.`}
+  return nx?`${g}, ${fine}. ${nx.d===addDays(t,1)?`Domani si comincia alle **${nx.e.time}**.`:`Il prossimo impegno è **${new Date(nx.d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'})}** alle ${nx.e.time}.`}`:`${g}, ${fine}. Niente in vista.`}
 const homeLine=()=>homeSay().replace(/\*\*/g,'');
 const homeLineHtml=()=>esc(homeSay()).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
 function cuoreHtml(){const n=nextEvent();if(!n)return `<small>Oggi</small><b class="num">${nowHM()}</b><span>Niente in vista</span>`;
   const g=daysTo(n.d);return `<small>${g===0?'Fra '+durBreve(minsTo(n.d,n.e.time)):g===1?'Domani':cap(shortDate(n.d))}</small><b class="num">${n.e.time}</b><span class="l2">${esc(n.e.title)}</span>`}
 /* la giornata sull'anello: 24 ore in senso orario, mezzanotte in basso, un punto per impegno */
 const oreNow=()=>{const d=new Date();return d.getHours()+d.getMinutes()/60};
-function anelloHtml(){const ora=oreNow(),pt=(o,r)=>{const a=o/12*Math.PI+Math.PI/2;return [106+r*Math.cos(a),106+r*Math.sin(a)].map(v=>v.toFixed(1))};let s='';
+function anelloHtml(vuoto){const ora=oreNow(),pt=(o,r)=>{const a=o/12*Math.PI+Math.PI/2;return [106+r*Math.cos(a),106+r*Math.sin(a)].map(v=>v.toFixed(1))};let s='';
   for(let i=0;i<96;i++){const o=i/4,g=i%24===0,m=i%4===0,[a,b]=pt(o,g?95:m?98:100),[c,d]=pt(o,103),su=o<=ora;s+=`<path d="M${a} ${b}L${c} ${d}" stroke="${su?'var(--luce)':'#fff'}" stroke-width="${g?1.8:1}" opacity="${su?(m?1:.7):(m?.6:.3)}"/>`}
-  for(const e of dayEvents(todayStr()))if(e.time){const o=mm(e.time)/60,[x,y]=pt(o,99.5);s+=`<circle cx="${x}" cy="${y}" r="5.5" fill="${o<=ora?'var(--luce)':'#0c1222'}" stroke="#fff" stroke-width="1.8"/>`}
+  if(!vuoto)for(const e of dayEvents(todayStr()))if(e.time){const o=mm(e.time)/60,[x,y]=pt(o,99.5);s+=`<circle cx="${x}" cy="${y}" r="5.5" fill="${o<=ora?'var(--luce)':'#0c1222'}" stroke="#fff" stroke-width="1.8"/>`}
   const [x,y]=pt(ora,108),[u,w]=pt(ora,92);return `<svg viewBox="0 0 212 212" aria-hidden="true" stroke-linecap="round">${s}<path d="M${u} ${w}L${x} ${y}" stroke="var(--luce)" stroke-width="3.2"/></svg>`}
 const SFERA_CHIEDI=['Quanto posso spendere?','Quali scadenze ho?','Cosa ho domani?'];
 const TASTI='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>';
 function homeView(){const t=todayStr(),todo=todoList(),urg=todo.some(x=>x.p<=1),fare=openTasks().filter(x=>x.due&&x.due<=t).length,B=balances(),sp=spendToday(),cn=B.list.filter(x=>x.a.incl!==false),noti=cn.filter(x=>x.b!==null).length,sal=B.any?eur(B.total):'',ev=nextEvents(3),due=nextDue(),n=due.length;
   const pil=todo.length?todo.length+' da decidere':fare?fare+' da fare':'Tutto a posto';
-  return `<div class="jar${S.chiedi?' chiedi':''}" id="jar"><div class="jdentro">
+  return `<div class="jar${S.chiedi?' chiedi':''}${S.scrivi?' scrive':''}" id="jar"><div class="jdentro">
   <header class="jtop"><button class="jpil${urg?' urg':''}" data-go="punto" data-vetro="22">${pil}</button><p class="hm-date">${S.offline?'<i class="off"></i>Offline':esc(new Date(t+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'}))}</p><button class="jtas" data-act="scrivi" data-vetro="22" aria-label="${S.chiedi?'Chiudi la barra':'Scrivi ad Atlas'}">${S.chiedi?'<span aria-hidden="true">×</span>':TASTI}</button></header>
-  <button class="jsfera" data-act="mic" data-v="say2" data-vetro="sfera" aria-label="Parla con Atlas">${anelloHtml()}<span class="jcuore" id="jcuore">${cuoreHtml()}</span><span class="jcuore asc"><em>Ti ascolto</em></span><span class="jcuore chi"><em>Tocca e parla</em></span></button>
+  <button class="jsfera" data-act="mic" data-v="say2" data-vetro="sfera" aria-label="Parla con Atlas">${anelloHtml()}<span class="jcuore" id="jcuore">${cuoreHtml()}</span><span class="jcuore asc"><em>Ti ascolto</em></span><span class="jcuore chi"><em>Tocca e parla</em></span><span class="jcuore par"><em>Tocca per fermarmi</em></span></button>
   <p class="hm-line" id="hmline">${homeLineHtml()}</p><div class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</div>
   <div class="jchiedi"><label class="say hx-cmd" data-vetro="24"><input id="say2" placeholder="Scrivi qui" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="go" data-act="say2" aria-label="Esegui">→</button></label>
    ${SFERA_CHIEDI.map(q=>`<button class="jdom" data-act="askq" data-v="${q}" data-vetro="23">${q}</button>`).join('')}<button class="jdom" data-act="speak" data-vetro="23">Leggimi il punto</button></div>
@@ -1531,13 +1546,16 @@ function homeView(){const t=todayStr(),todo=todoList(),urg=todo.some(x=>x.p<=1),
    <section class="jl" data-vetro="26" data-k="i" aria-label="Prossimi impegni">${ev.map(({e,d})=>{const g=daysTo(d),lab=g===0?'':g===1?'Domani':cap(new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric'}));return `<button class="jr${e.title.length>24?' giu':''}" data-act="form" data-k="ev" data-id="${e.id}" data-v="${d}"><span class="num">${e.time||'Tutto'}</span><span class="l2">${esc(e.title)}</span><small>${lab}</small></button>`}).join('')||'<button class="jr vuota" data-go="agenda"><span class="l2">Nessun impegno nei prossimi 14 giorni</span></button>'}</section>
    <section class="jl" data-vetro="26" data-k="c" aria-label="Scadenze">${due.slice(0,n===3?3:2).map(x=>{const a=x.a?eur(x.a):'';return `<button class="jr sd${a.length>9?' giu':''}" data-act="form" data-k="${x.k}" data-id="${x.id}"><span class="num${x.d<t?' tardi':''}">${x.d<t?'Scaduta':esc(cap(shortDate(x.d)))}</span><span class="l2">${esc(x.t)}</span><small class="num">${a}</small></button>`}).join('')}${n>3?`<button class="jr vuota" data-go="piano" data-sec="pscad2"><span class="l2">Altre ${n-2} entro 30 giorni</span></button>`:n?'':'<button class="jr vuota" data-go="piano" data-sec="pscad2"><span class="l2">Nessuna scadenza nei prossimi 30 giorni</span></button>'}</section></div></div></div>`}
 /* barra aperta o chiusa, senza ridisegnare: su iPhone la tastiera si apre solo dentro il tocco */
-function jarChiedi(on,scrivi){S.chiedi=on;const j=document.getElementById('jar');if(!j)return;j.classList.toggle('chiedi',on);const b=j.querySelector('.jtas');b.setAttribute('aria-label',on?'Chiudi la barra':'Scrivi ad Atlas');b.innerHTML=on?'<span aria-hidden="true">×</span>':TASTI;
+/* con la tastiera aperta restano barra e suggerimenti, in alto: così l'iPhone non ha motivo di spostare la pagina */
+const jarScrive=on=>{S.scrivi=on;document.getElementById('jar')?.classList.toggle('scrive',on)};
+const jarMuto=on=>{const e=document.querySelector('.jcuore.chi em');if(e)e.textContent=on?'Non ti ho sentito. Riprova':'Tocca e parla'};
+function jarChiedi(on,scrivi){S.chiedi=on;const j=document.getElementById('jar');if(!j)return;jarScrive(!!(on&&scrivi));jarMuto(false);j.classList.toggle('chiedi',on);const b=j.querySelector('.jtas');b.setAttribute('aria-label',on?'Chiudi la barra':'Scrivi ad Atlas');b.innerHTML=on?'<span aria-hidden="true">×</span>':TASTI;
   if(on){cmdEnd();jarFuoco('');j.scrollTop=0;if(scrivi)document.getElementById('say2').focus()}else micStop();Jar.sveglia()}
 /* la lastra di cui parla la risposta viene avanti, le altre arretrano */
 const jarTema=q=>{const t=nrm(q||'');return /(spend|speso|spes|saldo|budget|resta|conti)/.test(t)?'s':/(scad|bollett|pagare)/.test(t)?'c':/(oggi|domani|agenda|impegn|giornata|libero|appuntament|settimana|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)/.test(t)?'i':''};
 function jarFuoco(k){document.querySelectorAll('.jl').forEach(l=>{l.classList.toggle('ind',!!k&&l.dataset.k!==k);l.style.order=k&&l.dataset.k===k?-1:0})}
 function jarRisposta(q){if(!document.getElementById('jar'))return;S.chiedi=false;const j=document.getElementById('jar');jarChiudi(j);j.scrollTop=0;jarFuoco(jarTema(q));Jar.sveglia()}
-function jarChiudi(j){j.classList.remove('chiedi');const b=j.querySelector('.jtas');b.innerHTML=TASTI;b.setAttribute('aria-label','Scrivi ad Atlas')}
+function jarChiudi(j){jarScrive(false);j.classList.remove('chiedi');const b=j.querySelector('.jtas');b.innerHTML=TASTI;b.setAttribute('aria-label','Scrivi ad Atlas')}
 /* ogni mezzo minuto: testi che dipendono dall'ora */
 function jarOra(){const c=document.getElementById('jcuore');if(!c)return;const h=cuoreHtml();if(c.innerHTML!==h)c.innerHTML=h;const s=c.parentElement.querySelector('svg');if(s)s.outerHTML=anelloHtml();Jar.sveglia()}
 
@@ -1558,7 +1576,7 @@ function jarMomento(now){const {noon,alba,tram}=soleRoma(now),ora=now.getHours()
    Se il telefono non ce la fa abbassa la risoluzione; senza WebGL restano immagine fissa e vetro CSS (classe `jfisso`). */
 const Jar=(()=>{let V=null,box,gl,ve,cn,C=null,W=0,H=0,sc=1,qual=2,lenti=0,T=0,ult=0,raf=0,toccoT=0,voce=0,persi=false,pronto=false,minuto='';const til=[0,0],mira=[0,0],op=new WeakMap();
   const ferma=()=>ls.get('scena')==='ferma'||matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const attiva=()=>S.phase==='app'&&S.view==='home'&&document.visibilityState==='visible'&&!ov.classList.contains('open')&&!!document.getElementById('jar');
+  const attiva=()=>(S.phase!=='app'||S.view==='home')&&document.visibilityState==='visible'&&!ov.classList.contains('open')&&!!document.getElementById('jar');
   const fisso=()=>{document.body.classList.toggle('jfisso',!pronto);if(C)box.style.backgroundImage=`url(scena/${C.M<.5?C.a:C.b}.webp)`};
   function crea(){box=document.createElement('div');box.id='jscena';box.setAttribute('aria-hidden','true');document.body.prepend(box);cn=document.createElement('canvas');cn.id='jnav';cn.setAttribute('aria-hidden','true');document.body.append(cn);ve=document.createElement('canvas');ve.className='jvetri';ve.setAttribute('aria-hidden','true');motore()}
   function motore(){V=null;pronto=false;W=0;if(gl)gl.remove();gl=document.createElement('canvas');box.append(gl);
@@ -1575,17 +1593,21 @@ const Jar=(()=>{let V=null,box,gl,ve,cn,C=null,W=0,H=0,sc=1,qual=2,lenti=0,T=0,u
     if(dt<300&&quieto<1500){lenti=Math.max(0,lenti+(dt>34?1:-1));if(lenti>40&&qual>1){qual-=.5;lenti=0}}
     if(!f)T+=Math.min(dt,60)/1000;ult=t;momento();quadro(t,f)}
   function quadro(t,f=ferma()){const j=document.getElementById('jar');if(!V||!C||!j||!V.t.z?.ok||!V.t[C.a]?.ok||!V.t[C.b]?.ok)return;const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;
-    const s=Math.min(qual,devicePixelRatio||1,Math.sqrt(1.9e6/(w*h))),nav=document.getElementById('nav').getBoundingClientRect(),nh=Math.ceil(h-nav.top+40);
+    const s=Math.min(qual,devicePixelRatio||1,Math.sqrt(1.9e6/(w*h))),O=j.getBoundingClientRect(),nr=document.getElementById('nav').getBoundingClientRect(),nav={left:nr.left-O.left,top:nr.top-O.top,width:nr.width,height:nr.height},nh=nr.width?Math.ceil(h-nav.top+40):1;
     if(w!==W||h!==H||s!==sc||!ve.width){W=w;H=h;sc=s;V.misura(w,h,s);gl.style.cssText=`width:${w}px;height:${2*h}px`;ve.style.width=w+'px';ve.style.height=h+'px';ve.width=gl.width;ve.height=V.ph;cn.style.width=w+'px'}
     if(cn.width!==gl.width||cn.style.height!==nh+'px'){cn.width=gl.width;cn.height=Math.round(nh*V.ph/h);cn.style.height=nh+'px'}
     const b=document.body.classList,vv=f?0:b.contains('speaking')?.55+.35*Math.sin(T*9)*Math.sin(T*3.7):b.contains('listening')?.35+.15*Math.sin(T*5):0;voce+=(vv-voce)*.14;
     for(let i=0;i<2;i++)til[i]+=((f?0:mira[i]+(i?Math.cos(T*.12)*.25:Math.sin(T*.16)*.42))-til[i])*.07;
-    const y=j.scrollTop,la=[];for(const e of j.querySelectorAll('[data-vetro]')){const r=e.getBoundingClientRect();if(!r.width||r.top>h||r.bottom<0)continue;const sf=e.dataset.vetro==='sfera',m=sf?16:0,a=e.classList.contains('ind')?.85:1,x=(op.get(e)??a);op.set(e,f?a:x+(a-x)*.12);la.push({x:r.left+m,y:r.top+m,w:r.width-2*m,h:r.height-2*m,r:Number(e.dataset.vetro)||0,sfera:sf,voce,f:op.get(e)})}
-    const q=[...j.querySelectorAll('#hxans,#hmline')].map(e=>e.getBoundingClientRect()).find(r=>r.height)||{top:-h,height:1},g=til[0]*.5,L=C.L,par={...C,T,tilt:[til[0],til[1]+y*.0016],L:[L[0]*Math.cos(g)+L[1]*Math.sin(g),L[1]*Math.cos(g)-L[0]*Math.sin(g)],dice:[(q.top+q.height/2)/h,q.height/2/h*.85]};
+    const y=j.scrollTop,la=[];for(const e of j.querySelectorAll('[data-vetro]')){const r=e.getBoundingClientRect(),rx=r.left-O.left,ry=r.top-O.top;if(!r.width||ry>h||ry+r.height<0)continue;const sf=e.dataset.vetro==='sfera',m=sf?16:0,a=e.classList.contains('ind')?.85:1,x=(op.get(e)??a);op.set(e,f?a:x+(a-x)*.12);la.push({x:rx+m,y:ry+m,w:r.width-2*m,h:r.height-2*m,r:Number(e.dataset.vetro)||0,sfera:sf,voce,f:op.get(e)})}
+    const q=[...j.querySelectorAll('#hxans,#hmline,.jtit')].map(e=>e.getBoundingClientRect()).find(r=>r.height)||{top:-h,height:1},g=til[0]*.5,L=C.L,par={...C,T,tilt:[til[0],til[1]+y*.0016],L:[L[0]*Math.cos(g)+L[1]*Math.sin(g),L[1]*Math.cos(g)-L[0]*Math.sin(g)],dice:[(q.top-O.top+q.height/2)/h,q.height/2/h*.85]};
     V.scena(par);V.lastre(par,la);const c=ve.getContext('2d');ve.style.transform=`translate3d(0,${y}px,0)`;c.clearRect(0,0,ve.width,ve.height);c.drawImage(gl,0,V.ph,gl.width,V.ph,0,0,ve.width,ve.height);
-    V.lastre(par,[{x:nav.left,y:nav.top,w:nav.width,h:nav.height,r:32}]);const d=cn.getContext('2d');d.clearRect(0,0,cn.width,cn.height);d.drawImage(gl,0,2*V.ph-cn.height,gl.width,cn.height,0,0,cn.width,cn.height);if(!pronto){pronto=true;fisso()}}
+    if(nr.width)V.lastre(par,[{x:nav.left,y:nav.top,w:nav.width,h:nav.height,r:32}]);else V.lastre(par,[]);const d=cn.getContext('2d');d.clearRect(0,0,cn.width,cn.height);d.drawImage(gl,0,2*V.ph-cn.height,gl.width,cn.height,0,0,cn.width,cn.height);if(!pronto){pronto=true;fisso()}}
   addEventListener('pointermove',e=>{if(!raf&&!attiva()||e.pointerType!=='mouse'&&!e.isPrimary)return;mira[0]=(e.clientX/innerWidth-.5)*2;mira[1]=(e.clientY/innerHeight-.5)*1.4;sveglia()},{passive:true});
   addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')mira[0]=mira[1]=0},{passive:true});
+  /* con la tastiera l'iPhone fa scorrere tutta la pagina, anche gli elementi fissi: le misure sopra sono perciò relative a `jar`,
+     e qui la pagina torna al suo posto. --kb è lo spazio coperto, così si può scorrere fino in fondo */
+  const vv=window.visualViewport;if(vv){const t=()=>{const k=Math.max(0,Math.round(innerHeight-vv.height));document.body.classList.toggle('kb',k>120);document.body.style.setProperty('--kb',(k>120?k:0)+'px');if(k>120&&document.body.classList.contains('jhome')&&vv.scale<1.05&&(scrollY||vv.offsetTop))window.scrollTo(0,0);sveglia()};vv.addEventListener('resize',t);vv.addEventListener('scroll',t)}
+  addEventListener('focusin',e=>{if(e.target.id==='say2')jarScrive(true)});
   for(const k of ['pointerdown','resize'])addEventListener(k,()=>sveglia(),{passive:true});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){ripara();sveglia()}});
   new MutationObserver(sveglia).observe(document.body,{attributes:true,attributeFilter:['class']});
@@ -2004,7 +2026,7 @@ async function areaAct(act,val,el){
   if(act==='planpast'){S.planPast=!S.planPast;draw();return true}
   if(act==='brainall'){S.brainAll=S.brainAll===S.view?null:S.view;draw();return true}
   if(act==='speak'){if(document.body.classList.contains('speaking')){speechSynthesis.cancel();document.body.classList.remove('speaking')}else speak(hudLine(homeBrief(),userName(),greetNow()));return true}
-  if(act==='mic'){if(!S.chiedi)jarChiedi(true);micStart(val||'say2');return true}
+  if(act==='mic'){if(voceStop())return true;if(!S.chiedi)jarChiedi(true);micStart(val||'say2');return true}
   if(act==='scrivi'){jarChiedi(!S.chiedi,true);return true}
   if(act==='scena'){ls.set('scena',ls.get('scena')==='ferma'?'viva':'ferma');draw();return true}
   if(act==='askq'){handleSay(val);return true}
@@ -3005,7 +3027,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2027.01.02-1';
+const APP_V='2027.01.02-2';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}

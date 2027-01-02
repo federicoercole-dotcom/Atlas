@@ -5,8 +5,8 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const app=S.phase==='app';
   if(rec&&!(app&&S.view==='home'))micStop();
   document.getElementById('nav').hidden=!app;
-  if(!app||S.view!=='home'){Jar.smonta();S.chiedi=false}
-  if(!app){main.innerHTML=authView();return}
+  if(app&&S.view!=='home')Jar.smonta();if(!app||S.view!=='home')S.chiedi=S.scrivi=false
+  if(!app){main.innerHTML=authView();Jar.monta();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
   const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'||S.view==='punto'?'home':ar0==='home'?'set':ar0;
   /* stessa schermata ridisegnata (una spunta, un salvataggio): si resta dove si era. Chi vuole l'inizio pagina chiama scrollTo dopo.
