@@ -5,17 +5,18 @@ function draw(){S.memo={};if(LIS.cur&&!(S.les&&S.view in EDU_VIEW))lisStop(true)
   const app=S.phase==='app';
   if(rec&&!(app&&S.view==='home'))micStop();
   document.getElementById('nav').hidden=!app;
+  if(!app||S.view!=='home'){Jar.smonta();S.chiedi=false}
   if(!app){main.innerHTML=authView();return}
   const a=document.activeElement;if(a&&main.contains(a)&&/INPUT|SELECT/.test(a.tagName)){if(!a.dataset.wait){a.dataset.wait='1';a.addEventListener('blur',()=>{delete a.dataset.wait;draw()},{once:true})}return}
-  const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'?'home':ar0==='home'?'set':ar0;
+  const ar0=areaOf(S.view);document.body.dataset.area=S.view==='home'||S.view==='punto'?'home':ar0==='home'?'set':ar0;
   /* stessa schermata ridisegnata (una spunta, un salvataggio): si resta dove si era. Chi vuole l'inizio pagina chiama scrollTo dopo.
      I riquadri fuori schermo, appena ridisegnati, valgono 320 px finti: la pagina si accorcia e Safari risale. Per due fotogrammi si misurano davvero */
   const y=S.lastView===S.view?scrollY:0;
   if(S.lastView!==S.view){S.ans=null;document.body.classList.remove('fab-off');main.dataset.enter='1';clearTimeout(S.enterT);S.enterT=setTimeout(()=>{delete main.dataset.enter},1100);S.lastView=S.view;}
   if(main.dataset.enter==='1'){let n=0;for(const el of main.querySelectorAll('.rise')){if(n>=8){el.classList.remove('rise')}n++}}
-  let html=V[S.view]();const say=!html.includes('data-hub=')&&areaOf(S.view)!=='cre'&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);if(y)main.classList.add('misura');main.innerHTML=subtabsHtml()+html;
+  let html=V[S.view]();const say=!html.includes('data-hub=')&&areaOf(S.view)!=='cre'&&AREA_SAY[S.view]&&AREA_SAY[S.view]();if(say)html=html.replace('</header>',`</header><p class="asay rise" id="asay">${esc(say)}</p>`);if(y)main.classList.add('misura');const jy=document.getElementById('jar')?.scrollTop||0;main.innerHTML=subtabsHtml()+html;
   {const si=main.querySelector('.subtabs .st-in'),on=si&&si.querySelector('.on');if(on&&si.scrollWidth>si.clientWidth)si.scrollLeft=Math.max(0,on.offsetLeft-si.offsetLeft-(si.clientWidth-on.offsetWidth)/2)}
-  document.getElementById('nav').innerHTML=navHtml();
+  document.getElementById('nav').innerHTML=navHtml();if(S.view==='home'){document.getElementById('jar').scrollTop=jy;Jar.monta()}
   if(y){if(Math.abs(scrollY-y)>1)window.scrollTo(0,y);const n=S.misN=(S.misN||0)+1;requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(n===S.misN)main.classList.remove('misura')})))}else main.classList.remove('misura');
   if(S.quiet)main.classList.add('quiet');else main.classList.remove('quiet');clearTimeout(S.sigT);S.sigT=setTimeout(()=>{try{S.liveSig=liveSig();S.liveView=S.view}catch(e){}},1200)
 }

@@ -6,7 +6,7 @@ const secShow=k=>{const el=main.querySelector(`[data-fold="${k}"]`);if(el)window
 /* entrando in Agenda (o uscendone) si riparte da oggi, salvo che si chieda un giorno preciso */
 const agReset=(from,to,day)=>{if((from==='ag')!==(to==='ag')){S.agDay=day||null;S.agYm=null}};
 function go(view,opt){if(view==='budget')view='piano';if(!V[view])return;if(portalBusy)return;const sec=opt&&opt.sec;if(sec)ls.set('fold.'+sec,'1');
-  if(view===S.view){if(sec){draw();secShow(sec)}else window.scrollTo({top:0,behavior:'smooth'});return}
+  if(view===S.view){if(sec){draw();secShow(sec)}else{window.scrollTo({top:0,behavior:'smooth'});document.getElementById('jar')?.scrollTo({top:0,behavior:'smooth'})}return}
   const prev=S.view,from=areaOf(prev),to=areaOf(view);
   const run=()=>{S.view=view;agReset(from,to,opt&&opt.day);if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);if(FIN_SET.includes(view)&&prev!=='xver')S.finBack=from==='fin'||from==='casa'?prev:null;draw();window.scrollTo(0,0);if(sec)secShow(sec)};
   if(S.phase!=='app'||matchMedia('(prefers-reduced-motion: reduce)').matches){run();return}
@@ -120,10 +120,10 @@ main.addEventListener('change',e=>{const t=e.target;if(t.id==='vrate'){ls.set('v
 main.addEventListener('focusout',e=>{const t=e.target;if(t.dataset.push&&t.type==='time'&&t.value)pushSet(t.dataset.push,t.value)});
 main.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fold)ls.set('fold.'+d.dataset.fold,d.open?'1':'0')},true);
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==S.view){agReset(areaOf(S.view),areaOf(h));S.view=h;draw()}});
-{let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h))S.view=h}
+{let h=location.hash.slice(1);if(h==='budget')h='piano';if(V[h]||['home','agenda','agcal','agtodo','casa','cman','cute','cdom','cinv'].includes(h)||h==='punto')S.view=h}
 // ricarica i dati quando torni sull'app (altri dispositivi)
 let lastSync=Date.now();
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState!=='visible'||S.phase!=='app')return;if(await idleCheck())return;if(Date.now()-lastSync<60000)return;lastSync=Date.now();
   try{await route();if(S.phase==='app'&&Vault.ready()&&!S.offline){if(await syncDelta()){saveSnap();draw()}pushWake();squadPull().catch(()=>{})}}catch(e){console.warn(e)}});
 
-Object.assign(V,AGV,CASAV,{home:homeView});
+Object.assign(V,AGV,CASAV,{home:homeView,punto:puntoView});

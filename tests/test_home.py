@@ -1,4 +1,4 @@
-"""Home essenziale: ogni cosa da decidere una volta sola, urgenze in vista, niente perso rispetto a proposte e segnali."""
+"""«Il punto», la scheda dietro la pillola della Home: ogni cosa da decidere una volta sola, urgenze in vista, niente perso rispetto a proposte e segnali."""
 import datetime
 from zoneinfo import ZoneInfo
 import pytest
@@ -8,7 +8,7 @@ CARTE = "()=>[...document.querySelectorAll('.hm-todo .bcard .btx b')].map(e=>e.t
 
 
 def giornata(app, scadenza=2):
-    app.go('home')
+    app.go('punto')
     app.seed([{'_k': 'task', 'id': 't1', 'title': "Chiamare l'idraulico", 'due': iso(-2), 'created': 1},
               {'_k': 'maint', 'id': 'm1', 'name': 'Filtri condizionatore', 'every': 1, 'last': iso(-45)},
               {'_k': 'bill', 'id': 'b1', 'uid': '', 'name': 'Internet', 'amount': 3000, 'due': iso(3), 'pay': 'manual'}],
@@ -37,25 +37,23 @@ def test_scaduta_in_vista_e_pagabile(app):
 
 
 def test_impegni_passati_richiusi(app):
-    app.go('home')
+    app.go('punto')
     app.pg.clock.set_fixed_time(iso() + 'T14:00:00+01:00')
     app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '08:00', 'end': '09:00', 'title': 'Colazione di lavoro'},
               {'_k': 'ev', 'id': 'e2', 'date': iso(), 'time': '18:00', 'end': '19:00', 'title': 'Palestra'}])
-    assert 'Palestra alle 18:00' in app.text('.hm-line')
     assert 'Colazione' not in app.text('.hm-plan')
     app.click('[data-act=planpast]')
     assert 'Colazione' in app.text('.hm-plan')
 
 
 @pytest.mark.parametrize('width,height', [(390, 844), (320, 693)])
-def test_microfono_nella_prima_schermata(browser, width, height):
+def test_torna_alla_home_e_lista_lunga(browser, width, height):
     app = open_app(browser, width=width, height=height); giornata(app)
-    b = app.pg.locator('[data-act=mic]').bounding_box(); nav = app.pg.locator('#nav').bounding_box()
-    assert b['y'] >= 0 and b['y'] + b['height'] < nav['y']
     for _ in range(2):                                          # lista chiusa, poi aperta
         assert not app.overflow() + app.overlap()
         app.click('.hm-more')
-    assert not app.errors, app.errors
+    app.click('[data-go=home]')
+    assert app.js('__t.S.view') == 'home' and not app.errors, app.errors
     app.ctx.close()
 
 
@@ -63,7 +61,7 @@ def test_pulsanti_dentro_le_carte_agiscono(app):
     """La carta porta alla sezione, ma il suo pulsante deve fare quello che dice."""
     giornata(app); app.click('.hm-more')
     app.click('.hm-todo [data-act=dlpaid][data-v=d1]', 700)
-    assert app.js('__t.S.view') == 'home' and app.js("__t.S.settings.deadlines.length") == 0
+    assert app.js('__t.S.view') == 'punto' and app.js("__t.S.settings.deadlines.length") == 0
     assert app.js("[...__t.S.tx.values()].some(t=>t.note==='TARI')") is True
 
 
@@ -95,7 +93,7 @@ def test_foglio_dei_controlli(app):
     assert 'Niente da pagare' not in app.text('#sheet')                     # non dice «a posto» se c'è da decidere
     app.click('#sheet [data-act=areago]')
     assert app.js('__t.S.view') == 'casa' and not app.js("document.body.classList.contains('sheet-open')")
-    app.go('home'); app.click('.hm-nums [data-v=ag]')
+    app.go('punto'); app.click('.hm-nums [data-v=ag]')
     assert 'Attività in ritardo' not in app.text('#sheet')                  # è già tra le cose da decidere, col suo nome
     assert app.pg.locator('#sheet .ak .ok').count() >= 2
 
@@ -111,17 +109,17 @@ def test_controllo_rimandato_o_senza_dati_non_risulta_a_posto(app):
 
 
 def test_sera_chiude_la_giornata_e_mostra_domani(app):
-    app.go('home')
+    app.go('punto')
     app.seed([{'_k': 'task', 'id': 't2', 'title': 'Mandare il preventivo', 'due': iso(), 'created': 1},
               {'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '11:00', 'end': '12:00', 'title': 'Riunione progetto'},
               {'_k': 'ev', 'id': 'e2', 'date': iso(1), 'time': '09:30', 'end': '10:30', 'title': 'Sopralluogo'}])
     alle(app, '09:00')
-    assert 'Intanto: «Mandare il preventivo»' in app.text('.hm-line')
+    assert 'Intanto: «Mandare il preventivo»' in app.js('__t.homeLine()')
     assert app.pg.locator('.hm-tom').count() == 0 and 'ancora aperta' not in app.text('main')
     alle(app, '10:30')
-    assert 'Intanto' not in app.text('.hm-line')                            # manca meno di un'ora
+    assert 'Intanto' not in app.js('__t.homeLine()')                            # manca meno di un'ora
     alle(app, '21:00')
-    assert 'Per oggi è finita. Domani Sopralluogo alle 09:30.' in app.text('.hm-line')
+    assert 'per oggi hai finito. Domani si comincia alle 09:30.' in app.js('__t.homeLine()')
     assert app.pg.locator('.hm-plan').count() == 1 and 'Sopralluogo' in app.text('.hm-tom')
     assert app.text('main').count('Mandare il preventivo') == 1
     app.click('.hm-todo .btn.pri', 700)
@@ -132,10 +130,10 @@ def test_sera_chiude_la_giornata_e_mostra_domani(app):
 
 
 def test_sera_con_un_impegno_ancora_da_fare(app):
-    app.go('home')
+    app.go('punto')
     app.seed([{'_k': 'ev', 'id': 'e1', 'date': iso(), 'time': '21:30', 'end': '22:30', 'title': 'Cinema'}])
     alle(app, '20:30')
-    assert 'Cinema alle 21:30' in app.text('.hm-line')
+    assert "un solo impegno, fra un'ora" in app.js('__t.homeLine()')
     assert app.pg.locator('.hm-plan').count() == 2 and 'Cinema' in app.text('.hm-plan')
 
 

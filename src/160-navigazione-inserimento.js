@@ -1,7 +1,7 @@
 /* ---------- navigazione fluida (solo transform/opacity: composited) ---------- */
 const tabIdx=v=>{const a=AREAS[areaOf(v)];return a?a.tabs.findIndex(t=>t[0]===v):-1};
 function animateMain(kind,dir){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;main.style.opacity='0';requestAnimationFrame(()=>requestAnimationFrame(()=>{main.style.opacity='';animateMain_(kind,dir)}))}
-function animateMain_(kind,dir){
+function animateMain_(kind,dir){if(S.view==='home'){main.animate([{opacity:0},{opacity:1}],{duration:320});return} /* la Home è fissa allo schermo: una trasformazione di `main` la sposterebbe */
   const fr=kind==='tab'?[{opacity:0,transform:`translate3d(${dir*22}px,0,0)`},{opacity:1,transform:'none'}]:kind==='out'?[{opacity:0,transform:'scale(1.03)'},{opacity:1,transform:'none'}]:[{opacity:0,transform:'translate3d(0,10px,0)'},{opacity:1,transform:'none'}];
   main.animate(fr,{duration:kind==='tab'?240:320,easing:'cubic-bezier(.2,.8,.2,1)'})}
 let portalBusy=false;

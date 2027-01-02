@@ -18,6 +18,6 @@ for f in ['style.css','vendor/supabase.js','vault.js','config.js','growth.js','c
 open('index.html','w').write(h)
 open('version.json','w').write(json.dumps({'v':V})+'\n')
 assets=['./index.html',f'style.css?v={V}',f'vendor/supabase.js?v={V}',f'vault.js?v={V}',f'config.js?v={V}',f'growth.js?v={V}',f'courses.js?v={V}',f'listen.js?v={V}',f'app.js?v={V}','manifest.webmanifest','icon.svg','icon-192.png','apple-touch-icon.png']+['fonts/'+x for x in sorted(os.listdir('fonts'))]
-s=open('sw.js').read();s=re.sub(r"const VERSION='[^']*';","const VERSION='"+V+"';",s);s=re.sub(r"const ASSETS=.*?;\n","const ASSETS="+json.dumps(assets)+";\n",s,flags=re.S);s=s.replace('__V__',V).replace('__ASSETS__',json.dumps(assets))
+s=open('sw.js').read();s=re.sub(r"const VERSION='[^']*';","const VERSION='"+V+"';",s);s=re.sub(r"const ASSETS=.*?;\n","const ASSETS="+json.dumps(assets)+";\n",s,flags=re.S);s=re.sub(r"const SCENA=.*?;\n","const SCENA="+json.dumps(['scena/'+x for x in sorted(os.listdir('scena'))])+";\n",s,flags=re.S);s=s.replace('__V__',V).replace('__ASSETS__',json.dumps(assets))
 open('sw.js','w').write(s)
 print('ok',V)

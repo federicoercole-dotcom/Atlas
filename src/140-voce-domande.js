@@ -72,10 +72,10 @@ function answer(q){const t=nrm(q),td=todayStr(),TA=trueAvailable(),w=parseWhen(S
 const isQuestion=q=>/\?\s*$/.test(q)||/^(cosa|che|quanto|quanti|quanta|quando|dove|come|chi|quale|quali|perche|ho |sono |c e|devo|posso)\b/.test(nrm(q));
 function ansHtml(a){return a?`${esc(a.text)}${a.chips&&a.chips.length?`<span class="chips">${a.chips.map(c=>typeof c==='string'?`<button data-act="askq" data-v="${esc(c)}">${esc(c)}</button>`:`<button class="${c.cls||''}" data-act="${c.act}" data-v="${esc(c.v)}">${esc(c.l)}</button>`).join('')}</span>`:''}`:''}
 function showAns(a){S.ans=a;const el=document.getElementById('hxans');const html=`${esc(a.text)}${a.chips&&a.chips.length?`<span class="chips">${a.chips.map(c=>typeof c==='string'?`<button data-act="askq" data-v="${esc(c)}">${esc(c)}</button>`:`<button class="${c.cls||''}" data-act="${c.act}" data-v="${esc(c.v)}">${esc(c.l)}</button>`).join('')}</span>`:''}`;
-  if(el){el.hidden=false;el.innerHTML=html}else toast(a.text)}
+  if(el){el.hidden=false;el.innerHTML=html;jarRisposta(S.chiesto)}else toast(a.text)}
 /* una sola porta d'ingresso per la barra: domanda → risposta; spesa o data → modulo; altrimenti chiedo */
 const isTaskLike=q=>/^(\w+(are|ere|ire|arsi|ersi|irsi))\b/.test(nrm(q))&&!/^(fare il punto|ricordare cosa)/.test(nrm(q));
-function handleSay(q,voice){const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
+function handleSay(q,voice){S.chiesto=q;const Q=isQuestion(q),w=parseWhen(String(q).replace(/[?!]+/g,' ')),r=parseSay(q);
   if(cmdReply(q,voice)||cmdSay(q,voice))return;
   if(!Q&&parseWait(q)){routeText(q);return}
   if(!Q&&r&&r.amount){routeText(q);return}

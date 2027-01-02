@@ -2,7 +2,7 @@
 import json, datetime
 from conftest import open_app, iso, PASS
 
-VIEWS = ['home', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agcal', 'agtodo', 'casa', 'cman', 'cute', 'cdom', 'cinv',
+VIEWS = ['home', 'punto', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agcal', 'agtodo', 'casa', 'cman', 'cute', 'cdom', 'cinv',
          'crescita', 'coach', 'salute', 'pianoforte', 'chitarra', 'inglese', 'altro', 'xauto', 'opportunita', 'xconti', 'xric',
          'xcat', 'xdati', 'xsic', 'xprom', 'xvoce']
 
@@ -24,6 +24,7 @@ def test_parse_when(app):
 
 def test_barra_crea_impegno_e_spesa(app):
     pg = app.pg
+    app.click('[data-act=scrivi]')
     pg.fill('#say2', 'dentista domani alle 15'); pg.press('#say2', 'Enter'); pg.wait_for_timeout(300)
     assert pg.input_value('#f2') == iso(1) and pg.input_value('#f3') == '15:00'
     app.click('[data-e=fsave]', 500)

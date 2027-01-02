@@ -36,7 +36,8 @@ La suite completa resta obbligatoria e GitHub la rifà su ogni PR.
 | `test_altro.py` | Altro: menu con lo stato, sicurezza e backup raggiungibili, prova di Apple Pay, promemoria, opportunità |
 | `test_crescita.py` | anamnesi e programma, progressione solo con serie segnate, calorie mai sotto il metabolismo basale, import dati salute e prontezza, panoramica Oggi, corsi, inglese |
 | `test_listen.py` | il motore d'ascolto riconosce le note su segnali sintetici |
-| `test_home.py` | la Home non ripete la stessa cosa, il bollino di ogni area conta le sue cose da decidere, nessun controllo risulta a posto se è rimandato o senza dati, la sera chiude la giornata e mostra domani, le urgenze restano in vista, nessuna proposta o segnale va perso, microfono nella prima schermata |
+| `test_sfera.py` | la Home con la sfera: ordine, frasi, domande con risposta, scena dell'ora vera, testi e importi lunghi a 390 e 320, anche senza WebGL |
+| `test_home.py` | il Punto non ripete la stessa cosa, il bollino di ogni area conta le sue cose da decidere, nessun controllo risulta a posto se è rimandato o senza dati, la sera chiude la giornata e mostra domani, le urgenze restano in vista, nessuna proposta o segnale va perso |
 | `test_finanze.py` | «Pagata» registra la spesa e chiude la scadenza, i consigli aprono la parte giusta del Piano, «indietro» torna in Finanze, niente consigli ripetuti, confronto fra mesi a parità di giorni, scadenze scadute tolte dal disponibile |
 | `test_agenda.py` | ogni voce una volta sola, pagamenti dalla Giornata, scadute che restano su oggi, manutenzione chiusa dalla sua attività, «Salta solo», ritorno a oggi, file .ics con eccezioni e fine ripetizione |
 | `test_attese.py` | «Tengo d'occhio»: frasi riconosciute nella barra, silenzio fino alla data, una sola volta in Home, sollecito chiuso insieme all'attesa, avviso del mattino, impaginazione |

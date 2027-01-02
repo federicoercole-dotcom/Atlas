@@ -1,9 +1,14 @@
 /* Service worker: l'app si apre anche senza rete. I dati restano su Supabase, cifrati; qui solo i file dell'app. */
-const VERSION='2026.12.31-1';
+const VERSION='2027.01.02-1';
 const CACHE='atlas-'+VERSION;
-const ASSETS=["./index.html", "style.css?v=2026.12.31-1", "vendor/supabase.js?v=2026.12.31-1", "vault.js?v=2026.12.31-1", "config.js?v=2026.12.31-1", "growth.js?v=2026.12.31-1", "courses.js?v=2026.12.31-1", "listen.js?v=2026.12.31-1", "app.js?v=2026.12.31-1", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>(k.startsWith('atlas-')||k.startsWith('budget-'))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+const ASSETS=["./index.html", "style.css?v=2027.01.02-1", "vendor/supabase.js?v=2027.01.02-1", "vault.js?v=2027.01.02-1", "config.js?v=2027.01.02-1", "growth.js?v=2027.01.02-1", "courses.js?v=2027.01.02-1", "listen.js?v=2027.01.02-1", "app.js?v=2027.01.02-1", "manifest.webmanifest", "icon.svg", "icon-192.png", "apple-touch-icon.png", "fonts/fraunces-latin-500-normal.woff2", "fonts/fraunces-latin-600-normal.woff2", "fonts/manrope-latin-400-normal.woff2", "fonts/manrope-latin-500-normal.woff2", "fonts/manrope-latin-600-normal.woff2", "fonts/manrope-latin-700-normal.woff2", "fonts/manrope-latin-800-normal.woff2"];
+/* le immagini della Home (circa 600 KB) cambiano di rado: archivio a parte, non si riscaricano a ogni versione.
+   Se una cambia, aumentare il numero. Se non arrivano, l'app si installa lo stesso: le prenderà dalla rete */
+const CSCENA='scena-1';
+const SCENA=["scena/alba.webp", "scena/aurora.webp", "scena/crepuscolo.webp", "scena/mattina.webp", "scena/mezzogiorno.webp", "scena/notte.webp", "scena/pomeriggio.webp", "scena/profondita.png", "scena/tramonto.webp"];
+const scena=()=>caches.open(CSCENA).then(c=>Promise.all(SCENA.map(f=>c.match(f).then(m=>m||c.add(f).catch(()=>{})))));
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(scena).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>(k.startsWith('atlas-')||k.startsWith('budget-')||k.startsWith('scena-'))&&k!==CACHE&&k!==CSCENA).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin)return;
   if(u.pathname.endsWith('version.json'))return; /* sempre dalla rete */
