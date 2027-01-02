@@ -263,7 +263,8 @@ button.alert{font:inherit;color:inherit;cursor:pointer}
 .loader{width:46px;height:46px;margin:22px auto 4px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brass);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes orbit{to{stroke-dashoffset:-420}}
-@media (prefers-reduced-motion:reduce){.loader,/* ================= V4.1 · Atlas: aree ================= */
+@media (prefers-reduced-motion:reduce){.loader{animation:none}}
+/* ================= V4.1 · Atlas: aree ================= */
 :root{--a-fin:#2F6B48;--a-ag:#3E5C8A;--a-casa:#B0623A;--a-opp:#B08838;--hud1:#16271F;--hud2:#20392D}body[data-area=home]{--acc:var(--brass)}
 nav button.on{color:var(--acc,var(--olive))}
 nav button.on svg{transform:translateY(-1px)}

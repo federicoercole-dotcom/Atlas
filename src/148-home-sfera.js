@@ -89,7 +89,7 @@ const Jar=(()=>{let V=null,box,gl,ve,cn,C=null,W=0,H=0,sc=1,qual=2,lenti=0,T=0,u
     raf=requestAnimationFrame(giro);if(dt<(quieto<1500||voce>.03||parla?15:31))return;
     if(dt<300&&quieto<1500){lenti=Math.max(0,lenti+(dt>34?1:-1));if(lenti>40&&qual>1){qual-=.5;lenti=0}}
     if(!f)T+=Math.min(dt,60)/1000;ult=t;momento();quadro(t,f)}
-  function quadro(t,f=ferma()){const j=document.getElementById('jar');if(!V||!C||!j||!V.t.z?.ok||!V.t[C.a]?.ok||!V.t[C.b]?.ok)return;const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;
+  function quadro(t,f=ferma()){const j=document.getElementById('jar');if(!V||!C||!j||!V.t.z?.ok||!V.t[C.a]?.ok||!V.t[C.b]?.ok)return;const w=box.clientWidth,h=box.clientHeight;if(!w||!h||h>innerHeight*1.5)return; /* senza foglio di stile il riquadro crescerebbe a ogni fotogramma */
     const s=Math.min(qual,devicePixelRatio||1,Math.sqrt(1.9e6/(w*h))),O=j.getBoundingClientRect(),nr=document.getElementById('nav').getBoundingClientRect(),nav={left:nr.left-O.left,top:nr.top-O.top,width:nr.width,height:nr.height},nh=nr.width?Math.ceil(h-nav.top+40):1;
     if(w!==W||h!==H||s!==sc||!ve.width){W=w;H=h;sc=s;V.misura(w,h,s);gl.style.cssText=`width:${w}px;height:${2*h}px`;ve.style.width=w+'px';ve.style.height=h+'px';ve.width=gl.width;ve.height=V.ph;cn.style.width=w+'px'}
     if(cn.width!==gl.width||cn.style.height!==nh+'px'){cn.width=gl.width;cn.height=Math.round(nh*V.ph/h);cn.style.height=nh+'px'}

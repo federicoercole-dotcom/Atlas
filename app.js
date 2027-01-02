@@ -1592,7 +1592,7 @@ const Jar=(()=>{let V=null,box,gl,ve,cn,C=null,W=0,H=0,sc=1,qual=2,lenti=0,T=0,u
     raf=requestAnimationFrame(giro);if(dt<(quieto<1500||voce>.03||parla?15:31))return;
     if(dt<300&&quieto<1500){lenti=Math.max(0,lenti+(dt>34?1:-1));if(lenti>40&&qual>1){qual-=.5;lenti=0}}
     if(!f)T+=Math.min(dt,60)/1000;ult=t;momento();quadro(t,f)}
-  function quadro(t,f=ferma()){const j=document.getElementById('jar');if(!V||!C||!j||!V.t.z?.ok||!V.t[C.a]?.ok||!V.t[C.b]?.ok)return;const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;
+  function quadro(t,f=ferma()){const j=document.getElementById('jar');if(!V||!C||!j||!V.t.z?.ok||!V.t[C.a]?.ok||!V.t[C.b]?.ok)return;const w=box.clientWidth,h=box.clientHeight;if(!w||!h||h>innerHeight*1.5)return; /* senza foglio di stile il riquadro crescerebbe a ogni fotogramma */
     const s=Math.min(qual,devicePixelRatio||1,Math.sqrt(1.9e6/(w*h))),O=j.getBoundingClientRect(),nr=document.getElementById('nav').getBoundingClientRect(),nav={left:nr.left-O.left,top:nr.top-O.top,width:nr.width,height:nr.height},nh=nr.width?Math.ceil(h-nav.top+40):1;
     if(w!==W||h!==H||s!==sc||!ve.width){W=w;H=h;sc=s;V.misura(w,h,s);gl.style.cssText=`width:${w}px;height:${2*h}px`;ve.style.width=w+'px';ve.style.height=h+'px';ve.width=gl.width;ve.height=V.ph;cn.style.width=w+'px'}
     if(cn.width!==gl.width||cn.style.height!==nh+'px'){cn.width=gl.width;cn.height=Math.round(nh*V.ph/h);cn.style.height=nh+'px'}
@@ -3027,7 +3027,7 @@ async function idleCheck(){const last=Number(ls.get('lastActive'))||0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&S.phase==='app')touch()});
 
 /* ================= aggiornamenti ================= */
-const APP_V='2027.01.02-2';
+const APP_V='2027.01.02-3';
 async function fetchV(){const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);return (await r.json()).v}
 function showUpd(){let el=document.getElementById('upd');if(!S.newV){if(el)el.remove();return}
   if(!el){el=document.createElement('div');el.id='upd';el.className='upd';el.setAttribute('role','status');document.body.appendChild(el)}
@@ -3041,7 +3041,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setTimeout(checkUpdate,2500);setInterval(checkUpdate,30*60e3);
 
 /* ================= avvio ================= */
-if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{}); /* a ogni apertura si cerca subito la versione nuova */
   navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
