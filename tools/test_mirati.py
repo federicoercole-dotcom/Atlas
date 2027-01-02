@@ -12,7 +12,7 @@ import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # sempre: app.js allineato a src/, accesso e cifratura, ogni schermata si apre
-SEMPRE = {'build', 'core', 'avvio'}
+SEMPRE = {'build', 'core', 'avvio', 'aggiornamento'}
 # solo i moduli "foglia", usati da poche altre parti (controllato con `npm run deps`). Tutto il resto → suite completa
 REGOLE = {
     r'src/(170|180)-.*': 'agenda casa home panoramiche layout',

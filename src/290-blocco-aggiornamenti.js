@@ -23,7 +23,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 setTimeout(checkUpdate,2500);setInterval(checkUpdate,30*60e3);
 
 /* ================= avvio ================= */
-if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{}); /* a ogni apertura si cerca subito la versione nuova */
   navigator.serviceWorker.getRegistrations?.().then(rs=>{const here=new URL('./',location.href).href;for(const r of rs)if(r.scope!==here)r.unregister()}).catch(()=>{})}
 if(sb){sb.auth.onAuthStateChange((ev)=>{
   if(ev==='PASSWORD_RECOVERY'){S.recovery=true;touch();S.phase='boot';route()}
