@@ -15,9 +15,9 @@ PASS = 'gatto lampada ottobre fiume'
 HOOKS = ('parseIcs,evToIcs,duoCheck,duoItems,TGEN,tScale,tTriad,tSev,tN,tD,tList,teoQuestions,teoRec,duoSession,duoFinish,fundStatus,openMov,mList,reviewMap,learnedCat,brainDo,cardAcc,verifyAcc,accById,balanceOf,S,draw,reindex,openForm,openEntry,closeSheet,V,answer,homeBrief,brainRules,parseWhen,todayStr,addDays,daysTo,'
          'trueAvailable,spendToday,spendParts,calEntries,billsOpen,casaPay,parseBill,utilCost,casaCosts,casaAgenda,AREA_SAY,'
          'fitP,curEx,fitCycle,nutTargets,nutState,dayLog,readiness,parseHealth,creBrief,creData,shortDate,eur0,eur,syncDelta,lockNow,runCards,balanceOf,ccInfo,briefing,'
-         'saveItems,pushSeal,pushAuth,pushMsg,unb64u,b64u,pushList,pushKeys,pushPlan,pushSet,parseWait,handleSay,parseCmd,cmdFind,'
+         'saveItems,pushSeal,pushAuth,pushMsg,unb64u,b64u,pushList,pushKeys,pushPlan,pushSet,parseWait,handleSay,parseCmd,cmdFind,homeLine,jarMomento,nextEvents,Jar,'
          'duoRec,eduRec,stepsGoal,fitNextLetter,fitSession,coachNotes')
-CT = {'js': 'application/javascript', 'css': 'text/css', 'svg': 'image/svg+xml', 'png': 'image/png',
+CT = {'js': 'application/javascript', 'css': 'text/css', 'svg': 'image/svg+xml', 'png': 'image/png', 'webp': 'image/webp',
       'woff2': 'font/woff2', 'json': 'application/json', 'webmanifest': 'application/manifest+json'}
 # controllo di impaginazione: elementi che escono dallo schermo o testo tagliato
 CHECK = """()=>{const W=innerWidth,out=[];for(const el of document.querySelectorAll('main *, #sheet *, nav *')){const cs=getComputedStyle(el);if(cs.display==='none'||cs.visibility==='hidden'||cs.position==='fixed')continue;
@@ -111,10 +111,11 @@ class App:
         self.pg.wait_for_timeout(300)
 
 
-def open_app(browser, width=390, height=844, args=None):
+def open_app(browser, width=390, height=844, args=None, init=None):
     ctx = browser.new_context(ignore_https_errors=True, viewport={'width': width, 'height': height}, accept_downloads=True,
                               timezone_id='Europe/Rome', locale='it-IT', reduced_motion='reduce')
     pg = ctx.new_page(); app = App(ctx, pg)
+    if init: pg.add_init_script(init)   # da eseguire prima dell'app
     pg.on('dialog', lambda d: d.accept())
     pg.route('https://app.test/**', _handler)
     # accesso vero, dall'inizio alla fine; si aspetta la schermata successiva, non un tempo fisso

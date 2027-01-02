@@ -962,3 +962,47 @@ body[data-area=set] .goal .gh{align-items:center}
 /* tengo d'occhio */
 .k-wait .pl-dot{color:#9CC7B4}.hm-wait .hm-more{width:100%}.hm-wait .pl+.hm-more{margin-top:8px}.ag-wait .pl-row.past{opacity:.6}
 .hm-wait .bh span{font-size:13px;color:rgba(233,239,233,.6)}
+/* ===== Home con la sfera (src/148): il paesaggio sta dietro, le lastre le disegna il canvas, qui solo testo e misure ===== */
+/* la barra di stato è trasparente: fuori dalla Home una striscia piena copre ciò che scorre sotto l'orologio */
+html::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--bg);z-index:4;pointer-events:none}
+html:has(body.jhome)::before{display:none}html:has(body.jhome){background:#070c1c}
+#jscena,#jnav{display:none}
+body.jhome{--acc:var(--luce);background:none!important;overflow:hidden}
+body.jhome #jscena{display:block;position:fixed;inset:0;z-index:-1;overflow:hidden;background:#0a1020 center 35%/cover}
+#jscena canvas{display:block;position:absolute;top:0;left:0}body.jfisso #jscena canvas{display:none}
+body.jhome main{padding:0;max-width:none;background:none}
+.jar{position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;color:#F4F1EC;--jb:max(10px,calc(env(safe-area-inset-bottom) - 14px));-webkit-mask:linear-gradient(transparent calc(env(safe-area-inset-top) - 16px),#000 calc(env(safe-area-inset-top) + 8px),#000 calc(100% - var(--jb) - 50px),transparent calc(100% - var(--jb) - 26px));mask:linear-gradient(transparent calc(env(safe-area-inset-top) - 16px),#000 calc(env(safe-area-inset-top) + 8px),#000 calc(100% - var(--jb) - 50px),transparent calc(100% - var(--jb) - 26px))}
+.jar::-webkit-scrollbar{display:none}
+.jvetri{position:absolute;top:0;left:0;pointer-events:none;will-change:transform}
+.jdentro{position:relative;max-width:430px;margin:auto;padding:calc(env(safe-area-inset-top) + 6px) 16px calc(var(--jb) + 70px)}
+.jar button{font-family:inherit;color:inherit}
+.jtop{display:grid;grid-template-columns:auto minmax(0,1fr) 44px;gap:10px;align-items:center;height:44px}
+.jpil{min-height:44px;padding:0 17px;border:0;border-radius:22px;background:none;font-size:14px;font-weight:600;white-space:nowrap}.jpil.urg::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--luce);margin-right:8px;vertical-align:1px}
+.jar .hm-date{justify-content:flex-end;letter-spacing:0;text-transform:none;font:500 14px/1.3 Manrope,sans-serif;color:#F4F1EC;text-shadow:0 1px 8px rgba(0,0,0,.5)}
+.jtas{width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;display:grid;place-items:center}.jtas svg{width:22px;height:22px}.jtas span{font-size:26px;line-height:1}
+.jsfera{position:relative;display:block;width:212px;height:212px;margin:0 auto;padding:0;border:0;border-radius:50%;background:none;text-align:center}.jsfera>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.jcuore{position:absolute;inset:44px 30px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity .25s}.jcuore small{font-size:13px;line-height:1.3;font-weight:600;color:var(--luce)}.jcuore b{font-size:50px;line-height:1.06;font-weight:500;letter-spacing:-.045em}.jcuore span{font-size:13px;line-height:1.25;font-weight:600;max-width:122px}.jcuore em{font-style:normal;font-size:21px;line-height:1.2;font-weight:600;max-width:110px}
+.jcuore.asc,.jcuore.chi,.chiedi #jcuore{opacity:0}.chiedi .chi{opacity:1}body.listening .chiedi .asc{opacity:1}body.listening .chiedi .chi{opacity:0}
+.l2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.jar .hm-line,.jar .hx-ans{min-height:66px;margin:12px 6px;padding:0;border:0;background:none;font:500 18px/1.42 Manrope,sans-serif;text-align:center;text-wrap:balance;color:#F4F1EC;text-shadow:0 1px 14px rgba(0,0,0,.65),0 0 3px rgba(0,0,0,.4)}.jar .hm-line b{font-weight:700}
+.jar .hm-line:has(+.hx-ans:not([hidden])),.chiedi .hx-ans{display:none}
+.jar .hx-ans .chips{justify-content:center}.jar .hx-ans .chips button{min-height:44px;font-size:14px;background:rgba(8,13,28,.72);border-color:color-mix(in srgb,var(--luce) 45%,transparent);text-shadow:none}.jar .hx-ans .chips button.pri{background:var(--luce);color:#10131c;border-color:var(--luce)}
+.jl{display:block;width:100%;margin:0 0 12px;padding:3px 18px;border:0;border-radius:26px;background:none;text-align:left}.jl>*{transition:opacity .4s}.jl.ind>*{opacity:.42}
+.jlastre{display:flex;flex-direction:column}.chiedi .jlastre{display:none}
+.jsal{display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:12px 18px 13px}.jsal small{display:block;font-size:13px;line-height:1.4;font-weight:600;opacity:.88}.jsal b{font-size:30px;line-height:1.15;font-weight:600;letter-spacing:-.035em}.jsal b.no{font-size:20px;letter-spacing:-.01em}.jsal .og{text-align:right}.jsal .og b{font-size:20px;line-height:1.5;letter-spacing:-.02em;color:var(--luce)}
+.jsal.lungo b{font-size:28px}.jsal.lungo .og{display:flex;gap:10px;align-items:center;text-align:left}.jsal.lungo .og b{font-size:17px}
+.jr{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:0 10px;align-items:center;width:100%;min-height:46px;padding:9px 0;border:0;background:none;text-align:left;font-size:16px;line-height:1.28;font-weight:600}.jr+.jr{border-top:1px solid color-mix(in srgb,var(--luce) 20%,transparent)}
+.jr>:first-child{color:var(--luce)}.jr.sd>:first-child{font-size:14px}.jr .tardi{font-weight:800;letter-spacing:-.03em}.jr small{font-size:13px;font-weight:600;opacity:.88;white-space:nowrap}.jr.sd small{font-size:16px;opacity:1}.jr small:empty{display:none}
+.jr.giu{grid-template-columns:56px minmax(0,1fr)}.jr.giu small{grid-column:2;margin-top:2px}.jr.vuota{grid-template-columns:1fr}.jr.vuota>*{color:#F4F1EC;opacity:.88;font-size:15px}
+.jchiedi{display:none;flex-direction:column;align-items:center;gap:10px}.chiedi .jchiedi{display:flex}
+.jar .hx-cmd{width:100%;margin:0 0 4px;padding:4px 5px 4px 18px;border:0;border-radius:24px;background:none;box-shadow:none;gap:4px}.jar .hx-cmd input{font-size:16px;color:#F4F1EC}.jar .hx-cmd input::placeholder{color:rgba(244,241,236,.75)}.jar .hx-cmd .clipb{color:#F4F1EC;width:44px}.jar .hx-cmd .go{width:40px;height:40px;border-radius:50%;background:var(--luce);color:#10131c}
+.jdom{min-height:46px;max-width:100%;padding:0 20px;border:0;border-radius:23px;background:none;font-size:16px;font-weight:600}
+body.jhome #jnav{display:block;position:fixed;left:0;bottom:0;z-index:4;pointer-events:none}
+body.jhome nav#nav{left:12px;right:12px;bottom:max(10px,calc(env(safe-area-inset-bottom) - 14px));max-width:430px;margin:auto;height:64px;padding:0 7px;border:0!important;border-radius:32px;background:none!important;align-items:center;grid-template-columns:repeat(3,1fr) 54px repeat(3,1fr)}
+body.jhome nav#nav button{color:#F4F1EC;font-weight:600}body.jhome nav#nav button.on{color:var(--luce)}
+body.jhome nav#nav .navplus span{width:48px;height:48px;margin:0;font-size:30px;box-shadow:none;background:var(--luce);color:#10131c}
+body.cloak #jscena,body.cloak #jnav{visibility:hidden}
+@supports (color:color-mix(in srgb,red,blue)){body.jfisso [data-vetro]:not(.jsfera),body.jfisso.jhome nav#nav{background:rgba(8,14,32,.66)!important;-webkit-backdrop-filter:blur(22px) saturate(160%)!important;backdrop-filter:blur(22px) saturate(160%)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.3)}}
+body.jfisso .jsfera{background:radial-gradient(circle,rgba(8,14,32,.82) 55%,rgba(8,14,32,.3) 84px,transparent 85px)}body.jfisso #jscena::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(6,10,24,.15),rgba(6,10,24,.55) 30%,rgba(6,10,24,.55))}
+@media (max-width:345px){body.jhome nav#nav{left:8px;right:8px;padding:0 4px;grid-template-columns:repeat(3,1fr) 48px repeat(3,1fr)}body.jhome nav#nav button{font-size:10px}body.jhome nav#nav .navplus span{width:44px;height:44px}.jtop{gap:8px}.jpil{padding:0 14px}.jr{grid-template-columns:52px minmax(0,1fr) auto;gap:0 8px}.jr.giu{grid-template-columns:52px minmax(0,1fr)}.jr.sd>:first-child{font-size:13px}.jsal.lungo b{font-size:25px}.jar .hm-line,.jar .hx-ans{font-size:17px}}
+@media (prefers-reduced-motion:reduce){.jcuore,.jl>*{transition:none}}

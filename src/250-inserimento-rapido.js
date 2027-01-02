@@ -58,7 +58,7 @@ async function saveRows(rows,prevRows){const keep=new Set(rows.map(r=>r.id));con
   try{const r=await writeRecs(rows.map(recOf),stale.map(p=>p.id));if(r==='queued')offlineNote()}
   catch(error){undo();dbFail(error,'movimento');return false}
   return true}
-function offlineNote(){S.offline=true;draw();setTimeout(()=>toast('Salvato sul telefono: lo invio appena torna la connessione'),50)}
+function offlineNote(){S.offline=true;draw();clearTimeout(noteT);noteT=setTimeout(()=>toast('Salvato sul telefono: lo invio appena torna la connessione'),50)}
 function saveEntry(){keepExtra();const amount=parseEur(E.buf);
   if(!amount){toast('Inserisci un importo');return}
   if(E.date>todayStr()){toast('La data non può essere nel futuro');return}

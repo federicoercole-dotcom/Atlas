@@ -5,7 +5,7 @@ import pytest
 from conftest import open_app, ana, iso
 from test_movimenti import SEED
 
-VIEWS = ['home', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agcal', 'agtodo', 'casa', 'cman', 'cute', 'cdom', 'cinv',
+VIEWS = ['home', 'punto', 'oggi', 'movimenti', 'piano', 'consulente', 'agenda', 'agcal', 'agtodo', 'casa', 'cman', 'cute', 'cdom', 'cinv',
          'crescita', 'coach', 'salute', 'pianoforte', 'chitarra', 'inglese', 'altro', 'xauto', 'opportunita', 'xconti', 'xver', 'xric',
          'xcat', 'xdati', 'xsic', 'xprom', 'xvoce', 'teoria']
 SHEETS = [('nuovo movimento', "__t.openEntry()"), ('modifica movimento', "__t.openEntry(__t.S.tx.get('piz'))"),

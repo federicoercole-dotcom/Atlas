@@ -31,7 +31,7 @@ def test_pagare_e_aprire_dalla_giornata(app):
 def test_scadenza_e_bolletta_passate_restano_su_oggi(app):
     app.seed([{**BOL, 'due': iso(-3)}], deadlines=[{**DL, 'date': iso(-2)}]); app.go('agenda')
     assert app.pg.locator('.ag-day .pl-row.late').count() == 2
-    app.go('home'); app.click('.hm-more') if app.pg.locator('.hm-more').count() else None
+    app.go('punto'); app.click('.hm-more') if app.pg.locator('.hm-more').count() else None
     assert app.text('main').count('Internet') == 1 and app.text('main').count('Bollo auto') == 1
 
 

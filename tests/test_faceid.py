@@ -9,7 +9,7 @@ def test_faceid_e_appunti(browser):
     cdp.send('WebAuthn.addVirtualAuthenticator', {'options': {'protocol': 'ctap2', 'ctap2Version': 'ctap2_1', 'transport': 'internal', 'hasResidentKey': True,
               'hasUserVerification': True, 'isUserVerified': True, 'hasPrf': True, 'automaticPresenceSimulation': True}})
     pg.evaluate("navigator.clipboard.writeText('ATLAS|€12,50|BAR CENTRALE|Carta')")
-    app.click('[data-act=clip]', 500)
+    app.click('[data-act=scrivi]'); app.click('[data-act=clip]', 500)
     assert '12,50' in pg.inner_text('#amt')
     app.click('[data-e=close]', 200)
     app.go('xsic'); app.click('[data-act=form][data-k=bio]', 300)

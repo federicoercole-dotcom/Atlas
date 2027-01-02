@@ -19,11 +19,11 @@ const AREA_SAY={
   let s=late?`${late} ${plur(late,'manutenzione è','manutenzioni sono')} in ritardo.`:'Nessuna manutenzione in ritardo.';if(soon)s+=` ${soon} nei prossimi 30 giorni.`;if(nod)s+=` ${nod} ${plur(nod,'voce senza','voci senza')} data dell'ultima volta.`;return pre+s}};
 /* aggiornamento vivo: ogni 30 s e al ritorno nell'app ricalcola testi e conti alla rovescia;
    ridisegna tutto solo se è cambiato qualcosa di sostanziale */
-const liveSig=()=>{if(S.view==='home'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,homeBrief().map(x=>x.t),brainList().map(x=>x.key),waitsOpen().map(x=>x.id+x.due+x.title)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
+const liveSig=()=>{if(S.view==='home'||S.view==='punto'){const p=dayPlan(todayStr());return JSON.stringify([dayPhase(),areaNums().map(x=>x.v+x.s),p.map(x=>x.id+(x.past?1:0)+(x.now?1:0)),calPending().length,nextEvents(3).map(x=>x.e.id+x.d+x.e.time+x.e.title),balances().total,homeBrief().map(x=>x.t),brainList().map(x=>x.key),waitsOpen().map(x=>x.id+x.due+x.title)])}if(AREA_SAY[S.view])return AREA_SAY[S.view]();return ''};
 function liveTick(){S.memo={};if(S.phase!=='app'||document.visibilityState!=='visible'||ov.classList.contains('open')||portalBusy)return;
   const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))return;
   const sig=liveSig();if(S.liveSig!==undefined&&S.liveView===S.view&&sig!==S.liveSig){const y=scrollY;S.quiet=true;draw();S.quiet=false;scrollTo(0,y)}
-  else{const el=document.getElementById('hmline');if(el){const line=homeLine();if(el.textContent!==line)el.textContent=line}}
+  else{const el=document.getElementById('hmline');if(el){if(el.textContent!==homeLine())el.innerHTML=homeLineHtml();jarOra()}}
   S.liveSig=liveSig();S.liveView=S.view}
 setInterval(liveTick,30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(liveTick,400)});
 /* piano della giornata: impegni, attività, casa e scadenze in un'unica linea del tempo */
@@ -69,14 +69,8 @@ function hudLine(all,name,greet){const t=todayStr(),evs=dayEvents(t),hm=nowHM(),
   const urg=all.filter(x=>x.p<=1&&x.area!=='ag');if(urg.length)s+=` Da guardare: ${urg.slice(0,2).map(x=>deEnt(x.t).replace(/\.$/,'')).join('; ')}${urg.length>2?' e altre '+(urg.length-2):''}.`;else if(!late)s+=' Tutto sotto controllo.';
   return s}
 
-/* Home: una frase, la barra, due numeri, una sola lista di cose da decidere, la giornata.
-   Regola: una cosa da decidere compare UNA volta sola; il dettaglio sta nella sua sezione. */
-function homeLine(){const t=todayStr(),hm=nowHM(),name=userName(),cur=dayEvents(t).find(e=>e.time&&e.time<=hm&&evEnd(e)>hm),nx=nextEvent(),fr=freeNow();
-  const at=nx?(nx.d===t?`alle ${nx.e.time}, ${untilTxt(nx.d,nx.e.time)}`:untilTxt(nx.d,nx.e.time)):'';
-  const late=dayPhase()==='sera',tm=nx&&nx.d===addDays(t,1);
-  return `${greetNow()}${name?' '+name:''}. `+(cur?`Adesso ${cur.title}, fino alle ${evEnd(cur)}.`+(nx&&nx.d===t?` Poi ${nx.e.title} alle ${nx.e.time}.`:'')
-   :late&&!(nx&&nx.d===t)?'Per oggi è finita. '+(tm?`Domani ${nx.e.title} alle ${nx.e.time}.`:'Domani niente orari.')
-   :nx?`${nx.d===t?'':'Oggi niente orari. '}${nx.e.title} ${at}.${fr?` Intanto: «${fr.title.length>40?cut(fr.title,39)+'…':fr.title}».`:''}`:'Niente in vista.')}
+/* Il punto: la scheda dietro la pillola della Home. Aree, una sola lista di cose da decidere, la giornata, «Tengo d'occhio».
+   Regola: una cosa da decidere compare UNA volta sola; il dettaglio sta nella sua sezione. La Home vera è in 148. */
 /* proposte del cervello, segnali e calendario in un'unica lista ordinata per urgenza, senza doppioni:
    se la stessa cosa (scadenza, manutenzione) arriva da più parti resta la voce con cui si può agire */
 function todoList(area){const sig=homeBrief().filter(x=>area?x.area===area:x.area!=='ag'),ref=x=>x.btn&&x.btn[1]?String(x.btn[1]):'',out=[],seen=new Map();
@@ -94,13 +88,11 @@ function areaSheet(k){const n=areaNums().find(x=>x.k===k);if(!n)return;F=null;E=
    <ul class="ak">${areaChecks(k,todoList()).map(x=>`<li class="${x.st}"><i aria-hidden="true">${x.st==='dec'?'!':ST_ICO[x.st]}</i><div><b>${esc(cap(x.t))}</b><span>${esc(x.s)}</span></div></li>`).join('')}</ul>
    <button class="btn pri" data-act="areago" data-v="${n.go}">Apri ${AREA_LBL[k]}</button>`;
   ov.classList.add('open');document.body.style.overflow='hidden';document.body.classList.add('sheet-open')}
-function homeView(){const t=todayStr(),tm=addDays(t,1),eve=dayPhase()==='sera',todo=todoList(),ids=new Set(todo.map(x=>x.id).filter(Boolean));
+function puntoView(){const t=todayStr(),tm=addDays(t,1),eve=dayPhase()==='sera',todo=todoList(),ids=new Set(todo.map(x=>x.id).filter(Boolean));
   const plan=dayPlan(t).filter(x=>!((x.late||x.k==='task')&&ids.has(x.id))&&!(['dl','bill'].includes(x.k)&&ids.has(x.id))),tom=dayPlan(tm).filter(x=>x.k==='ev');
   /* nessun numero = niente da decidere; il trattino = Atlas non ha ancora i dati per controllare */
   const cnt=k=>todo.filter(x=>x.area===k).length,blind=k=>areaChecks(k,todo).every(x=>x.st==='na');
-  return `<header class="hm-top"><p class="hm-date"><i class="${S.offline?'off':''}"></i>${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</p><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
-  <p class="hm-line" id="hmline">${esc(homeLine())}</p>
-  <label class="say hx-cmd">${ico('spark')}<input id="say2" placeholder="Chiedi…" enterkeyhint="go" autocomplete="off" aria-label="Chiedi o comanda"><button class="clipb" data-act="clip" aria-label="Incolla da Apple Pay o Siri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9.5 11h5M9.5 15h3"/></svg></button><button class="clipb mic" data-act="mic" data-v="say2" aria-label="Parla con Atlas">${ico('mic')}</button><button class="go" data-act="say2" aria-label="Esegui">→</button></label><p class="hx-ans" id="hxans"${S.ans?'':' hidden'}>${ansHtml(S.ans)}</p>
+  return `<header class="top"><button class="ib" data-go="home" aria-label="Torna alla Home">‹</button><h1><span class="kick">${esc(longDay(t))}${S.offline?' · offline':S.syncing?' · sincronizzo':''}</span>Il punto</h1><button class="hx-spk" data-act="speak" aria-label="Leggi il briefing ad alta voce">${ico('vol')}</button></header>
   <div class="hm-nums">${areaNums().map(x=>{const n=cnt(x.k),na=!n&&blind(x.k);return `<button class="a-${x.k}" data-act="arealook" data-v="${x.k}" aria-label="${AREA_LBL[x.k]}: ${x.v} ${x.s}. ${n?n+' da decidere':na?'Mancano i dati per controllare':'Niente da decidere'}"><b class="num">${x.v}</b><i class="${n?'hot':na?'na':''}">${n||(na?ST_ICO.na:ST_ICO.ok)}</i><span>${x.s}</span></button>`}).join('')}</div>
   ${todoHtml(todo)}
   ${eve&&!plan.some(x=>!x.past)?'':`<section class="hx-plan hm-plan"><div class="bh"><h2>Oggi</h2><button class="lnk" data-go="agenda">Agenda</button></div>${planHtml(t,plan)}

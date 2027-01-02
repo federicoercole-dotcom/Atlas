@@ -10,7 +10,7 @@ def att(i, titolo, entro, da=-3, **k):
 
 
 def semina(app):
-    app.go('home')
+    app.go('punto')
     app.seed([att('w1', 'Rimborso del biglietto', -1, da=-9, who='Compagnia aerea'), att('w2', 'Consegna del corriere', 2), att('w3', 'Risposta del geometra', 5)])
 
 
@@ -54,7 +54,7 @@ def test_una_volta_sola_e_silenzio_fino_alla_data(app):
 
 
 def test_senza_attese_nessun_riquadro(app):
-    app.go('home')
+    app.go('punto')
     assert app.pg.locator('.hm-wait').count() == 0
 
 
