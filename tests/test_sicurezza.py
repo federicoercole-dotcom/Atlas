@@ -43,7 +43,6 @@ CODA = "JSON.parse(localStorage.getItem('atlas.queue.v2')||'[]')"
 def scrivi_offline(app, id_, titolo):
     app.js("()=>{window.__offline=true;__t.S.offline=true}")
     app.js("([i,t])=>__t.saveItems([{_k:'task',id:i,title:t}])", [id_, titolo])
-    app.pg.wait_for_timeout(120)    # «Salvato sul telefono» arriva 50 ms dopo: non deve coprire l'avviso successivo
 
 
 def titolo_sul_server(app, id_):
